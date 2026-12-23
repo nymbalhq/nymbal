@@ -16,7 +16,7 @@ export function buildReport(state: ImportState, startMs: number): ImportReport {
       orders: count(state.wcToNymbalOrder),
       reviews: count(state.wcToNymbalReview),
     },
-    enriched: { enriched: 0, skipped: 0, failed: 0 },
+    enriched: { enriched: 0, skipped: 0, noSource: 0, withheld: 0, failed: 0 },
     errors: state.errors,
     warnings: state.warnings,
     updated: { products: state.delta?.updated.products ?? 0 },
@@ -65,7 +65,9 @@ export function formatReport(report: ImportReport, storeName: string): string {
     '## AI Enrichment',
     '',
     `- Products enriched: **${report.enriched.enriched}**`,
-    `- Products skipped (content sufficient): ${report.enriched.skipped}`,
+    `- Products skipped (50 words or more, or AI copy already saved): ${report.enriched.skipped}`,
+    `- Products with nothing to write from (no description, options or attributes): ${report.enriched.noSource}`,
+    `- AI copy withheld, imported text kept: ${report.enriched.withheld}`,
     `- Enrichment failures: ${report.enriched.failed}`,
     '',
     '## Pipeline Stats',
@@ -105,7 +107,7 @@ export function formatReport(report: ImportReport, storeName: string): string {
     '2. Run `nymbal test:visual --update-baselines` to capture visual baselines',
     '3. Review any items listed under Errors and Review before launch above',
     ...(report.enriched.skipped > 0
-      ? ['4. Products with sufficient content were skipped — review originals if needed']
+      ? ['4. Products AI enrichment skipped keep their own or earlier AI copy: review it if needed']
       : []),
   )
 

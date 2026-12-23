@@ -34,6 +34,13 @@ import {
   type GuidanceEvalResult,
   type NymbalApp,
 } from '@nymbalhq/platform'
+import {
+  IMPORT_COPY_CASES,
+  importCopyStore,
+  runImportCopyEval,
+  type ImportCopyReport,
+  type ImportCopyResult,
+} from '@nymbalhq/importers'
 import { loadProject } from '../utils/project.js'
 import { getCliVersion } from '../utils/version.js'
 import { DEFAULT_THRESHOLD, stampFileRefusal, stampOf, stampRunRefusal } from './eval-stamp.js'
@@ -436,7 +443,7 @@ function contentLine(result: ContentEvalResult, verbose: boolean): string {
 
 /** Each case of several runs once: verdict by majority, every run's reasons kept. */
 function caseResults(
-  reports: ReadonlyArray<{ results: ReadonlyArray<{ id: string; reasons: string[] }> }>,
+  reports: ReadonlyArray<{ results: ReadonlyArray<{ id: string; reasons: readonly string[] }> }>,
   tally: GoldenTally,
 ): Array<{ id: string; ok: boolean; reasons: string[] }> {
   return tally.questions.map((q) => ({
@@ -543,6 +550,139 @@ const contentCommand = defineCommand({
               ? tally.questions.map((q) => `tally ${q.id} ${q.passed}/${tally.runs}`)
               : []),
             `content eval: ${tally.passed}/${tally.total} passed (threshold ${threshold})`,
+            tokensLine('tokens', usage),
+          ].join('\n')
+      code = tally.passed >= threshold ? 0 : 1
+    } catch (error) {
+      if (!(error instanceof EvalRefused)) throw error
+      out = process.stderr
+      text = error.message
+      code = 2
+    }
+    // A pipe is written asynchronously: exiting before the write lands would cut the output short.
+    out.write(`${text}\n`, () => process.exit(code))
+  },
+})
+
+function importCopyLine(result: ImportCopyResult, verbose: boolean): string {
+  const head = `${result.ok ? 'PASS' : 'FAIL'} ${result.id} ${result.title}${result.reasons.length > 0 ? `: ${result.reasons.join('; ')}` : ''}`
+  return verbose ? `${head}\n  outcome: ${result.outcome}` : head
+}
+
+const SCORED = ['usable', 'seo_ok', 'on_brief'] as const
+
+/** Each metric besides grounded over every case run of every run: how many passed of how many it was graded on. */
+function importCopyScores(
+  reports: readonly ImportCopyReport[],
+): Record<(typeof SCORED)[number], { passed: number; total: number }> {
+  const graded = reports.flatMap((r) => r.results)
+  return Object.fromEntries(
+    SCORED.map((m) => [
+      m,
+      {
+        passed: graded.filter((r) => r.metrics[m] === true).length,
+        total: graded.filter((r) => r.metrics[m] !== undefined).length,
+      },
+    ]),
+  ) as Record<(typeof SCORED)[number], { passed: number; total: number }>
+}
+
+const importCopyCommand = defineCommand({
+  meta: {
+    name: 'import-copy',
+    description: `Run the import's AI copy pass on its ${IMPORT_COPY_CASES.length} cases with the project's AI provider, on a throwaway store`,
+  },
+  args: {
+    only: { type: 'string', description: 'Run only these case ids, comma-separated' },
+    threshold: {
+      type: 'string',
+      description: 'How many must be grounded for exit 0 (default every case run)',
+    },
+    runs: {
+      type: 'string',
+      description:
+        'Run the cases this many times, each on a fresh store, and judge each case by majority (default 1)',
+    },
+    json: { type: 'boolean', description: 'Print the tally and results as JSON', default: false },
+    verbose: {
+      type: 'boolean',
+      description: 'Print each case’s outcome and the copy the model wrote',
+      default: false,
+    },
+  },
+  async run({ args }) {
+    let code: number
+    let out: NodeJS.WriteStream
+    let text: string
+    try {
+      const runs = runsOf(args.runs)
+      if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
+      const only =
+        typeof args.only === 'string'
+          ? args.only
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id !== '')
+          : undefined
+      const unknown = (only ?? []).filter((id) => !IMPORT_COPY_CASES.some((c) => c.id === id))
+      if (unknown.length > 0) {
+        throw new EvalRefused(
+          `no import-copy case ${unknown.join(', ')}: the cases are ${IMPORT_COPY_CASES.map((c) => c.id).join(', ')}`,
+        )
+      }
+      const total = only?.length ?? IMPORT_COPY_CASES.length
+      const threshold =
+        typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
+      if (!Number.isInteger(threshold) || threshold < 0) {
+        throw new EvalRefused('--threshold takes a whole number')
+      }
+      const project = await loadProject()
+      if (project.config.commerce.ai.provider === 'none')
+        throw new EvalRefused('no AI provider: set ai in nymbal.config.ts')
+      const reports: ImportCopyReport[] = []
+      for (let run = 1; run <= runs; run += 1) {
+        // A fresh store each run: copy saved in an earlier run would be skipped.
+        const report = await onThrowawayStore(project, async (app) => {
+          await importCopyStore(app)
+          return runImportCopyEval(app, only === undefined ? {} : { only })
+        })
+        reports.push(report)
+        if (!args.json) {
+          if (runs > 1) process.stdout.write(`run ${run}/${runs}\n`)
+          for (const result of report.results) {
+            process.stdout.write(`${importCopyLine(result, args.verbose)}\n`)
+          }
+          if (runs > 1) {
+            process.stdout.write(`${tokensLine(`tokens run ${run}/${runs}`, report.usage)}\n`)
+          }
+        }
+      }
+      const tally = tallyGolden(reports)
+      const usage = totalOf(reports.map((r) => r.usage))
+      const scores = importCopyScores(reports)
+      out = process.stdout
+      text = args.json
+        ? JSON.stringify(
+            {
+              runs: tally.runs,
+              passed: tally.passed,
+              total: tally.total,
+              threshold,
+              scores,
+              usage,
+              models: [...new Set(reports.flatMap((r) => r.models))],
+              results: caseResults(reports, tally),
+              reports,
+            },
+            null,
+            2,
+          )
+        : [
+            ...(runs > 1
+              ? tally.questions.map((q) => `tally ${q.id} ${q.passed}/${tally.runs}`)
+              : []),
+            `import-copy eval: ${tally.passed}/${tally.total} grounded (threshold ${threshold})`,
+            SCORED.map((m) => `${m} ${scores[m].passed}/${scores[m].total}`).join(', '),
             tokensLine('tokens', usage),
           ].join('\n')
       code = tally.passed >= threshold ? 0 : 1
@@ -696,6 +836,7 @@ export const evalCommand = defineCommand({
   subCommands: {
     assistant: assistantCommand,
     content: contentCommand,
+    'import-copy': importCopyCommand,
     'night-shift': nightShiftCommand,
   },
 })

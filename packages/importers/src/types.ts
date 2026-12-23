@@ -1,3 +1,5 @@
+import type { EnrichmentStats } from './woocommerce/enrichment.js'
+
 export interface WooCommerceCredentials {
   url: string
   consumerKey: string
@@ -98,7 +100,7 @@ export interface ImportState {
 
 export interface ImportReport {
   imported: Record<ImportEntity, number>
-  enriched: { enriched: number; skipped: number; failed: number }
+  enriched: EnrichmentStats
   errors: ImportState['errors']
   warnings: ImportWarning[]
   /** Imported products a delta wrote WooCommerce's changes to. */

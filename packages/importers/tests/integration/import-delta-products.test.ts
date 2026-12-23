@@ -402,20 +402,33 @@ describe('AC-8: images in a delta', () => {
 
 // ── AC-9 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** An AI adapter answering every enrichment prompt with short copy naming the product, and the names it was asked for. */
+/** A model answering every enrichment request with copy naming the product that passes every check, and the names it was asked for. */
 function aiStandIn() {
   const asked: string[] = []
   const ai = {
     kind: 'ai',
-    async complete(prompt: string) {
-      const name = /Product name: (.*)/.exec(prompt)?.[1] ?? ''
+    async complete() {
+      throw new Error('enrichment asks through chat')
+    },
+    async chat(messages: ReadonlyArray<{ role: string; content?: string }>) {
+      const user = messages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.content ?? '')
+        .join('\n')
+      const name = /^Name: (.*)$/m.exec(user)?.[1] ?? ''
       asked.push(name)
-      return JSON.stringify({
-        description: `ai copy for ${name}`,
-        shortDescription: `ai short for ${name}`,
-        seoTitle: `ai title for ${name}`,
-        seoDescription: `ai seo for ${name}`,
-      })
+      return {
+        text: JSON.stringify({
+          description: `ai copy for ${name}`,
+          shortDescription: `ai short for ${name}`,
+          seoTitle: `ai title for ${name}`,
+          seoDescription: `ai seo for ${name}, written plain so the meta text runs long enough to meet the length rule.`,
+        }),
+        stopReason: 'end',
+        usage: { inputTokens: 1, outputTokens: 1 },
+        model: 'scripted',
+        toolCalls: [],
+      }
     },
   } as unknown as AiAdapter
   return { ai, asked }

@@ -31,7 +31,7 @@ const warning: fc.Arbitrary<Warning> = fc.record(
 function report(warnings: Warning[], errors: ImportReport['errors'] = []): ImportReport {
   return {
     imported: { categories: 1, products: 2, customers: 0, orders: 0, reviews: 0 },
-    enriched: { enriched: 0, skipped: 0, failed: 0 },
+    enriched: { enriched: 0, skipped: 0, noSource: 0, withheld: 0, failed: 0 },
     errors,
     warnings,
     updated: { products: 0 },
@@ -166,6 +166,45 @@ describe('the report groups by phase', () => {
         },
       ),
       { numRuns: 200 },
+    )
+  })
+})
+
+describe('formatReport enrichment counts', () => {
+  const LINES = {
+    enriched: /^- Products enriched: \**(\d+)\**$/,
+    skipped: /^- Products skipped \(50 words or more, or AI copy already saved\): (\d+)$/,
+    noSource:
+      /^- Products with nothing to write from \(no description, options or attributes\): (\d+)$/,
+    withheld: /^- AI copy withheld, imported text kept: (\d+)$/,
+    failed: /^- Enrichment failures: (\d+)$/,
+  } as const
+  type Count = keyof typeof LINES
+
+  it('AC-9: property: the five enrichment counts are printed each on a line of its own, each line carrying its own count; the skipped line names both its causes and no line calls a product holding AI copy "content sufficient"', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 0, max: 9999 }), { minLength: 5, maxLength: 5 }),
+        ([enriched, skipped, noSource, withheld, failed]) => {
+          const counts = { enriched, skipped, noSource, withheld, failed } as Record<Count, number>
+          const markdown = formatReport({ ...report([]), enriched: counts }, 'Shop')
+          const lines = section(markdown, '## AI Enrichment')
+          const printed = Object.fromEntries(
+            (Object.keys(LINES) as Count[]).map((key) => [
+              key,
+              lines.flatMap((l) => {
+                const m = LINES[key].exec(l)
+                return m === null ? [] : [Number(m[1])]
+              }),
+            ]),
+          )
+          expect(printed).toEqual(
+            Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, [n]])),
+          )
+          expect(markdown.split('\n').filter((l) => /sufficient/i.test(l))).toEqual([])
+        },
+      ),
+      { numRuns: 100 },
     )
   })
 })

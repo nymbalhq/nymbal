@@ -38,7 +38,7 @@ import { mapCustomer } from './mappers/customer.js'
 import { mapOrder } from './mappers/order.js'
 import { mapReview } from './mappers/review.js'
 import { downloadProductImages, type ImagePolicy } from './media.js'
-import { runEnrichment } from './enrichment.js'
+import { runEnrichment, type EnrichmentStats } from './enrichment.js'
 import { categoryRefs, orderRefs, productRefs, reviewRefs } from './refs.js'
 import { NotFoundError, type ReviewsAdapter } from '@nymbalhq/types'
 import { applyProductChanges, deltaParams, ImportSinceError } from './delta.js'
@@ -702,20 +702,36 @@ export async function runWooCommerceImport(
   }
 
   // ── 7. AI Enrichment ─────────────────────────────────────────────────────────
-  const enrichStats = { enriched: 0, skipped: 0, failed: 0 }
+  const enrichStats: EnrichmentStats = {
+    enriched: 0,
+    skipped: 0,
+    noSource: 0,
+    withheld: 0,
+    failed: 0,
+  }
+  // This run's report only, not the state file: a later run that saves the copy does not repeat the warning.
+  const withheld: ImportWarning[] = []
   // A delta enriches only what it created: an imported product's copy may be the AI's already, reviewed or paid for.
   const toEnrich =
     state.delta === undefined ? state.importedIds.products : state.delta.created.products
   if (opts.ai && adapters.ai !== null && toEnrich.length > 0) {
     emit({ kind: 'phase', phase: 'enrich' })
-    const stats = await runEnrichment(
+    const { stats, results } = await runEnrichment(
       toEnrich,
-      adapters.ai,
-      services.product,
+      { ai: adapters.ai, products: services.product, categories: services.category },
       (done, total) => emit({ kind: 'progress', entity: 'enrichment', done, total }),
     )
     Object.assign(enrichStats, stats)
     state.eventsEmitted += enrichStats.enriched
+    const wcIdOf = new Map(Object.entries(state.wcToNymbalProduct).map(([wc, id]) => [id, wc]))
+    for (const { productId, outcome } of results) {
+      if (outcome.kind !== 'withheld') continue
+      withheld.push({
+        phase: 'enrichment',
+        id: wcIdOf.get(productId) ?? productId,
+        message: `AI copy not saved (${outcome.reasons.join('; ')}): the imported text was kept`,
+      })
+    }
   }
 
   const delta = state.delta
@@ -738,6 +754,7 @@ export async function runWooCommerceImport(
 
   const report = buildReport(state, startMs)
   report.enriched = enrichStats
+  report.warnings = [...report.warnings, ...withheld]
   if (delta !== undefined) {
     report.updated = { ...delta.updated }
     report.changedNotUpdated = { ...delta.changedNotUpdated }

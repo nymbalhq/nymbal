@@ -4,6 +4,17 @@ export {
   type WooCommerceImporterDeps,
 } from './woocommerce/importer.js'
 export { WooCommerceApiError, WooCommerceClient } from './woocommerce/client.js'
+export type { EnrichmentStats } from './woocommerce/enrichment.js'
+export {
+  IMPORT_COPY_CASES,
+  IMPORT_COPY_JUDGE,
+  importCopyStore,
+  runImportCopyEval,
+  type ImportCopyCase,
+  type ImportCopyMetric,
+  type ImportCopyReport,
+  type ImportCopyResult,
+} from './woocommerce/enrichment-eval.js'
 export {
   planWooCommerceImport,
   WRITE_MS,

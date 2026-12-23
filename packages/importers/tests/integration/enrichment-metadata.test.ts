@@ -14,37 +14,14 @@ import {
   type ImportedProduct,
   type RecordedStore,
 } from './support/recorded-store.js'
+import { copyStandIn, groundedCopy, withSomethingToWriteFrom } from './support/ai-copy.js'
 
 // AI enrichment rewrites a product's copy after the import created it. What the mapper kept in
 // metadata.woocommerce (ids, classes, tags, attributes, custom fields) must outlive that rewrite. Store A (recorded) is
-// imported twice, once without enrichment and once with an AI adapter that enriches every product, and each product's
-// metadata compared between the two. Needs `pnpm build`.
+// imported twice, once without enrichment and once with a scripted model whose copy passes every check for each
+// product it is asked about, and each product's metadata compared between the two. Needs `pnpm build`.
 
-const ENRICHED = JSON.stringify({
-  description: 'Rewritten by the assistant.',
-  shortDescription: 'Rewritten.',
-  seoTitle: 'Rewritten title',
-  seoDescription: 'Rewritten description.',
-})
-
-const enrichingAi: AiAdapter = {
-  kind: 'ai',
-  providerName: 'fake',
-  capabilities: () => ['complete'],
-  producesEvents: [],
-  consumesEvents: [],
-  initialize: async () => undefined,
-  healthCheck: async () => ({ status: 'healthy' }),
-  embed: async (texts) => texts.map(() => [0]),
-  complete: async () => ENRICHED,
-  chat: async () => ({
-    text: ENRICHED,
-    stopReason: 'end',
-    usage: { inputTokens: 0, outputTokens: 0 },
-    model: 'fake',
-    toolCalls: [],
-  }),
-}
+const enrichingAi: AiAdapter = copyStandIn((name) => JSON.stringify(groundedCopy(name))).ai
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -76,12 +53,13 @@ const without = (o: Record<string, unknown>, keys: string[]) =>
   Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
 
 describe('AI enrichment and the imported metadata', () => {
-  it('AC-8: after enrichment each product keeps every metadata.woocommerce key the mapper wrote, with enriched and enrichedAt beside them, and the pre-enrichment description under metadata.original', async () => {
+  it('AC-8: after enrichment each product with something to write from keeps every metadata.woocommerce key the mapper wrote, with enriched and enrichedAt beside them, and the pre-enrichment description under metadata.original; every other product is left as imported', async () => {
     const store = loadRecordedStore('store-a-gbp')
     const plain = await importStore(store, false)
     const enriched = await importStore(store, true)
+    const eligible = new Set(withSomethingToWriteFrom(store))
 
-    expect(enriched.report.enriched.enriched).toBe(enriched.report.imported.products)
+    expect(enriched.report.enriched.enriched).toBe(eligible.size)
     expect([...enriched.products.keys()].sort()).toEqual([...plain.products.keys()].sort())
     for (const [wcId, product] of enriched.products) {
       const before = plain.products.get(wcId)!
@@ -90,13 +68,26 @@ describe('AI enrichment and the imported metadata', () => {
         without(woo(before), ['syncedAt']),
       )
       expect(after['id'], `product ${wcId}`).toBe(wcId)
-      expect(after['enriched'], `product ${wcId}`).toBe(true)
-      expect(Date.parse(after['enrichedAt'] as string), `product ${wcId}`).toBeGreaterThanOrEqual(
-        Date.parse(after['syncedAt'] as string),
-      )
       const original = product.metadata['original'] as { description?: unknown } | undefined
-      expect(original?.description, `product ${wcId}`).toBe(before.description)
-      expect(product.description, `product ${wcId}`).not.toBe(before.description)
+      const asked = eligible.has(wcId)
+      expect(
+        {
+          enriched: after['enriched'],
+          enrichedAt: after['enrichedAt'] !== undefined,
+          original: original?.description,
+          rewritten: product.description !== before.description,
+        },
+        `product ${wcId}`,
+      ).toEqual({
+        enriched: asked ? true : undefined,
+        enrichedAt: asked,
+        original: asked ? before.description : undefined,
+        rewritten: asked,
+      })
+      expect(
+        Date.parse((after['enrichedAt'] ?? after['syncedAt']) as string),
+        `product ${wcId}`,
+      ).toBeGreaterThanOrEqual(Date.parse(after['syncedAt'] as string))
     }
   })
 
