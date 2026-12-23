@@ -1,12 +1,13 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import type { ProductSnapshot } from '@nymbalhq/types'
+import type { ProductSnapshot, Variant } from '@nymbalhq/types'
 import { claimGuard } from './claims.js'
 import { enrichmentRequest, enrichmentSource, hasSource } from './product-facts.js'
 
 // The facts AI copy is written from and checked against. An imported product keeps every WooCommerce attribute with
-// its two flags; only one the shop shows (`visible`) or sells by (`variation`) is a fact. Whatever is not sent to the
-// model supports no claim either.
+// its two flags; only one the shop shows (`visible`) or sells by (`variation`) is a fact. A variant without options is
+// a fact by the name a merchant typed, not by one an import made up. Whatever is not sent to the model supports no
+// claim either.
 
 const AT = '2026-01-02T03:04:05.000Z'
 
@@ -17,12 +18,14 @@ interface Attribute {
   variation?: boolean
 }
 
-/** An imported product with nothing to write from but its attributes. */
-function imported(attributes: Attribute[]): ProductSnapshot {
+const PRODUCT = 'Crew Tee'
+
+/** A product with nothing to write from but its attributes, as stored, and its variants. */
+function imported(attributes: readonly unknown[], variants: Variant[] = []): ProductSnapshot {
   return {
     id: 'tee',
     slug: 'tee',
-    name: 'Crew Tee',
+    name: PRODUCT,
     description: '',
     shortDescription: '',
     status: 'active',
@@ -32,7 +35,7 @@ function imported(attributes: Attribute[]): ProductSnapshot {
     media: [],
     metadata: { woocommerce: { id: 30, attributes } },
     categoryIds: [],
-    variants: [],
+    variants,
     createdAt: AT,
     updatedAt: AT,
   }
@@ -98,5 +101,108 @@ describe('AC-1: only an attribute the shop shows or sells by is a fact', () => {
       }),
       { numRuns: 200, examples: everyPair },
     )
+  })
+})
+
+function variant(name: string, options: Variant['options'] = []): Variant {
+  return {
+    id: 'v',
+    productId: 'tee',
+    sku: 'SKU',
+    name,
+    priceMinor: 1000,
+    compareAtPriceMinor: null,
+    weightGrams: null,
+    dimensions: null,
+    stock: 5,
+    lowStockThreshold: 0,
+    options,
+    status: 'active',
+    createdAt: AT,
+    updatedAt: AT,
+  }
+}
+
+describe('AC-5: a typed variant name is a fact', () => {
+  /** A variant, its line in the request (none for a name nobody typed) and the claims its name or option holds. */
+  interface Entry {
+    variant: Variant
+    line: string | null
+    claims: string[]
+  }
+  const typed = (name: string, claims: string[]): Entry => ({
+    variant: variant(name),
+    line: `- ${name}`,
+    claims,
+  })
+  const madeUp = (name: string, claims: string[] = []): Entry => ({
+    variant: variant(name),
+    line: null,
+    claims,
+  })
+  const ENTRIES: Entry[] = [
+    typed('Waxed leather, 40 cm', ['leather', '40']),
+    typed('Merino', ['merino']),
+    // Typed names that only look like an import's `Variant <id>`.
+    typed('Variant 55 in linen', ['55', 'linen']),
+    typed('Silk variant 66', ['silk', '66']),
+    madeUp(''),
+    madeUp('   '),
+    madeUp(PRODUCT),
+    madeUp('Variant 4471', ['4471']),
+    madeUp('Variant 9', ['9']),
+    {
+      variant: variant('Red', [{ name: 'Trim', value: 'Cashmere' }]),
+      line: '- Red (Trim: Cashmere)',
+      claims: ['cashmere'],
+    },
+  ]
+
+  it('AC-5: property: over any mix of variants, one without options is a line "- <name>" and supports its claims unless its name is blank, the product’s own or "Variant <digits>"; a variant name alone is still nothing to write from', () => {
+    fc.assert(
+      fc.property(fc.shuffledSubarray(ENTRIES), (entries) => {
+        const source = enrichmentSource(
+          imported(
+            [],
+            entries.map((e) => e.variant),
+          ),
+          [],
+        )
+        const sent = entries.filter((e) => e.line !== null)
+        const label = JSON.stringify(entries.map((e) => e.variant.name))
+
+        expect(enrichmentRequest(source).split('\n'), label).toEqual([
+          `Name: ${PRODUCT}`,
+          ...(sent.length === 0 ? [] : ['Variants:', ...sent.map((e) => e.line)]),
+        ])
+        const claims = ENTRIES.flatMap((e) => e.claims)
+        const supported = sent.flatMap((e) => e.claims)
+        expect(claimGuard(claims.join(', '), source).unsupported, label).toEqual(
+          claims.filter((claim) => !supported.includes(claim)),
+        )
+        expect(hasSource(source), label).toBe(entries.some((e) => e.variant.options.length > 0))
+      }),
+      // Each entry alone, whatever the seed.
+      { numRuns: 200, examples: ENTRIES.map((e): [Entry[]] => [[e]]) },
+    )
+  })
+
+  it('AC-5: an attributes entry that is null or a string is passed over, wherever it stands, and the entries beside it still count', () => {
+    const good: Attribute[] = [
+      { name: 'Material', options: ['Cotton'], visible: true, variation: false },
+      { name: 'Lining', options: ['Linen'], visible: false, variation: true },
+    ]
+    for (const bad of [null, 'Trim: Silk']) {
+      for (let at = 0; at <= good.length; at += 1) {
+        const source = enrichmentSource(imported(good.toSpliced(at, 0, bad as never)), [])
+
+        const label = `${JSON.stringify(bad)} at ${at}`
+        expect(enrichmentRequest(source), label).toBe(
+          enrichmentRequest(enrichmentSource(imported(good), [])),
+        )
+        expect(claimGuard('Cotton, linen and silk.', source).unsupported, label).toEqual(['silk'])
+      }
+      expect(hasSource(enrichmentSource(imported([bad]), [])), JSON.stringify(bad)).toBe(false)
+    }
   })
 })

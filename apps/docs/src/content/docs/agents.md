@@ -134,9 +134,10 @@ agents: {
 ```
 
 It picks up to `maxProducts` active products whose declared fields are blank, too long, a title without the product's
-name, or a description under 70 characters, both blank first, oldest first. For each it sends the model the product's
-own text: name, description, short description, variant names and options, metadata values and the current SEO
-fields. The model is offered no tools and never writes to a product.
+name, or a description under 70 characters, both blank first, oldest first. A product with only a name is left out
+until it gains a description, options or a shown attribute. For each it sends the model what the shop shows: name,
+description, short description, variant names and options, the attributes shown on the product page or used for
+variations, and the current SEO fields. The model is offered no tools and never writes to a product.
 
 Each answer is checked before you see it. A title is at most 60 characters and holds the product name (its first three
 words when the name is longer); a description is 70 to 155. No emoji, markup, line breaks, all-caps words the product

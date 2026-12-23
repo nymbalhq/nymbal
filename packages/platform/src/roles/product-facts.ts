@@ -4,10 +4,19 @@ import { contentSourceOf, type ContentSource } from './claims.js'
 const blank = (s: string) => s.trim() === ''
 
 /**
+ * A variant name a merchant gave, which the cart and order pages show: not blank, not the product's own name and not
+ * the `Variant <id>` an import gives a variant WooCommerce left unnamed.
+ */
+const typed = (variant: string, product: string) => {
+  const name = variant.trim()
+  return name !== '' && name !== product.trim() && !/^Variant \d+$/.test(name)
+}
+
+/**
  * The facts sent and checked: contentSourceOf(product), its metadata replaced by
- * { attributes: ['<name>: <value>, <value>', …], categories: names }, its variants only those with an option.
- * Only an attribute the shop shows (`visible`) or sells by (`variation`) counts. WooCommerce's ids, SKUs, classes,
- * dates, tags and custom fields are left out, so none of them supports a claim.
+ * { attributes: ['<name>: <value>, <value>', …], categories: names }, its variants those with an option or a typed
+ * name. Only an attribute the shop shows (`visible`) or sells by (`variation`) counts. WooCommerce's ids, SKUs,
+ * classes, dates, tags and custom fields are left out, so none of them supports a claim.
  */
 export function enrichmentSource(
   product: ProductSnapshot,
@@ -15,7 +24,8 @@ export function enrichmentSource(
 ): ContentSource {
   const source = contentSourceOf(product)
   const woo = (product.metadata['woocommerce'] ?? {}) as { attributes?: unknown }
-  const attributes = (Array.isArray(woo.attributes) ? woo.attributes : []).flatMap((a) => {
+  const attributes = (Array.isArray(woo.attributes) ? woo.attributes : []).flatMap((a: unknown) => {
+    if (a === null || typeof a !== 'object') return []
     const { name, options, visible, variation } = a as {
       name?: unknown
       options?: unknown
@@ -32,7 +42,7 @@ export function enrichmentSource(
     ...source,
     variants: source.variants
       .map((v) => ({ name: v.name, options: v.options.filter((o) => !blank(o.value)) }))
-      .filter((v) => v.options.length > 0),
+      .filter((v) => v.options.length > 0 || typed(v.name, product.name)),
     metadata: { attributes, categories: categoryNames.filter((n) => !blank(n)) },
   }
 }
@@ -63,7 +73,8 @@ export function enrichmentRequest(source: ContentSource): string {
       : [
           'Variants:',
           ...source.variants.map(
-            (v) => `- ${v.name} (${v.options.map((o) => `${o.name}: ${o.value}`).join(', ')})`,
+            (v) =>
+              `- ${v.name}${v.options.length === 0 ? '' : ` (${v.options.map((o) => `${o.name}: ${o.value}`).join(', ')})`}`,
           ),
         ]),
     ...(attributes.length === 0 ? [] : ['Attributes:', ...attributes.map((a) => `- ${a}`)]),

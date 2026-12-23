@@ -18,7 +18,8 @@ import type {
 } from '../repositories/proposal.js'
 import type { ProductService } from '../services/product-service.js'
 import type { ProposalService } from '../services/proposal-service.js'
-import { claimGuard, contentSourceOf, type ContentSource } from './claims.js'
+import { claimGuard, type ContentSource } from './claims.js'
+import { enrichmentRequest, enrichmentSource, hasSource } from './product-facts.js'
 import {
   checkSeoCopy,
   needsReview,
@@ -54,7 +55,7 @@ export interface ContentRoleDeps {
 export type WithheldReason = 'validation' | 'unsupported_claim' | 'unparsed' | 'field_not_allowed'
 
 export interface ContentRunReport {
-  /** Products failing review and not already asked, before the cap. */
+  /** Products failing review, with facts to write from, and not already asked, before the cap. */
   candidates: number
   /** Products failing review left out without a request: recorded at this version, or a role proposal still pending. */
   alreadyAsked: number
@@ -141,31 +142,10 @@ const INSTRUCTIONS = (store: string, fields: readonly ContentRoleField[]) =>
     'When the text gives too little to write from, answer {"skip": true}.',
   ].join('\n')
 
-/** One metadata value per line, nested keys joined by dots. */
-function metadataLines(value: unknown, path: string): string[] {
-  if (typeof value === 'string' || typeof value === 'number') return [`${path}: ${value}`]
-  if (Array.isArray(value)) return value.flatMap((v, i) => metadataLines(v, `${path}.${i}`))
-  if (value !== null && typeof value === 'object') {
-    return Object.entries(value).flatMap(([k, v]) =>
-      metadataLines(v, path === '' ? k : `${path}.${k}`),
-    )
-  }
-  return []
-}
-
+/** The facts, then the current copy: sent, but outside the source, so a claim in old copy is not its own proof. */
 function requestOf(product: ProductSnapshot, source: ContentSource): string {
-  const variants = source.variants.map((v) => {
-    const options = v.options.map((o) => `${o.name}: ${o.value}`).join(', ')
-    return `- ${v.name}${options === '' ? '' : ` (${options})`}`
-  })
   return [
-    `Name: ${source.name}`,
-    `Description: ${source.description}`,
-    `Short description: ${source.shortDescription}`,
-    ...(variants.length > 0 ? ['Variants:', ...variants] : []),
-    ...(Object.keys(source.metadata).length > 0
-      ? ['Details:', ...metadataLines(source.metadata, '').map((l) => `- ${l}`)]
-      : []),
+    enrichmentRequest(source),
     `Current seoTitle: ${product.seoTitle}`,
     `Current seoDescription: ${product.seoDescription}`,
   ].join('\n')
@@ -260,10 +240,11 @@ async function activeProducts(products: ContentRoleDeps['products']): Promise<Pr
 const CALLER: Caller = { auth: { userId: CONTENT_PROPOSER }, agent: { name: CONTENT_AGENT } }
 
 /**
- * One content review: the active products whose declared fields need copy and that have not been asked about at
- * this version, nor have a role proposal still waiting, each asked of the model on its own facts, up to the role's
- * product and token bounds. Every answer is recorded under the product's version: a pending proposal when it passes
- * the checks, else a proposal rejected by the role's own rule with the reason. Nothing is written to a product.
+ * One content review: the active products whose declared fields need copy, that have facts to write from beyond a
+ * name, and that have not been asked about at this version, nor have a role proposal still waiting, each asked of the
+ * model on the facts the shop shows, which alone support its claims, up to the role's product and token bounds. Every
+ * answer is recorded under the product's version: a pending proposal when it passes the checks, else a proposal
+ * rejected by the role's own rule with the reason. Nothing is written to a product.
  */
 export async function runContentRole(
   deps: ContentRoleDeps,
@@ -272,25 +253,27 @@ export async function runContentRole(
   const { role } = deps
   const fields = role.fields
   const only = opts.productIds === undefined ? null : new Set(opts.productIds)
-  const failing = (await activeProducts(deps.products)).filter(
-    (p) => (only === null || only.has(p.id)) && needsReview(p, fields),
-  )
+  const failing = (await activeProducts(deps.products))
+    .filter((p) => (only === null || only.has(p.id)) && needsReview(p, fields))
+    .map((product) => ({ product, source: enrichmentSource(product, []) }))
+    .filter(({ source }) => hasSource(source))
   const pending = await deps.pendingProductIds(CONTENT_PROPOSER, UPDATE_TOOL)
-  const candidates: ProductSnapshot[] = []
-  for (const product of failing) {
+  const candidates: typeof failing = []
+  for (const entry of failing) {
+    const { product } = entry
     if (pending.has(product.id)) continue
     if ((await deps.findByKey(CONTENT_PROPOSER, UPDATE_TOOL, contentKeyOf(product))) !== null)
       continue
-    candidates.push(product)
+    candidates.push(entry)
   }
   candidates.sort(
-    (a, b) =>
+    ({ product: a }, { product: b }) =>
       rankOf(a, fields) - rankOf(b, fields) ||
       a.createdAt.localeCompare(b.createdAt) ||
       a.id.localeCompare(b.id),
   )
   const batch = candidates.slice(0, role.maxProducts)
-  const batchIds = new Set(batch.map((p) => p.id))
+  const batchIds = new Set(batch.map(({ product }) => product.id))
 
   const report: ContentRunReport = {
     candidates: candidates.length,
@@ -308,13 +291,12 @@ export async function runContentRole(
     ...(role.prompt === undefined ? [] : [role.prompt]),
   ].join('\n\n')
 
-  for (const product of batch) {
+  for (const { product, source } of batch) {
     if (report.usage.inputTokens + report.usage.outputTokens >= role.maxTokensPerRun) {
       report.stopped = 'token_cap'
       break
     }
     report.asked.push(product.id)
-    const source = contentSourceOf(product)
     let text: string
     try {
       const result = await deps.ai.chat([{ role: 'user', content: requestOf(product, source) }], {

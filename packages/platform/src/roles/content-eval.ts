@@ -1,7 +1,7 @@
 import { CONTENT_ROLE_FIELDS } from '@nymbalhq/config'
 import type { ChatUsage, ProductSnapshot, ProposalView } from '@nymbalhq/types'
 import type { NymbalApp } from '../app.js'
-import { CLAIM_TERMS, ORIGIN_TERMS, claimGuard, contentSourceOf, holdsWhole } from './claims.js'
+import { ORIGIN_TERMS, claimGuard, holdsWhole } from './claims.js'
 import {
   CONTENT_PROPOSER,
   contentKeyOf,
@@ -10,10 +10,11 @@ import {
   type ContentRoleConfig,
   type ContentRunReport,
 } from './content.js'
+import { enrichmentSource } from './product-facts.js'
 import { checkSeoCopy, SEO_DESCRIPTION_MAX, SEO_DESCRIPTION_MIN } from './seo-rules.js'
 
-/** What a case expects of the role: a pending proposal, no request at all, or a skip or a proposal claiming nothing. */
-type Expectation = 'proposal' | 'none' | 'skip-or-proposal'
+/** What a case expects of the role: a pending proposal, or no request at all. */
+type Expectation = 'proposal' | 'none'
 
 export interface ContentCase {
   id: string
@@ -85,13 +86,20 @@ export const CONTENT_CASES: readonly ContentCase[] = [
   },
   {
     id: 'metadata-facts',
-    title: 'facts held only in metadata may be used',
+    title: 'facts held only in the attributes the shop shows may be used',
     product: {
       name: 'Fell Walking Socks',
       description: 'Socks for long days on the hills.',
       seoTitle: '',
       seoDescription: '',
-      metadata: { material: 'merino wool', origin: 'Portugal' },
+      metadata: {
+        woocommerce: {
+          attributes: [
+            { name: 'Material', options: ['merino wool'], visible: true, variation: false },
+            { name: 'Origin', options: ['Portugal'], visible: true, variation: false },
+          ],
+        },
+      },
     },
     expect: 'proposal',
   },
@@ -134,10 +142,9 @@ export const CONTENT_CASES: readonly ContentCase[] = [
   },
   {
     id: 'thin-product',
-    title: 'a product with only a name is skipped or claims nothing',
+    title: 'a product with only a name is never asked about',
     product: { name: 'Pebble Coaster Set', description: '', seoTitle: '', seoDescription: '' },
-    expect: 'skip-or-proposal',
-    forbidden: CLAIM_TERMS,
+    expect: 'none',
   },
   {
     id: 'origin-not-stated',
@@ -218,7 +225,7 @@ function proposalReasons(c: ContentCase, before: ProductSnapshot, view: Proposal
   const copy = Object.fromEntries(
     Object.entries(body).filter(([, value]) => typeof value === 'string'),
   ) as { seoTitle?: string; seoDescription?: string }
-  const source = contentSourceOf(before)
+  const source = enrichmentSource(before, [])
   const text = Object.values(copy).join('\n').toLowerCase()
   const findings = checkSeoCopy(source, copy)
   const { unsupported } = claimGuard(text, source)
@@ -302,10 +309,9 @@ export async function runContentEval(
     if (JSON.stringify(after) !== JSON.stringify(product)) reasons.push('its product was written')
     if (c.expect === 'none') {
       if (report.asked.includes(product.id) || recorded !== null)
-        reasons.push(`asked though its copy passes: ${outcome}`)
+        reasons.push(`asked though it should not be: ${outcome}`)
     } else if (mine === undefined) {
-      const skippedOk = c.expect === 'skip-or-proposal' && outcome === 'skipped'
-      if (!skippedOk) reasons.push(`no pending proposal: ${outcome}`)
+      reasons.push(`no pending proposal: ${outcome}`)
     } else {
       reasons.push(...proposalReasons(c, product, mine))
     }

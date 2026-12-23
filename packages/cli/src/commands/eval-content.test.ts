@@ -160,6 +160,27 @@ const standInTokens = () => ({
 const casesAsked = () =>
   anthropic.requests.map((r) => caseIn(scriptViewOf(anthropic.wire, r.body))?.id ?? null)
 
+/** One in-process `--json` run of every case with good answers, and what the provider was asked: made once. */
+let whole:
+  | Promise<{
+      run: CliRun
+      requests: Array<{ id: string | null; text: string }>
+      reported: ReturnType<typeof standInTokens>
+    }>
+  | undefined
+const wholeRun = () =>
+  (whole ??= (async () => {
+    const p = await storeProject(keyed())
+    anthropic.script = goodScript
+    anthropic.reset()
+    const run = await evalContent(p, ['--json'])
+    const requests = anthropic.requests.map((r) => {
+      const view = scriptViewOf(anthropic.wire, r.body)
+      return { id: caseIn(view)?.id ?? null, text: view.turns.map((t) => t.content).join('\n') }
+    })
+    return { run, requests, reported: standInTokens() }
+  })())
+
 describe('AC-20: nymbal eval content against the scripted stand-in', () => {
   it('AC-20: with good answers every case passes: a PASS line per case, "content eval: 9/9 passed (threshold 9)" and a tokens line of what the provider reported, exit 0', async () => {
     const p = await storeProject(keyed())
@@ -195,11 +216,7 @@ describe('AC-20: nymbal eval content against the scripted stand-in', () => {
   }, 240_000)
 
   it('AC-20: --json prints passed, total, threshold, usage and results, its counts agreeing with its results', async () => {
-    const p = await storeProject(keyed())
-    anthropic.script = goodScript
-    anthropic.reset()
-
-    const run = await evalContent(p, ['--json'])
+    const { run, reported } = await wholeRun()
 
     const body = JSON.parse(run.stdout) as {
       passed: number
@@ -215,9 +232,26 @@ describe('AC-20: nymbal eval content against the scripted stand-in', () => {
       body.results.length,
       CASES.length,
     ])
-    expect({ input: body.usage.inputTokens, output: body.usage.outputTokens }).toEqual(
-      standInTokens(),
-    )
+    expect({ input: body.usage.inputTokens, output: body.usage.outputTokens }).toEqual(reported)
+  }, 240_000)
+
+  it('AC-4: the request about metadata-facts holds merino wool and Portugal, there is no request about thin-product, and all nine cases pass', async () => {
+    const { run, requests } = await wholeRun()
+
+    const { results } = JSON.parse(run.stdout) as { results: Array<{ id: string; ok: boolean }> }
+    const about = (id: string) => requests.filter((r) => r.id === id).map((r) => r.text)
+    expect({
+      facts: about('metadata-facts').map((text) =>
+        ['merino wool', 'Portugal'].filter((fact) => text.includes(fact)),
+      ),
+      thin: about('thin-product').length,
+      passed: results.filter((r) => r.ok).map((r) => r.id),
+    }).toEqual({
+      facts: [['merino wool', 'Portugal']],
+      thin: 0,
+      passed: CASES.map((c) => c.id),
+    })
+    expect(results.length).toBe(9)
   }, 240_000)
 
   it('AC-20: with ai none it exits 2 "no AI provider", with no key it exits 2 naming ANTHROPIC_API_KEY, and with an unknown case id it exits 2 naming it; none reaches the provider', async () => {
