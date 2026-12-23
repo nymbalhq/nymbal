@@ -115,7 +115,9 @@ describe('the product page shows a product’s tax code and saves the one typed'
     renderProduct(`/products/${PRODUCT.slug}`)
     await openExisting()
 
-    expect(await screen.findByTestId('admin-product-tax-code')).toHaveValue(PRODUCT.taxCode)
+    await waitFor(() =>
+      expect(screen.getByTestId('admin-product-tax-code')).toHaveValue(PRODUCT.taxCode),
+    )
     expect(marked(), 'Unsaved changes on a fresh load').toBe(false)
     await user.clear(field())
     await user.type(field(), 'zero')

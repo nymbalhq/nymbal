@@ -297,7 +297,7 @@ describe('Brand and GTIN on the product form', () => {
     const api = fakeApi()
     const user = userEvent.setup()
     existingPage()
-    expect(await screen.findByTestId('admin-product-name')).toHaveValue(PRODUCT.name)
+    await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(PRODUCT.name))
     const [small, large] = PRODUCT.variants as [Variant, Variant]
 
     const brand = await onSomeTab(user, 'admin-product-brand')
@@ -366,7 +366,7 @@ describe('Brand and GTIN on the product form', () => {
     const api = fakeApi()
     const user = userEvent.setup()
     existingPage()
-    expect(await screen.findByTestId('admin-product-name')).toHaveValue(PRODUCT.name)
+    await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(PRODUCT.name))
     const large = PRODUCT.variants[1]!
 
     fireEvent.change(await onSomeTab(user, 'admin-product-brand'), {

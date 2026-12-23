@@ -140,7 +140,9 @@ describe('the product editor’s price in the store currency', () => {
           const api = fakeApi({ currency }, stored)
           const view = renderEditor(stored.slug)
           try {
-            expect(await screen.findByTestId('admin-product-name')).toHaveValue(stored.name)
+            await waitFor(() =>
+              expect(screen.getByTestId('admin-product-name')).toHaveValue(stored.name),
+            )
             await user.click(screen.getByTestId('admin-product-tab-variants'))
             const input = await screen.findByTestId(`admin-product-variant-price-${VARIANT_ID}`)
             expect((input as HTMLInputElement).value, `${currency} shows`).toBe(
@@ -173,7 +175,7 @@ describe('the product editor’s price in the store currency', () => {
     const api = fakeApi('held', stored)
     const user = userEvent.setup()
     renderEditor(stored.slug)
-    expect(await screen.findByTestId('admin-product-name')).toHaveValue(stored.name)
+    await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(stored.name))
     const tab = screen.getByTestId('admin-product-tab-variants')
     await user.click(tab)
     expect(tab).toHaveAttribute('aria-selected', 'true')
@@ -192,7 +194,7 @@ describe('the product editor’s price in the store currency', () => {
     fakeApi('refused', stored)
     const user = userEvent.setup()
     const view = renderEditor(stored.slug)
-    expect(await screen.findByTestId('admin-product-name')).toHaveValue(stored.name)
+    await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(stored.name))
     const tab = screen.getByTestId('admin-product-tab-variants')
     await user.click(tab)
     expect(tab).toHaveAttribute('aria-selected', 'true')
