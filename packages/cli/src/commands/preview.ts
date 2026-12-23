@@ -589,13 +589,16 @@ async function runPreview(args: PreviewArgs): Promise<void> {
         running.nextDistDir = join(projectRoot, NEXT_DIST_DIR)
         env['NYMBAL_NEXT_DIST_DIR'] = NEXT_DIST_DIR
       }
-      running.storefront = spawn(launch.command, launch.args, {
-        cwd: launch.cwd,
-        env,
-        stdio: 'inherit',
-        detached: true,
-      })
-      await storefrontUp(storefrontUrl, running.storefront)
+      await storefrontUp(
+        storefrontUrl,
+        () =>
+          (running.storefront = spawn(launch.command, launch.args, {
+            cwd: launch.cwd,
+            env,
+            stdio: 'inherit',
+            detached: true,
+          })),
+      )
     }
 
     // ── 7 with --lighthouse: a production build of the storefront, then Lighthouse on both sides ───────────────
@@ -622,8 +625,15 @@ async function runPreview(args: PreviewArgs): Promise<void> {
         })
       }
       if (stopping) return
-      running.storefront = startPreviewStorefront(storefront, { dir, port: storefrontPort, env })
-      await storefrontUp(storefrontUrl, running.storefront)
+      await storefrontUp(
+        storefrontUrl,
+        () =>
+          (running.storefront = startPreviewStorefront(storefront, {
+            dir,
+            port: storefrontPort,
+            env,
+          })),
+      )
 
       const pairs = await measurePairs(
         lighthousePairs({

@@ -41,6 +41,14 @@ export function runwayWindow(
   return { from, windowDays: daysBetween(from, closedThrough) }
 }
 
+/**
+ * Days of stock left at the window's rate of sale. Multiplied before it is divided, so a runway of whole days is
+ * exact: `stock / (unitsSold / windowDays)` gives 13.999… for 9 in stock with 18 sold in 28 days.
+ */
+export function runwayDaysLeft(stock: number, unitsSold: number, windowDays: number): number {
+  return (stock * windowDays) / unitsSold
+}
+
 export interface ReportDeps {
   store: CommandStore
   repo: ReportRollupRepository
@@ -315,7 +323,7 @@ async function defaultReport(
       stock: row.stock,
       unitsSold: row.unitsSold,
       windowDays,
-      daysLeft: row.stock <= 0 ? 0 : row.stock / (row.unitsSold / windowDays),
+      daysLeft: row.stock <= 0 ? 0 : runwayDaysLeft(row.stock, row.unitsSold, windowDays),
       ...(row.stock <= 0 && { reason: 'No stock left.' }),
     }))
     .sort((a, b) => a.daysLeft - b.daysLeft || a.variantId.localeCompare(b.variantId))

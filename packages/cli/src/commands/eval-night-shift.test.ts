@@ -301,6 +301,29 @@ describe('AC-6: a run that cannot score spends nothing; the store’s night-shif
     expect(existsSync(marker)).toBe(false)
   }, 240_000)
 
+  // Defect: an --only with no id in it runs nothing and passes 0/0; a repeated id counts twice in the threshold but
+  // runs once, so a run whose every case passed exits 1.
+  it("AC-9: --only , and --only '' exit 2 naming --only, with no summary and no request to the provider; one passing id given twice prints 1/1 with threshold 1 and exits 0", async () => {
+    const p = await storeProject(keyed())
+    anthropic.script = good
+    anthropic.reset()
+
+    const empty = [
+      await evalNightShift(p, ['--only', ',']),
+      await evalNightShift(p, ['--only', '']),
+    ]
+
+    expect(empty.map((r) => r.code)).toEqual([2, 2])
+    expect(empty.map((r) => r.out.includes('--only names no case'))).toEqual([true, true])
+    expect(empty.map((r) => summaryOf(r.out))).toEqual([null, null])
+    expect(anthropic.requests.length).toBe(0)
+
+    const twice = await evalNightShift(p, ['--only', 'term-match,term-match'])
+
+    expect(twice.code, twice.out).toBe(0)
+    expect(summaryOf(twice.out)).toEqual({ passed: 1, total: 1, threshold: 1 })
+  }, 240_000)
+
   it('AC-6: with nightShift.enabled false and nightShift.ai.maxInsightsPerNight 0 in the config, a run still scores every case', async () => {
     const p = await storeProject(keyed(), {
       nightShift: { enabled: false, at: '03:00', ai: { maxInsightsPerNight: 0 } },

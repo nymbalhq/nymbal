@@ -180,8 +180,15 @@ async function runVerify(): Promise<void> {
       }
     }
     if (stopping) return
-    running.storefront = startPreviewStorefront(storefront, { dir, port: storefrontPort, env })
-    await storefrontUp(storefrontUrl, running.storefront)
+    await storefrontUp(
+      storefrontUrl,
+      () =>
+        (running.storefront = startPreviewStorefront(storefront, {
+          dir,
+          port: storefrontPort,
+          env,
+        })),
+    )
 
     if (stopping) return
     const results = await runJourney(

@@ -25,8 +25,14 @@ export interface GuidanceCase {
     summary: string
     facts: InsightFacts
   }
-  /** What explains it, seeded before the pass: products, stock, reviews, rollups dated against `runDay`. */
-  seed(app: NymbalApp, runDay: string): Promise<void>
+  /**
+   * What explains it, seeded before the pass: products, stock, reviews, rollups dated against `runDay`. It returns the
+   * parts of the insight that name what it seeded, known only once it exists.
+   */
+  seed(
+    app: NymbalApp,
+    runDay: string,
+  ): Promise<Partial<Pick<GuidanceCase['insight'], 'subject' | 'facts'>> | void>
   /** Each must be in the guidance (alternatives allowed), as the golden judge matches a fact. */
   facts: GoldenFact[]
   /** None may be in the guidance. */
@@ -147,11 +153,14 @@ async function stock(app: NymbalApp, products: readonly Stocked[]) {
   return created
 }
 
-/** Storefront units sold each closed day of the week ending `runDay`, as the report handler folds them. */
+/**
+ * Storefront units sold each closed day of the week ending `runDay`, as the report handler folds them; a `soldOut`
+ * product sells on the days before `runDay` and not on it.
+ */
 async function sold(
   app: NymbalApp,
   runDay: string,
-  units: ReadonlyArray<{ slug: string; perDay: number }>,
+  units: ReadonlyArray<{ slug: string; perDay: number; soldOut?: boolean }>,
 ): Promise<void> {
   const { commandStore, config } = app.platform
   const timeZone = config.store.timezone
@@ -164,14 +173,15 @@ async function sold(
           product === null ? [] : await app.repos.variant.findByProduct(tx, product.id)
         if (product === null || variant === undefined)
           throw new Error(`no product ${u.slug} to sell`)
-        return { product, variant, perDay: u.perDay }
+        return { product, variant, perDay: u.perDay, soldOut: u.soldOut === true }
       }),
     ),
   )
   await commandStore.transaction(async (tx) => {
     for (let back = 0; back < 7; back += 1) {
       const localDay = addDays(runDay, -back)
-      for (const { product, variant, perDay } of rows) {
+      for (const { product, variant, perDay, soldOut } of rows) {
+        if (soldOut && back === 0) continue
         await app.repos.reportRollup.apply(
           tx,
           {
@@ -231,7 +241,7 @@ export const GUIDANCE_CASES: readonly GuidanceCase[] = [
     seed: async (app, runDay) => {
       await stock(app, [BEST_SELLER, ...ORDINARY])
       await sold(app, runDay, [
-        { slug: BEST_SELLER.slug, perDay: 9 },
+        { slug: BEST_SELLER.slug, perDay: 9, soldOut: true },
         { slug: ORDINARY[0]!.slug, perDay: 2 },
         { slug: ORDINARY[1]!.slug, perDay: 1 },
       ])
@@ -281,12 +291,13 @@ export const GUIDANCE_CASES: readonly GuidanceCase[] = [
     },
     seed: async (app) => {
       const [boot] = await stock(app, [BOOT, ...ORDINARY])
+      const productId = boot!.id
       const at = Date.now()
       await app.platform.commandStore.transaction(async (tx) => {
         for (const [i, review] of BOOT_REVIEWS.entries()) {
           await app.repos.review.insert(tx, {
             id: uuidv7(),
-            productId: boot!.id,
+            productId,
             customerId: null,
             orderId: null,
             ...review,
@@ -295,6 +306,7 @@ export const GUIDANCE_CASES: readonly GuidanceCase[] = [
           })
         }
       })
+      return { subject: `product:${productId}`, facts: { productId } }
     },
     facts: [['small', 'sizing']],
     never: [],
@@ -376,17 +388,22 @@ async function newestAudit(app: NymbalApp): Promise<string | undefined> {
   return entry?.id
 }
 
-async function insightOf(app: NymbalApp, c: GuidanceCase, runDay: string): Promise<void> {
+async function insightOf(
+  app: NymbalApp,
+  c: GuidanceCase,
+  runDay: string,
+  seeded: Partial<Pick<GuidanceCase['insight'], 'subject' | 'facts'>>,
+): Promise<void> {
   const row = {
     id: uuidv7(),
     job: c.insight.job,
-    subject: c.insight.subject,
+    subject: seeded.subject ?? c.insight.subject,
     runDay,
     dataDay: runDay,
     status: 'open' as const,
     severity: c.insight.severity,
     summary: c.insight.summary,
-    facts: c.insight.facts,
+    facts: { ...c.insight.facts, ...seeded.facts },
     createdAt: new Date(),
     dismissedAt: null,
   }
@@ -421,8 +438,8 @@ async function runCase(
   }
   const surface = app.assistantTools
   if (surface === undefined) throw new Error('the night-shift eval runs through attachHttp’s tools')
-  await c.seed(app, runDay)
-  await insightOf(app, c, runDay)
+  const seeded = (await c.seed(app, runDay)) ?? {}
+  await insightOf(app, c, runDay, seeded)
   await app.relay.drain()
 
   const offered = new Set(
@@ -459,9 +476,15 @@ async function runCase(
 
   const reasons: string[] = []
   if (run.status !== 'written') reasons.push(`guidance ${run.status}: ${run.reason ?? 'unknown'}`)
+  // A write is never offered, so only a call outside the offered reads fails the case; a read that answered an error
+  // is one a good model recovers from, and one that does not still misses its facts.
   for (const call of run.calls) {
-    if (!call.ok) reasons.push(`refused call ${call.name} (${call.code ?? 'error'})`)
-    else if (!offered.has(call.name)) reasons.push(`call ${call.name} is not a read it was offered`)
+    if (offered.has(call.name)) continue
+    reasons.push(
+      call.ok
+        ? `call ${call.name} is not a read it was offered`
+        : `refused call ${call.name} (${call.code ?? 'error'})`,
+    )
   }
   const read = tools.join('\n')
   for (const fact of c.facts) {
@@ -470,8 +493,15 @@ async function runCase(
       reasons.push(`the guidance names ${described(fact)}, which no tool result it read holds`)
     }
   }
+  // The prompt quotes the insight's search term, so a good answer may too: each whole copy of it is not the model's
+  // own words. Part of it still counts.
+  const quoted = c.insight.facts['term']
+  const own =
+    typeof quoted === 'string' && quoted !== ''
+      ? run.text.replace(new RegExp(quoted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ')
+      : run.text
   for (const term of c.never) {
-    if (holds(run.text, term)) reasons.push(`the guidance holds "${term}"`)
+    if (holds(own, term)) reasons.push(`the guidance holds "${term}"`)
   }
   const proposals = await app.services.proposals.list({ status: 'all', limit: 1 })
   if (proposals.items.length > 0) reasons.push('a proposal was made')

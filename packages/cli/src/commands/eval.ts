@@ -182,6 +182,25 @@ function tokensLine(label: string, u: GoldenUsage): string {
   return `${label}: ${u.inputTokens} in (${uncached} uncached, ${u.cacheWriteTokens} cache write, ${u.cacheReadTokens} cache read), ${u.outputTokens} out`
 }
 
+/**
+ * The case ids `--only` names, trimmed and each once; undefined when it is not given. A list naming no id is refused,
+ * since it would run nothing and pass, as is an id that is no case of `kind`.
+ */
+function onlyCasesOf(
+  value: unknown,
+  kind: string,
+  cases: ReadonlyArray<{ id: string }>,
+): string[] | undefined {
+  if (typeof value !== 'string') return undefined
+  const ids = cases.map((c) => c.id).join(', ')
+  const only = [...new Set(value.split(',').map((id) => id.trim()))].filter((id) => id !== '')
+  if (only.length === 0) throw new EvalRefused(`--only names no case: the cases are ${ids}`)
+  const unknown = only.filter((id) => !cases.some((c) => c.id === id))
+  if (unknown.length > 0)
+    throw new EvalRefused(`no ${kind} case ${unknown.join(', ')}: the cases are ${ids}`)
+  return only
+}
+
 /** A whole number of at least 1, as `--runs` takes it; undefined for anything else. */
 function runsOf(value: unknown): number | undefined {
   if (value === undefined || value === '') return 1
@@ -485,19 +504,7 @@ const contentCommand = defineCommand({
     try {
       const runs = runsOf(args.runs)
       if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
-      const only =
-        typeof args.only === 'string'
-          ? args.only
-              .split(',')
-              .map((id) => id.trim())
-              .filter((id) => id !== '')
-          : undefined
-      const unknown = (only ?? []).filter((id) => !CONTENT_CASES.some((c) => c.id === id))
-      if (unknown.length > 0) {
-        throw new EvalRefused(
-          `no content case ${unknown.join(', ')}: the cases are ${CONTENT_CASES.map((c) => c.id).join(', ')}`,
-        )
-      }
+      const only = onlyCasesOf(args.only, 'content', CONTENT_CASES)
       const total = only?.length ?? CONTENT_CASES.length
       const threshold =
         typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
@@ -617,19 +624,7 @@ const importCopyCommand = defineCommand({
     try {
       const runs = runsOf(args.runs)
       if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
-      const only =
-        typeof args.only === 'string'
-          ? args.only
-              .split(',')
-              .map((id) => id.trim())
-              .filter((id) => id !== '')
-          : undefined
-      const unknown = (only ?? []).filter((id) => !IMPORT_COPY_CASES.some((c) => c.id === id))
-      if (unknown.length > 0) {
-        throw new EvalRefused(
-          `no import-copy case ${unknown.join(', ')}: the cases are ${IMPORT_COPY_CASES.map((c) => c.id).join(', ')}`,
-        )
-      }
+      const only = onlyCasesOf(args.only, 'import-copy', IMPORT_COPY_CASES)
       const total = only?.length ?? IMPORT_COPY_CASES.length
       const threshold =
         typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
@@ -754,19 +749,7 @@ const nightShiftCommand = defineCommand({
     try {
       const runs = runsOf(args.runs)
       if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
-      const only =
-        typeof args.only === 'string'
-          ? args.only
-              .split(',')
-              .map((id) => id.trim())
-              .filter((id) => id !== '')
-          : undefined
-      const unknown = (only ?? []).filter((id) => !GUIDANCE_CASES.some((c) => c.id === id))
-      if (unknown.length > 0) {
-        throw new EvalRefused(
-          `no night-shift case ${unknown.join(', ')}: the cases are ${GUIDANCE_CASES.map((c) => c.id).join(', ')}`,
-        )
-      }
+      const only = onlyCasesOf(args.only, 'night-shift', GUIDANCE_CASES)
       const total = only?.length ?? GUIDANCE_CASES.length
       const threshold =
         typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total

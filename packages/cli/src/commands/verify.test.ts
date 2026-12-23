@@ -448,3 +448,69 @@ describe('a directory with no store, and a store whose storefront does not build
     expect(git(brokenProject.dir, 'status', '--porcelain')).toBe('')
   })
 })
+
+// ─── a storefront port taken during the build ───────────────────────────────────────────────────────────────────────
+
+describe('a store whose storefront port another process takes during the build', () => {
+  let project: Project
+  let run: VerifyRun
+  let other: ReturnType<StandIn['report']>
+
+  beforeAll(async () => {
+    // The other process: the healthy stand-in, started by the framework bin's build on the PORT verify chose for its
+    // storefront, detached and with its output ignored (the build waits for its pipes to close). The store under test
+    // is the server the build writes, which answers everything 500.
+    const stand = standIn('healthy')
+    const failing = [
+      "import { createServer } from 'node:http'",
+      "createServer((_req, res) => { res.writeHead(500); res.end('broken') }).listen(Number(process.env.PORT), process.env.HOST ?? '127.0.0.1')",
+      '',
+    ].join('\n')
+    const bin = `#!${process.execPath}
+(async () => {
+  const { spawn } = await import('node:child_process')
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  const { connect } = await import('node:net')
+  const { join } = await import('node:path')
+  const args = process.argv.slice(2)
+  if (args[0] !== 'build') process.exit(1)
+  const outDir = args[args.indexOf('--outDir') + 1]
+  const child = spawn(process.execPath, [${JSON.stringify(stand.entry)}], { env: process.env, detached: true, stdio: 'ignore' })
+  child.unref()
+  const listening = () => new Promise((done) => {
+    const socket = connect({ port: Number(process.env.PORT), host: process.env.HOST ?? '127.0.0.1' })
+    socket.once('connect', () => { socket.destroy(); done(true) })
+    socket.once('error', () => done(false))
+  })
+  const deadline = Date.now() + 30000
+  while (!(await listening())) {
+    if (Date.now() > deadline) { console.error('the other storefront never listened'); process.exit(1) }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  mkdirSync(join(outDir, 'server'), { recursive: true })
+  writeFileSync(join(outDir, 'server', 'entry.mjs'), ${JSON.stringify(failing)})
+})()
+`
+    project = await verifyProject(storeConfig(), {
+      merchant: false,
+      files: { 'astro.config.mjs': 'export default {}\n', 'node_modules/.bin/astro': bin },
+    })
+    chmodSync(join(project.dir, 'node_modules', '.bin', 'astro'), 0o755)
+    run = await verify(project.dir, { NYMBAL_STOREFRONT_ENTRY: undefined })
+    // Read here so its pid is stopped after the file even when an assertion fails first.
+    other = stand.report()
+  }, RUN_MS)
+
+  it('AC-2: verify exits 1 naming the taken port, prints no step line and no passed, leaves no directory, and the other process still answers', async () => {
+    expect(other, `the other storefront never started:\n${run.stderr}`.slice(-3000)).not.toBeNull()
+    const port = other!.port
+    expect(run.code, `${run.stdout}\n${run.stderr}`.slice(-3000)).toBe(1)
+    expect(run.stderr).toContain(`Port ${port} was taken by another process`)
+    expect(stepLines(run)).toEqual([])
+    expect(run.stdout).not.toContain('passed')
+    expect(run.dirsAfter).toEqual([])
+    const answer = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5_000) })
+    expect([answer.status, (await answer.text()).includes('<h1>Shop</h1>')]).toEqual([200, true])
+    expect(git(project.dir, 'status', '--porcelain')).toBe('')
+  })
+})
