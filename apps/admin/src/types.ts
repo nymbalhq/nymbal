@@ -89,7 +89,7 @@ export interface AgentsDashboard {
   bySource: Array<{ source: `agent:${string}`; count: number; revenueMinor: number }>
 }
 
-export interface Notification {
+export interface BellNotification {
   id: string
   type: 'info' | 'warning' | 'error'
   title: string

@@ -11,6 +11,7 @@ import type {
   WebhookResult,
 } from '../domain/payment.js'
 import type { CustomerProfile } from '../domain/customer.js'
+import type { NotificationDelivery, NotifyResult } from '../domain/notification.js'
 import type { Address } from '../domain/order.js'
 import type { PromotionEffect } from '../domain/totals.js'
 import type { Review, ReviewModerationStatus, AggregateRating } from '../domain/review.js'
@@ -118,6 +119,17 @@ export interface EmailAdapter extends CommerceAdapter {
   sendTransactional(params: TransactionalEmail): Promise<EmailSendResult>
   syncCustomerToList(customer: CustomerProfile): Promise<void>
   removeCustomerFromList(customerId: string): Promise<void>
+}
+
+// --- Notifications ---------------------------------------------------------
+
+/** Where the store tells its merchant that something broke or came right: one push per call. */
+export interface NotificationsAdapter extends CommerceAdapter {
+  readonly kind: 'notifications'
+  /** Holds `push`. */
+  capabilities(): readonly string[]
+  /** Never rejects: a failure is an answer. `delivered` implies not `retryable`. */
+  notify(delivery: NotificationDelivery): Promise<NotifyResult>
 }
 
 // --- Reviews ---------------------------------------------------------------
@@ -529,5 +541,6 @@ export interface CommerceSlotAdapters {
   shipping: ShippingAdapter
   tax: TaxAdapter
   promotions: PromotionsAdapter
+  notifications: NotificationsAdapter
   ai: AiAdapter
 }

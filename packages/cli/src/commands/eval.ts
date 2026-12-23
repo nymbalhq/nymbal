@@ -112,8 +112,11 @@ function migrationsRoot(projectRoot: string): string {
   return own !== undefined && existsSync(own) ? own : resolveMigrations(projectRoot)
 }
 
-/** The project's config on a store of the eval's own: a temporary SQLite, in-process primitives, native providers. */
-function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai']): NymbalConfig {
+/**
+ * The project's config on a store of the eval's own: a temporary SQLite, in-process primitives, native providers, and
+ * notifications to its log, so nothing the eval does tells the merchant.
+ */
+export function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai']): NymbalConfig {
   const native = { provider: 'native' } as const
   return {
     ...config,
@@ -134,6 +137,7 @@ function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai'
       shipping: { ...native, rates: [], pricing: 'table' },
       tax: { ...native, onUnavailable: 'refuse', rates: [] },
       promotions: { ...native, onUnavailable: 'proceed' },
+      notifications: { ...native, email: [] },
       ai,
     },
     http: { ...config.http, host: '127.0.0.1' },

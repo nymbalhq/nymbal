@@ -58,6 +58,8 @@ export default {
     '!packages/platform/src/repositories/report-rollup.ts',
     '!packages/platform/src/repositories/insight.ts',
     '!packages/platform/src/repositories/review.ts',
+    '!packages/platform/src/repositories/notification.ts',
+    '!packages/platform/src/repositories/heartbeat-run.ts',
     // The rebuilders run only at boot and in a replay, which no unit test reaches.
     '!packages/platform/src/read-models/index.ts',
     '!packages/platform/src/read-models/catalogue.ts',

@@ -67,6 +67,8 @@ const INTEGRATION_FILES = [
   'packages/platform/src/mcp/withhold.ts',
   'packages/platform/src/roles/content.ts',
   'packages/platform/src/repositories/order-tax-document.ts',
+  'packages/platform/src/repositories/notification.ts',
+  'packages/platform/src/repositories/heartbeat-run.ts',
   'packages/platform/src/read-models/index.ts',
   'packages/platform/src/read-models/catalogue.ts',
   'packages/platform/src/read-models/customers.ts',
@@ -81,6 +83,8 @@ const INTEGRATION_FILES = [
 const INTEGRATION_ONLY = [
   'packages/platform/src/repositories/alert-subscription.ts',
   'packages/platform/src/repositories/email-suppression.ts',
+  'packages/platform/src/repositories/heartbeat-run.ts',
+  'packages/platform/src/repositories/notification.ts',
   'packages/platform/src/repositories/order-tax-document.ts',
   'packages/platform/src/repositories/password-reset-token.ts',
   'packages/platform/src/repositories/proposal.ts',

@@ -17,6 +17,7 @@ const SLOTS = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const satisfies readonly CommerceSlot[]
 type Slot = (typeof SLOTS)[number]
@@ -35,6 +36,7 @@ const SPEC_PROVIDERS: Record<Slot, readonly string[]> = {
   shipping: ['native', 'easypost'],
   tax: ['native'],
   promotions: ['native'],
+  notifications: ['native', 'webhook'],
 }
 
 const dirs: string[] = []

@@ -836,6 +836,62 @@ export const nightShiftRuns = sqliteTable(
   }),
 )
 
+// --- Notifications and the heartbeat ----------------------------------------
+
+// What the notifier told the merchant, or is still telling: one row per notification, kept across its attempts.
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    key: text('key').notNull(),
+    state: text('state').notNull(),
+    severity: text('severity').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary').notNull(),
+    source: text('source').notNull(),
+    /** JSON object of strings, numbers and booleans. */
+    data: text('data').notNull().default('{}'),
+    occurredAt: text('occurred_at').notNull(),
+    createdAt: text('created_at').notNull(),
+    status: text('status').notNull(),
+    /** JSON object: each channel to `pending`, `delivered` or `refused`. */
+    channels: text('channels').notNull().default('{}'),
+    attempts: integer('attempts').notNull().default(0),
+    /** When a pending row may next be claimed: its retry, or the end of the current claim's lease. */
+    nextAttemptAt: text('next_attempt_at'),
+    /** When a channel first took it. */
+    deliveredAt: text('delivered_at'),
+    failedAt: text('failed_at'),
+    lastError: text('last_error'),
+  },
+  (t) => ({
+    keyIdx: index('notifications_key_created_idx').on(t.key, t.createdAt),
+    dueIdx: index('notifications_status_due_idx').on(t.status, t.nextAttemptAt),
+  }),
+)
+
+// What each check of a `nymbal heartbeat` run found. `check` is reserved in SQL, hence `check_name`.
+export const heartbeatRuns = sqliteTable(
+  'heartbeat_runs',
+  {
+    id: text('id').primaryKey(),
+    checkName: text('check_name').notNull(),
+    status: text('status').notNull(),
+    step: text('step'),
+    detail: text('detail').notNull(),
+    startedAt: text('started_at').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    orderNumber: text('order_number'),
+    paymentId: text('payment_id'),
+    refund: text('refund'),
+    /** JSON array of order numbers, or null. */
+    unsettled: text('unsettled'),
+  },
+  (t) => ({
+    checkIdx: index('heartbeat_runs_check_started_idx').on(t.checkName, t.startedAt),
+  }),
+)
+
 export const schema = {
   categories,
   products,
@@ -870,4 +926,6 @@ export const schema = {
   reportMembers,
   insights,
   nightShiftRuns,
+  notifications,
+  heartbeatRuns,
 }

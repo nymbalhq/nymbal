@@ -44,6 +44,7 @@ export const ADAPTER_CATALOGUE: Readonly<Record<Slot, Readonly<Record<string, Ca
   shipping: { native: builtIn, aftership: {}, easypost: {} },
   tax: { native: builtIn },
   promotions: { native: builtIn, 'talon-one': {} },
+  notifications: { native: builtIn, webhook: builtIn },
   ai: { none: builtIn, anthropic: { sdk: '@anthropic-ai/sdk' }, openai: {} },
   documentStore: {
     'in-memory': builtIn,
@@ -76,6 +77,7 @@ export const COMMERCE_SLOTS = [
   'shipping',
   'tax',
   'promotions',
+  'notifications',
   'ai',
 ] as const satisfies readonly CommerceSlot[]
 

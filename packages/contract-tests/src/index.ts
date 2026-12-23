@@ -7,6 +7,7 @@ import { runEmailContract } from './email.js'
 import { runEventBusContract } from './event-bus.js'
 import type { CONTRACT_KINDS } from './kinds.js'
 import { runMediaStorageContract, type MediaStorageContractOptions } from './media-storage.js'
+import { runNotificationsContract } from './notifications.js'
 import { runPaymentsContract } from './payments.js'
 import { runPromotionsContract } from './promotions.js'
 import { runReviewsContract } from './reviews.js'
@@ -41,6 +42,7 @@ export { runAnalyticsContract } from './analytics.js'
 export { runShippingContract, type ShippingContractOptions } from './shipping.js'
 export { runTaxContract, type TaxContractOptions } from './tax.js'
 export { runPromotionsContract } from './promotions.js'
+export { runNotificationsContract, type NotificationsContractOptions } from './notifications.js'
 export { runWebhookContract, type WebhookContractOptions, type WebhookRequest } from './webhook.js'
 export {
   runEmailFeedbackContract,
@@ -82,6 +84,7 @@ const suites = {
   shipping: runShippingContract as ContractSuite,
   tax: runTaxContract as ContractSuite,
   promotions: runPromotionsContract as ContractSuite,
+  notifications: runNotificationsContract as ContractSuite,
   ai: runAiContract as ContractSuite,
   documentStore: runDocumentStoreContract as ContractSuite,
   eventBus: runEventBusContract as ContractSuite,

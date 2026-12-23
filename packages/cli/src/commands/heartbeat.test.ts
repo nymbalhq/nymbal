@@ -396,9 +396,9 @@ describe('AC-14: a payments outage meets the run that checks', () => {
   )
 
   // Kills: a payments adapter that cannot be built in this run (its saved settings unreadable) ending the run as a
-  // misconfiguration before the store is checked.
+  // misconfiguration before the store is checked, or a run that could not be recorded saying nothing of it.
   it(
-    'AC-14: with Stripe whose saved settings sit in a Postgres that does not answer: the store line is ok, the card check FAILED, exit 1',
+    'AC-14: with Stripe whose saved settings sit in a Postgres that does not answer: the store line is ok, the run says it was not recorded, the card check FAILED, exit 1',
     async () => {
       const [pgPort, stripePort] = [await closedPort(), await closedPort()]
       const config = heartbeatConfig(
@@ -443,6 +443,7 @@ describe('AC-14: a payments outage meets the run that checks', () => {
       expect(run.code, said(run)).toBe(1)
       expect(stripAnsi(run.stdout), said(run)).toMatch(STORE_OK)
       expect(lines(run.stderr, /^heartbeat: /), said(run)).toEqual([
+        expect.stringMatching(/^heartbeat: not recorded: \S/),
         expect.stringMatching(
           /^heartbeat: card FAILED failed: the payments adapter did not build: /,
         ),

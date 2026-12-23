@@ -45,6 +45,8 @@ export default {
     'packages/platform/src/mcp/withhold.ts',
     'packages/platform/src/roles/content.ts',
     'packages/platform/src/repositories/order-tax-document.ts',
+    'packages/platform/src/repositories/notification.ts',
+    'packages/platform/src/repositories/heartbeat-run.ts',
     // The read models' rebuild and the reprojection every projection settles through. The builders stay with the unit
     // run: here each surviving mutant reruns some fifty integration tests, about half an hour a run for twelve points.
     'packages/platform/src/read-models/index.ts',

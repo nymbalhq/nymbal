@@ -24,6 +24,7 @@ const COMMERCE = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const
 const SLOTS: readonly Slot[] = [...COMMERCE, 'documentStore', 'eventBus', 'media', 'security']
@@ -39,11 +40,13 @@ const KNOWN_BEFORE: Record<(typeof COMMERCE)[number], readonly string[]> = {
   shipping: ['native', 'easypost', 'aftership'],
   tax: ['native'],
   promotions: ['native', 'talon-one'],
+  notifications: ['native', 'webhook'],
 }
 
 /** The kernel's own provider of each slot. */
 const KERNEL_OWN: Record<Slot, readonly string[]> = {
   ...Object.fromEntries(COMMERCE.map((s) => [s, s === 'ai' ? ['none'] : ['native']])),
+  notifications: ['native', 'webhook'],
   documentStore: ['in-memory'],
   eventBus: ['in-process'],
   media: ['local-fs'],

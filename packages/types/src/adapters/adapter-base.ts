@@ -128,6 +128,7 @@ export type CommerceSlot =
   | 'shipping'
   | 'tax'
   | 'promotions'
+  | 'notifications'
   | 'ai'
 
 /**

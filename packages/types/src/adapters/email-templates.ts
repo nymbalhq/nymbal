@@ -68,6 +68,11 @@ const TEMPLATES: Record<string, { subject: string; body: string }> = {
     subject: 'Price drop: {{productName}} is now {{priceFormatted}}',
     body: `Hi,\n\nThe price of {{productName}} at {{storeName}} has dropped from {{previousPriceFormatted}} to {{priceFormatted}}:\n\n{{productUrl}}\n\nWe'll email you again if it drops below {{priceFormatted}}. Stop this alert:\n{{unsubscribeUrl}}`,
   },
+  // To the merchant: `heading` is the title, after `Resolved: ` once it has come right.
+  notification: {
+    subject: '[{{storeName}}] {{heading}}',
+    body: `{{summary}}\n\nSeverity: {{severity}}\nAt: {{occurredAt}}\nKey: {{key}}`,
+  },
 }
 
 export function renderEmailTemplate(

@@ -27,7 +27,7 @@ export {
   type MigrateOptions,
   type MigrationState,
 } from './db/migrate.js'
-export { withoutQueryParams } from './db/query-error.js'
+export { failureReason, withoutQueryParams } from './db/query-error.js'
 // Legacy thin repositories (kept for seed + existing consumers).
 export {
   createProductRepository as createLegacyProductRepository,
@@ -177,6 +177,8 @@ export {
   startEventRetentionSweeper,
   startRefreshTokenSweeper,
   startStuckProposalSweeper,
+  startNotificationSweeper,
+  type NotificationSweeperDeps,
   type SweeperHandle,
   type EventArchiveWriter,
   type EventRetentionSweeperDeps,
@@ -195,6 +197,18 @@ export {
 } from './diagnose.js'
 export { runSeed, type SeedDeps, type SeedResult } from './seed/run.js'
 export { resolveStorePayments, type ResolveStorePaymentsOptions } from './heartbeat-payments.js'
+export {
+  openHeartbeatRecorder,
+  type HeartbeatRecorder,
+  type OpenHeartbeatRecorderOptions,
+} from './heartbeat-recorder.js'
+export {
+  createNotifier,
+  type DeliveryReport,
+  type Notifier,
+  type NotifierDeps,
+  type RaiseInput,
+} from './notifications/notifier.js'
 export {
   decrypt,
   encrypt,

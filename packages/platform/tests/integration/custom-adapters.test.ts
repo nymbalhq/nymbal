@@ -41,6 +41,7 @@ const SLOTS = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const
 type Slot = (typeof SLOTS)[number]

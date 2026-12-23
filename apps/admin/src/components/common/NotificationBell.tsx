@@ -4,9 +4,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useNotifications } from '@/hooks/useNotifications'
 import { formatRelative } from '@/lib/dates'
 import { cn } from '@/lib/utils'
-import type { Notification } from '@/types'
+import type { BellNotification } from '@/types'
 
-function NotificationIcon({ type }: { type: Notification['type'] }) {
+function NotificationIcon({ type }: { type: BellNotification['type'] }) {
   if (type === 'error') return <AlertCircle className="h-4 w-4 text-red-500" />
   if (type === 'warning') return <AlertTriangle className="h-4 w-4 text-amber-500" />
   return <Info className="h-4 w-4 text-blue-500" />

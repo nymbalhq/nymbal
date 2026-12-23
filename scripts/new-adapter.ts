@@ -171,6 +171,7 @@ const CONTRACT_RUNNERS: Readonly<Record<string, string>> = {
   shipping: 'runShippingContract',
   tax: 'runTaxContract',
   promotions: 'runPromotionsContract',
+  notifications: 'runNotificationsContract',
   documentStore: 'runDocumentStoreContract',
   eventBus: 'runEventBusContract',
   media: 'runMediaStorageContract',

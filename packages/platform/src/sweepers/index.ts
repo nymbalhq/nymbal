@@ -34,3 +34,4 @@ export {
   type UnconfirmedAccountSweeperDeps,
 } from './unconfirmed-account-sweeper.js'
 export { startTaxDocumentSweeper, type TaxDocumentSweeperDeps } from './tax-document-sweeper.js'
+export { startNotificationSweeper, type NotificationSweeperDeps } from './notification-sweeper.js'

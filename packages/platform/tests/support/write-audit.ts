@@ -49,6 +49,10 @@ export const EXEMPT_TABLES: Readonly<Record<string, string>> = {
     "a handler's own filing record, written in its delivery and by its sweeper; no read model is built from it",
   night_shift_runs:
     "the runner's claim and record of a night's job; no read model is built from it",
+  notifications:
+    "the notifier's own record of what it told the merchant and whether it arrived; no read model is built from it",
+  heartbeat_runs:
+    "the heartbeat's record of what each check found, written by the cron run; no read model is built from it",
 }
 
 /** Columns an update may set without an event, by table: an update that sets no other column is not counted. */

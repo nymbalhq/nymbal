@@ -88,6 +88,9 @@ export default defineConfig({
       onUnavailable: 'refuse',
     },
     promotions: { provider: 'native' },
+    // Where the store tells you it broke and recovered: native logs it; webhook posts it signed, with the secret from
+    // NYMBAL_NOTIFICATIONS_SECRET; email lists addresses mailed through the email provider above.
+    // notifications: { provider: 'webhook', config: { url: 'https://ops.example/hooks/nymbal' }, email: [] },
     ai: {
       provider: 'anthropic',
       config: { apiKey: env('ANTHROPIC_API_KEY', 'anthropic-placeholder') },

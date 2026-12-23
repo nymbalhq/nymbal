@@ -1,10 +1,10 @@
 import { create } from 'zustand'
-import type { Notification } from '@/types'
+import type { BellNotification } from '@/types'
 
 interface NotificationsStore {
-  notifications: Notification[]
+  notifications: BellNotification[]
   unreadCount: number
-  pushNotification: (n: Omit<Notification, 'id' | 'at' | 'read'>) => void
+  pushNotification: (n: Omit<BellNotification, 'id' | 'at' | 'read'>) => void
   markAllRead: () => void
   clearAll: () => void
 }
@@ -14,7 +14,7 @@ export const useNotifications = create<NotificationsStore>((set) => ({
   unreadCount: 0,
 
   pushNotification: (n) => {
-    const notification: Notification = {
+    const notification: BellNotification = {
       ...n,
       id: crypto.randomUUID(),
       at: new Date().toISOString(),

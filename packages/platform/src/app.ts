@@ -8,7 +8,9 @@ import {
 import {
   ConfigError,
   type CommerceSlot,
+  type EmailAdapter,
   type HealthReport,
+  type Logger,
   type PaymentsAdapter,
   type ShippingAdapter,
   type TaxAdapter,
@@ -43,6 +45,7 @@ import { READ_MODEL_NAMES, rebuild } from './read-models/index.js'
 import {
   startInventoryReservationSweeper,
   startCartAbandonmentSweeper,
+  startNotificationSweeper,
   startEventRetentionSweeper,
   startLegacyPasswordSweeper,
   startRefreshTokenSweeper,
@@ -67,6 +70,7 @@ import { createAgentSurfaces } from './agents/surfaces.js'
 import { resolveAcpSettings } from './agents/acp/settings.js'
 import { idempotentCommand } from './audit/idempotency.js'
 import { runAsActor, type Actor } from './audit/actor.js'
+import { createNotifier, type Notifier } from './notifications/notifier.js'
 
 export interface NymbalApp {
   platform: Platform
@@ -76,6 +80,8 @@ export interface NymbalApp {
   publisher: EventPublisher
   /** Delivers the event log to the bus; started by createApp, stopped by stop(). */
   relay: Relay
+  /** Tells the merchant through the notifications slot and the addresses it lists; call it with no transaction open. */
+  notifier: Notifier
   /**
    * The trusted proxies, client-address header and origin lock, resolved once from the environment, the config and the
    * security adapter's contribution: the block every HTTP server for this app is built with.
@@ -130,6 +136,8 @@ export interface CreateAppOptions extends ResolvePrimitivesOptions {
   taxDocumentSweep?: { intervalMs?: number }
   /** How often the night shift looks whether its night is due (5 minutes), and its clock, read on every tick. */
   nightShift?: { intervalMs?: number; now?: () => Date }
+  /** How often due notifications are delivered (15 s), and the notifier's clock, read on every call. */
+  notificationSweep?: { intervalMs?: number; now?: () => Date }
 }
 
 /** Prices that hold their tax need an engine that extracts it: one that only adds tax would tax them twice. */
@@ -262,8 +270,9 @@ interface Checkable {
 
 /**
  * What the relay's outage probe checks: the primitives and every commerce slot a delivery can go through, each named
- * by its slot with the provider in the detail. Security and ai are left out (no delivery goes through either), and a
- * not-configured placeholder is too: it is down until a restart with its key, which is not an outage.
+ * by its slot with the provider in the detail. Security, ai and notifications are left out (no delivery goes through
+ * any of them), and a not-configured placeholder is too: it is down until a restart with its key, which is not an
+ * outage.
  */
 function outageSubjects(
   config: NymbalConfig,
@@ -296,15 +305,38 @@ function outageSubjects(
     ...subject('eventBus', infrastructure.eventBus.provider, platform.eventBus),
     ...subject('documentStore', infrastructure.documentStore.provider, platform.documentStore),
     ...subject('media', infrastructure.media.provider, platform.media),
-    ...COMMERCE_SLOTS.filter((slot) => slot !== 'ai').flatMap((slot) => {
-      const adapter = adapters[slot] as Checkable
-      const provider =
-        typeof adapter.providerName === 'string'
-          ? adapter.providerName
-          : config.commerce[slot].provider
-      return subject(slot, provider, adapter)
-    }),
+    ...COMMERCE_SLOTS.filter((slot) => slot !== 'ai' && slot !== 'notifications').flatMap(
+      (slot) => {
+        const adapter = adapters[slot] as Checkable
+        const provider =
+          typeof adapter.providerName === 'string'
+            ? adapter.providerName
+            : config.commerce[slot].provider
+        return subject(slot, provider, adapter)
+      },
+    ),
   ]
+}
+
+/**
+ * The addresses `commerce.notifications.email` lists, mailed through the email slot. The native email provider only
+ * writes to the log, which tells nobody: its addresses are no channel, and boot says so.
+ */
+function notificationMail(
+  config: NymbalConfig,
+  adapters: AdapterRegistry,
+  logger: Logger,
+): { adapter: EmailAdapter; to: readonly string[] } | null {
+  const to = config.commerce.notifications.email
+  if (to.length === 0) return null
+  if (config.commerce.email.provider === 'native') {
+    logger.warn(
+      { addresses: to.length },
+      'commerce.notifications.email lists addresses, but commerce.email is the native provider, which only writes to the log: they get nothing',
+    )
+    return null
+  }
+  return { adapter: adapters.email, to }
 }
 
 export async function createApp(
@@ -390,6 +422,17 @@ export async function createApp(
     })
     refuseTaxOnTopOfInclusivePrices(config, adapters.tax)
     refuseCarrierPricingWithoutRates(config, adapters.shipping)
+    const notifier = createNotifier({
+      adapter: adapters.notifications,
+      email: notificationMail(config, adapters, logger),
+      storeInfo: {
+        name: config.store.name,
+        ...(config.store.url !== undefined && { url: config.store.url }),
+      },
+      store: platform.commandStore,
+      logger,
+      ...(options.notificationSweep?.now !== undefined && { now: options.notificationSweep.now }),
+    })
     const relay = createRelay({
       store: platform.commandStore,
       eventLog: repos.eventLog,
@@ -545,6 +588,13 @@ export async function createApp(
           intervalMs: options.unconfirmedAccountSweep.intervalMs,
         }),
       }),
+      startNotificationSweeper({
+        notifier,
+        logger,
+        ...(options.notificationSweep?.intervalMs !== undefined && {
+          intervalMs: options.notificationSweep.intervalMs,
+        }),
+      }),
     ]
     if (filesTaxDocuments(adapters.tax)) {
       sweepers.push(
@@ -613,6 +663,7 @@ export async function createApp(
       services,
       publisher,
       relay,
+      notifier,
       network,
       async attachHttp(adapter, options = {}) {
         // Anyone can sign a token with the published default secret, so it is served on loopback only.

@@ -151,3 +151,33 @@ Each check prints one line, on stderr when it failed, so cron mails you the fail
 check passed, 1 when one failed (the line names the step, or a declined card, a refused key or an unreachable
 provider), and 2 when the heartbeat is misconfigured, or the store did not recognise the heartbeat address and placed a
 real order: the line names that order, for you to cancel or refund in the admin.
+
+Run cron as the user the server runs as: each run writes its checks to the store's database, and a `-wal` or `-shm`
+file left owned by root stops a SQLite store.
+
+### Being told
+
+Each run records what it found and tells `commerce.notifications` when a check starts failing and once when it
+recovers, so you hear of an outage without reading cron mail. A push that does not arrive is retried by the running
+store; when the database is down too, the run pushes on its own every time, marked `data.recorded: false`.
+
+```ts
+notifications: {
+  provider: 'webhook',
+  config: { url: 'https://ops.example/hooks/nymbal' },
+  email: ['owner@shop.example'],
+},
+```
+
+Keep the webhook's secret in the environment, `NYMBAL_NOTIFICATIONS_SECRET` (or `config.secret`), so a run can sign
+while the database is down. Each push is a `POST` of `{ notification, store }` with these headers:
+
+- `x-nymbal-signature: t=<unix seconds>,v1=<hex>`: `v1` is HMAC-SHA256 of `<t>.<raw body>` under the secret. Check
+  it over the raw bytes, and refuse a `t` older than five minutes; on Node, `verifyNotificationSignature(secret,
+  header, rawBody)` from `@nymbalhq/platform` does both.
+- `x-nymbal-delivery`: the notification's id, the same on every retry. Drop one you have seen.
+- `x-nymbal-event: notification.raised`.
+
+Any 2xx is delivered; 408, 429, 5xx and no answer within `config.timeoutMs` (10 s) are tried again, up to six
+times; any other answer is not. Order what you receive by `notification.occurredAt`: a retry can land after a later
+notification of the same key.

@@ -37,6 +37,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 // The reviews suite's submit case runs the same way: an adapter without submit that stores a review anyway, beside the
 // one that refuses it (seeded through `seed`), and a submit adapter that drops the customer and order beside the
 // control; each fails only the submit case.
+// The notifications suite runs the same way on an in-memory provider: one twin throws instead of answering, one
+// answers a push as delivered and worth another try; each fails only the notify case.
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, '..', '..')
@@ -70,6 +72,7 @@ const TAX_TOTAL = /\btotal:/
 const TAX_SHIPPING_NULL = /\bshipping-null:/
 const TAX_SHIPPING_TAXED = /\bshipping-taxed:/
 const TAX_PROVIDER = /\bprovider:/
+const NOTIFY = /\bnotify:/
 
 interface Outcome {
   passed: string[]
@@ -562,4 +565,22 @@ describe('the published tax suite fails a provider whose quotes name another pro
     expect(run.controlFailed, run.why).toEqual([])
     expect(run.controlPassed).toBe(run.badTotal)
   })
+})
+
+describe('the published notifications suite fails a provider the notifier cannot act on', () => {
+  // Kills: a suite a provider passes while it ends the run that raised, or has the merchant told twice.
+  it.each([
+    ['throws instead of answering', 'notifications-notify-throws'],
+    ['answers a push as delivered and as retryable', 'notifications-delivered-retryable'],
+  ])(
+    'AC-3: a notifications provider that %s (%s) fails the notify case and nothing else; the same provider without the defect passes every case',
+    (_defect, broken) => {
+      const run = compare(broken, 'notifications-control', NOTIFY)
+
+      expect(run.failed.length, run.why).toBeGreaterThan(0)
+      expect(run.offTopic, run.why).toEqual([])
+      expect(run.controlFailed, run.why).toEqual([])
+      expect(run.controlPassed).toBe(run.badTotal)
+    },
+  )
 })

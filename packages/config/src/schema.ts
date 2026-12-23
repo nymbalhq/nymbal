@@ -605,6 +605,31 @@ function promotionsBlock() {
     .superRefine((block, ctx) => packageBesideBuiltIn('promotions', block, ctx))
 }
 
+/**
+ * The notifications slot's block: every other slot's fields, and the addresses told through the store's email slot.
+ * An address is checked here, at load, so a typo is refused rather than never mailed.
+ */
+function notificationsBlock() {
+  return z
+    .object({
+      provider: providerNameSchema('notifications.provider'),
+      config: z.record(z.string(), z.unknown()).optional(),
+      package: packageNameSchema.optional(),
+      email: z.array(z.string()).default([]),
+    })
+    .superRefine((block, ctx) => {
+      packageBesideBuiltIn('notifications', block, ctx)
+      block.email.forEach((address, i) => {
+        if (z.email().safeParse(address).success) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['email', i],
+          message: `commerce.notifications.email[${i}] is not an email address: '${address}'`,
+        })
+      })
+    })
+}
+
 /** A percent from 0 to 100 written with at most four decimals, so it is a whole number of parts per million. */
 const taxPercentSchema = z
   .number()
@@ -748,6 +773,7 @@ export const commerceSchema = z.object({
   tax: taxBlock(),
   // Absent is the kernel's own engine, so a config written before the slot existed keeps working.
   promotions: promotionsBlock().default({ provider: 'native', onUnavailable: 'proceed' }),
+  notifications: notificationsBlock().default({ provider: 'native', email: [] }),
   ai: adapterBlock('ai'),
   orders: z
     .object({
