@@ -44,6 +44,7 @@ export default {
     'packages/platform/src/mcp/invoke.ts',
     'packages/platform/src/mcp/withhold.ts',
     'packages/platform/src/roles/content.ts',
+    'packages/platform/src/roles/category-content.ts',
     'packages/platform/src/repositories/order-tax-document.ts',
     'packages/platform/src/repositories/notification.ts',
     'packages/platform/src/repositories/heartbeat-run.ts',

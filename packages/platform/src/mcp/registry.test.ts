@@ -24,8 +24,8 @@ import { RouteTable, recordingAdapter } from './route-table.js'
  * Every entry the registry keeps from the tool list: credentials, streams, provider-signed bytes, files, view history,
  * the AI key; a proposal's decision, so no agent approves its own; an insight's dismissal, so no agent silences what
  * the merchant has not seen; a settings value, so none sits in a proposal, and its clearing, so no agent clears one; the
- * assistant's turn and stream, which spend the AI key, so no agent calls the assistant; the admin promotion and
- * category routes, which need previews of their own before an agent may change them.
+ * assistant's turn and stream, which spend the AI key, so no agent calls the assistant; the admin promotion routes and
+ * the admin category routes but the update, which need previews of their own before an agent may change them.
  */
 const EXCLUDED = [
   'auth.register',
@@ -63,7 +63,6 @@ const EXCLUDED = [
   'admin.promotions.delete',
   'admin.categories.list',
   'admin.categories.create',
-  'admin.categories.update',
   'admin.categories.delete',
   'admin.categories.reorder',
   'categories.get',
@@ -234,7 +233,7 @@ describe('AC-1: one tool per registry entry', () => {
     }
   })
 
-  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes, the storefront’s read of one category, the three password routes, the two confirmation routes and the three devices routes, and every stream route is among them', () => {
+  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes but the update, the storefront’s read of one category, the three password routes, the two confirmation routes and the three devices routes, and every stream route is among them', () => {
     const marked = Object.values(routeSchemas)
       .filter((entry) => entry.tool === false)
       .map((entry) => entry.name)
@@ -352,6 +351,22 @@ describe('AC-13: proposals are read by agents and decided by people', () => {
       tools.filter(
         (tool) => tool.kind === 'command' && tool.route.path.startsWith('/api/admin/proposals'),
       ),
+    ).toEqual([])
+  })
+})
+
+describe('AC-14: a category’s update is the one admin category tool', () => {
+  // Kills: an approved category proposal that finds no tool to run through, and an update opened together with delete.
+  it('AC-14: of the admin category routes only the update is a tool, an admin command of PATCH /api/admin/categories/:id that takes the three copy fields', () => {
+    const listed = tools.filter((tool) => tool.name.startsWith('admin_categories_'))
+
+    expect(listed.map((tool) => [tool.name, tool.kind, tool.scope, keyOf(tool)])).toEqual([
+      ['admin_categories_update', 'command', 'admin', 'PATCH /api/admin/categories/:id'],
+    ])
+    expect(tools.filter((tool) => tool.route.command?.startsWith('category.'))).toEqual(listed)
+    const taken = Object.keys(listed[0]!.inputSchema.properties ?? {})
+    expect(
+      ['id', 'seoTitle', 'seoDescription', 'guide'].filter((key) => !taken.includes(key)),
     ).toEqual([])
   })
 })

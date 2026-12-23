@@ -4,6 +4,7 @@ import {
   AdapterError,
   type AiAdapter,
   type Caller,
+  type ChatResult,
   type Logger,
   type ProductSnapshot,
   type ProposalView,
@@ -16,8 +17,10 @@ import type {
   ProposalRecord,
   ProposalRepository,
 } from '../repositories/proposal.js'
+import type { CategoryService } from '../services/category-service.js'
 import type { ProductService } from '../services/product-service.js'
 import type { ProposalService } from '../services/proposal-service.js'
+import { categoryDrafts, runCategoryReview } from './category-content.js'
 import { claimGuard, type ContentSource } from './claims.js'
 import { enrichmentRequest, enrichmentSource, hasSource } from './product-facts.js'
 import {
@@ -27,6 +30,7 @@ import {
   SEO_DESCRIPTION_MIN,
   SEO_TITLE_MAX,
   type ContentRoleField,
+  type SeoFinding,
 } from './seo-rules.js'
 
 export const CONTENT_AGENT = 'nymbal-content'
@@ -43,6 +47,7 @@ export type ContentRoleConfig = NymbalConfig['agents']['roles']['content']
 export interface ContentRoleDeps {
   ai: AiAdapter
   products: Pick<ProductService, 'list'>
+  categories: Pick<CategoryService, 'list'>
   proposals: Pick<ProposalService, 'propose' | 'withhold'>
   findByKey(proposerId: string, tool: string, key: string): Promise<ProposalRecord | null>
   /** The `args.id` of every pending proposal of the proposer and tool. */
@@ -151,7 +156,7 @@ function requestOf(product: ProductSnapshot, source: ContentSource): string {
   ].join('\n')
 }
 
-type Outcome =
+export type Outcome =
   | { kind: 'proposed'; args: Record<string, unknown>; fields: string[] }
   | { kind: 'skipped' }
   | {
@@ -177,25 +182,30 @@ function withheld(
   return { kind: 'withheld', reason, detail, args, note: NOTES[reason](detail) }
 }
 
+/** What one request asks of a record: the fields it may answer, their current values and the rules its copy meets. */
+export interface AnswerTarget {
+  id: string
+  fields: readonly string[]
+  current: Readonly<Record<string, string>>
+  /** The facts sent, which alone support a claim. */
+  source: ContentSource
+  check(copy: Record<string, string>): SeoFinding[]
+}
+
 /** What an answer becomes once the bound, the copy rules and the claim guard have read it. */
-function outcomeOf(
-  text: string,
-  product: ProductSnapshot,
-  source: ContentSource,
-  fields: readonly ContentRoleField[],
-  batch: ReadonlySet<string>,
-): Outcome {
-  const id = { id: product.id }
+export function outcomeOf(text: string, target: AnswerTarget, batch: ReadonlySet<string>): Outcome {
+  const { fields, source } = target
+  const id = { id: target.id }
   const parsed = firstObject(text)
   if (parsed === null) return withheld('unparsed', [], id)
   const { skip, ...answer } = parsed
-  const bound = proposalArgsOf(product.id, answer, fields, batch)
+  const bound = proposalArgsOf(target.id, answer, fields, batch)
   if ('refused' in bound) {
     if (bound.refused === 'role.product_not_in_run') {
-      throw new Error(`the content role answered for ${product.id}, outside its run`)
+      throw new Error(`the content role answered for ${target.id}, outside its run`)
     }
     const within = Object.fromEntries(
-      Object.entries(answer).filter(([key]) => fields.includes(key as ContentRoleField)),
+      Object.entries(answer).filter(([key]) => fields.includes(key)),
     )
     return withheld('field_not_allowed', bound.detail, { ...id, ...within })
   }
@@ -209,11 +219,11 @@ function outcomeOf(
   const copy = Object.fromEntries(
     Object.entries(answer as Record<string, string>)
       .map(([field, value]) => [field, value.trim()] as const)
-      .filter(([field, value]) => value !== product[field as ContentRoleField].trim()),
+      .filter(([field, value]) => value !== target.current[field]!.trim()),
   )
   if (skip === true || Object.keys(copy).length === 0) return { kind: 'skipped' }
   const args = { ...id, ...copy }
-  const findings = checkSeoCopy(source, copy)
+  const findings = target.check(copy)
   if (findings.length > 0) {
     return withheld('validation', [...new Set(findings.map((f) => f.rule))], args)
   }
@@ -228,7 +238,9 @@ function rankOf(product: ProductSnapshot, fields: readonly ContentRoleField[]): 
   return blank === fields.length ? 0 : blank > 0 ? 1 : 2
 }
 
-async function activeProducts(products: ContentRoleDeps['products']): Promise<ProductSnapshot[]> {
+export async function activeProducts(
+  products: ContentRoleDeps['products'],
+): Promise<ProductSnapshot[]> {
   const all: ProductSnapshot[] = []
   for (let offset = 0; ; offset += PAGE) {
     const page = await products.list({ status: 'active', limit: PAGE, offset })
@@ -237,7 +249,19 @@ async function activeProducts(products: ContentRoleDeps['products']): Promise<Pr
   }
 }
 
-const CALLER: Caller = { auth: { userId: CONTENT_PROPOSER }, agent: { name: CONTENT_AGENT } }
+/** What an answer reports it used, added to the review's report. */
+export function addUsage(
+  report: Pick<ContentRunReport, 'usage' | 'models'>,
+  result: Pick<ChatResult, 'usage' | 'model'>,
+): void {
+  report.usage.inputTokens += result.usage.inputTokens
+  report.usage.outputTokens += result.usage.outputTokens
+  report.usage.cacheReadTokens += result.usage.cacheReadTokens ?? 0
+  report.usage.cacheWriteTokens += result.usage.cacheWriteTokens ?? 0
+  if (!report.models.includes(result.model)) report.models.push(result.model)
+}
+
+export const CALLER: Caller = { auth: { userId: CONTENT_PROPOSER }, agent: { name: CONTENT_AGENT } }
 
 /**
  * One content review: the active products whose declared fields need copy, that have facts to write from beyond a
@@ -303,11 +327,7 @@ export async function runContentRole(
         system,
         maxTokens: MAX_TOKENS,
       })
-      report.usage.inputTokens += result.usage.inputTokens
-      report.usage.outputTokens += result.usage.outputTokens
-      report.usage.cacheReadTokens += result.usage.cacheReadTokens ?? 0
-      report.usage.cacheWriteTokens += result.usage.cacheWriteTokens ?? 0
-      if (!report.models.includes(result.model)) report.models.push(result.model)
+      addUsage(report, result)
       text = result.text
     } catch (error) {
       if (!(error instanceof AdapterError)) throw error
@@ -319,7 +339,14 @@ export async function runContentRole(
       break
     }
 
-    const outcome = outcomeOf(text, product, source, fields, batchIds)
+    const target: AnswerTarget = {
+      id: product.id,
+      fields,
+      current: { seoTitle: product.seoTitle, seoDescription: product.seoDescription },
+      source,
+      check: (copy) => checkSeoCopy(source, copy),
+    }
+    const outcome = outcomeOf(text, target, batchIds)
     const proposal = (args: Record<string, unknown>): Proposal => ({
       tool: UPDATE_TOOL,
       command: UPDATE_COMMAND,
@@ -387,6 +414,7 @@ export function contentRoleDeps(parts: {
   store: CommandStore
   proposalRepository: ProposalRepository
   products: ContentRoleDeps['products']
+  categories: ContentRoleDeps['categories']
   proposals: ContentRoleDeps['proposals']
   ai: AiAdapter
   role: ContentRoleConfig
@@ -397,6 +425,7 @@ export function contentRoleDeps(parts: {
   return {
     ai: parts.ai,
     products: parts.products,
+    categories: parts.categories,
     proposals: parts.proposals,
     findByKey: (proposerId, tool, key) =>
       store.read((tx) => proposalRepository.findByKey(tx, proposerId, tool, key)),
@@ -408,15 +437,34 @@ export function contentRoleDeps(parts: {
   }
 }
 
-const countOf = (report: ContentRunReport, reason: WithheldReason) =>
+/** What the insights read of a review's report: its counts, never an id. */
+export interface ReviewTally {
+  asked: readonly unknown[]
+  proposed: readonly unknown[]
+  skipped: readonly unknown[]
+  withheld: ReadonlyArray<{ reason: WithheldReason }>
+  stopped: ContentRunReport['stopped']
+}
+
+/** How a review's insights name it: "Content review", "products", and the subjects of its two drafts. */
+export interface ReviewNames {
+  review: string
+  items: string
+  subjects: { run: string; provider: string }
+}
+
+const countOf = (report: ReviewTally, reason: WithheldReason) =>
   report.withheld.filter((w) => w.reason === reason).length
 
 /**
- * The insights a run leaves the morning brief: one when it withheld an answer or stopped at the token cap, one when
- * the provider failed; none for a clean run, whose proposals are in the Inbox. Counts only, never product text.
+ * The insights a review leaves the morning brief: one when it withheld an answer or stopped at the token cap, one when
+ * the provider failed; none for a clean review, whose proposals are in the Inbox. Counts only, never store text.
  */
-export function contentDrafts(report: ContentRunReport): InsightDraft[] {
-  const tokens = report.usage.inputTokens + report.usage.outputTokens
+export function reviewDrafts(
+  report: ReviewTally,
+  names: ReviewNames,
+  tokens: number,
+): InsightDraft[] {
   const drafts: InsightDraft[] = []
   if (report.withheld.length > 0 || report.stopped === 'token_cap') {
     const facts = {
@@ -432,10 +480,10 @@ export function contentDrafts(report: ContentRunReport): InsightDraft[] {
       stopped: report.stopped === 'token_cap' ? 'token_cap' : null,
     }
     drafts.push({
-      subject: 'run',
+      subject: names.subjects.run,
       severity: 'info',
       summary:
-        `Content review: ${facts.proposed} proposals waiting, ${facts.withheld} withheld ` +
+        `${names.review}: ${facts.proposed} proposals waiting, ${facts.withheld} withheld ` +
         `(${facts.withheldUnsupportedClaim} unsupported claims, ${facts.withheldValidation} broke the copy rules, ` +
         `${facts.withheldUnparsed} unreadable, ${facts.withheldFieldNotAllowed} other fields)` +
         (facts.stopped === null ? '' : `; stopped at the token cap after ${tokens} tokens`),
@@ -450,24 +498,42 @@ export function contentDrafts(report: ContentRunReport): InsightDraft[] {
       tokens,
     }
     drafts.push({
-      subject: 'provider',
+      subject: names.subjects.provider,
       severity: 'warning',
-      summary: `Content review stopped: the AI provider failed after ${facts.asked} products; ${facts.proposed} proposals waiting`,
+      summary: `${names.review} stopped: the AI provider failed after ${facts.asked} ${names.items}; ${facts.proposed} proposals waiting`,
       facts,
     })
   }
   return drafts
 }
 
+const PRODUCT_REVIEW: ReviewNames = {
+  review: 'Content review',
+  items: 'products',
+  subjects: { run: 'run', provider: 'provider' },
+}
+
+/** The product review's insights (`reviewDrafts`), its own tokens counted. */
+export function contentDrafts(report: ContentRunReport): InsightDraft[] {
+  return reviewDrafts(report, PRODUCT_REVIEW, report.usage.inputTokens + report.usage.outputTokens)
+}
+
 const isMonday = (day: string) => new Date(`${day}T00:00:00.000Z`).getUTCDay() === 1
 
-/** The role as a night-shift job: on Mondays (or every night, `daily`), a review whose drafts become insights. */
+/**
+ * The role as a night-shift job: on Mondays (or every night, `daily`), the product review, then, unless that stopped,
+ * the category review under the same token cap; both reviews' drafts become insights.
+ */
 export function contentRoleJob(deps: ContentRoleDeps): NightShiftJob {
   return {
     id: CONTENT_JOB,
     async run(_night, ctx) {
       if (deps.role.schedule === 'weekly' && !isMonday(ctx.runDay)) return []
-      return contentDrafts(await runContentRole(deps))
+      const products = await runContentRole(deps)
+      const drafts = contentDrafts(products)
+      if (products.stopped !== null) return drafts
+      const spent = products.usage.inputTokens + products.usage.outputTokens
+      return [...drafts, ...categoryDrafts(await runCategoryReview(deps, { spent }), spent)]
     },
   }
 }

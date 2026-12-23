@@ -21,7 +21,7 @@ function changeText(change: ProposalChange, currency: string): string {
   return `${label}: ${shown(current, kind, currency)} → ${shown(proposed, kind, currency)}`
 }
 
-/** The record a write's arguments name: a stock adjustment names a variant, the rest a product or an order. */
+/** The record a write's arguments name: a stock adjustment names a variant, the rest a product, order or category. */
 const namedId = (proposal: ProposalView) =>
   String(proposal.args[proposal.command === 'inventory.adjust' ? 'variantId' : 'id'] ?? '')
 

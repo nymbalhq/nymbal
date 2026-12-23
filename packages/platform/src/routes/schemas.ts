@@ -1068,9 +1068,10 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'PATCH /api/admin/categories/:id': {
     name: 'admin.categories.update',
     command: 'category.update',
-    tool: false,
+    // The assistant has no tool that reads a category's copy, so it would write a guide blind.
+    agents: { assistant: false },
     description:
-      "Change a category's name, description, SEO title, SEO description, buying guide, parent or position; its slug does not change.",
+      "Change a category's name, description, SEO title, SEO description, buying guide, parent or position; its slug does not change. No tool reads a category's current SEO copy or guide, and a guide sent replaces the whole one.",
     params: idParams,
     body: categoryPatchBody,
   },

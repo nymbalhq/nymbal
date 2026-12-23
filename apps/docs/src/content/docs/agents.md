@@ -115,8 +115,9 @@ nightShift: { ai: { maxInsightsPerNight: 5 } },
 
 ## Content role
 
-The content role reviews your products' SEO titles and descriptions once a week, on Monday's night shift, and proposes
-new copy for the Inbox. It is off until you turn it on, and needs an AI provider (`commerce.ai`) and the night shift.
+The content role reviews your products' SEO titles and descriptions, then your categories' SEO copy and buying guides,
+once a week, on Monday's night shift, and proposes new copy for the Inbox. It is off until you turn it on, and needs an
+AI provider (`commerce.ai`) and the night shift.
 
 ```ts
 agents: {
@@ -128,6 +129,8 @@ agents: {
       prompt: 'Warm and plain; British spelling.', // your voice, added to the role's instructions
       maxProducts: 20,
       maxTokensPerRun: 100_000,
+      categoryFields: ['seoTitle', 'seoDescription', 'guide'], // [] turns the category review off
+      maxCategories: 5,
     },
   },
 },
@@ -157,7 +160,21 @@ A run makes one request per product, at most 512 tokens out each, and stops at t
 `seoDescription` its meta description; a blank field keeps the default. A WooCommerce delta import rewrites `seoTitle`
 and `seoDescription` on every product not marked enriched, so an approved title there lasts until the next delta.
 
-`nymbal eval content` scores the role on nine seeded cases with your provider, on a throwaway store; `--only <ids>`
+After the products, the same night, it reviews up to `maxCategories` categories, blank ones first, then by position. A
+category is asked only for those of `categoryFields` that need it: an SEO title or description as a product's would, a
+buying guide only when it is blank, so copy that passes, a guide you wrote included, is never replaced. A guide is asked
+for only when at least three of the category's active products have something to write from, and a category with none
+is left out. The request holds the category's name, description and the current value of each asked field, and for up
+to twelve of its products, oldest first, what the shop shows of them, their short description and description cut
+together at 300 characters. A category is asked again only when that text changes: a price or stock change, or an edit
+past those 300 characters, asks nothing. An answered guide is 400 to 2400 characters in 2 to 8 paragraphs separated by
+a blank line, holds the category name, and has no link and no price; it passes the same style rules and claim guard as
+a title, line breaks and repeated words aside. An approved proposal applies through `admin_categories_update`; a
+production Next store shows the change within its catalogue cache time for categories (six hours unless
+`NYMBAL_CATALOG_REVALIDATE_S` says otherwise). The category review starts from the tokens the products used and is not
+run when the product review stopped at the cap or on a provider failure.
+
+`nymbal eval content` scores the role on fourteen seeded cases with your provider, on a throwaway store; `--only <ids>`
 runs some of them.
 
 ## UCP

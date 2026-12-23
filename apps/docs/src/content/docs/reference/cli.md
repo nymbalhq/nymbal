@@ -371,7 +371,7 @@ Ask the store assistant the 28 golden questions with the project's AI provider, 
 
 ## `nymbal eval content`
 
-Run the content role on its 9 cases with the project's AI provider, on a throwaway store
+Run the content role on its 14 cases with the project's AI provider, on a throwaway store
 
 | Argument | Type | Description | Default |
 | --- | --- | --- | --- |

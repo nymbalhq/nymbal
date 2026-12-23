@@ -112,7 +112,9 @@ export default defineConfig({
   nightShift: { enabled: true, at: '03:00', ai: { maxInsightsPerNight: 5 } },
 
   // A weekly review that asks the AI provider for SEO titles and descriptions where a product's are missing or break
-  // the copy rules; each answer waits in the Inbox. Needs commerce.ai and the night shift.
+  // the copy rules, then for a category's SEO copy and a blank buying guide (copy that passes is left alone; each
+  // product's descriptions are sent cut to 300 characters, and only a change there asks again); each answer waits in the
+  // Inbox. Needs commerce.ai and the night shift.
   // agents: {
   //   roles: {
   //     content: {
@@ -122,6 +124,8 @@ export default defineConfig({
   //       prompt: 'Warm and plain; British spelling.',
   //       maxProducts: 20,
   //       maxTokensPerRun: 100_000,
+  //       categoryFields: ['seoTitle', 'seoDescription', 'guide'], // [] turns the category review off
+  //       maxCategories: 5,
   //     },
   //   },
   // },

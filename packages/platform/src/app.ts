@@ -620,6 +620,7 @@ export async function createApp(
                   store: platform.commandStore,
                   proposalRepository: repos.proposal,
                   products: services.product,
+                  categories: services.category,
                   proposals: services.proposals,
                   ai: adapters.ai,
                   role: content,

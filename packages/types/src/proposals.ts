@@ -41,6 +41,7 @@ export const PREVIEWED_COMMANDS: readonly string[] = [
   'inventory.adjust',
   'order.refund',
   'order.cancel',
+  'category.update',
 ]
 
 /** One value a pending write changes, as it is now beside what the write would make it. */
@@ -57,7 +58,7 @@ export interface ProposalChange {
 /** What a pending write acts on and what it changes there. */
 export interface ProposalPreview {
   /** What the write acts on, read from the store now; null when the id names nothing. */
-  target: { kind: 'product' | 'variant' | 'order'; id: string; label: string } | null
+  target: { kind: 'product' | 'variant' | 'order' | 'category'; id: string; label: string } | null
   changes: ProposalChange[]
   currency: string
 }

@@ -1031,11 +1031,15 @@ const acpKeys = z.array(acpKeyEntry).superRefine((entries, ctx) => {
 /** The product fields the content role may propose. */
 export const CONTENT_ROLE_FIELDS = ['seoTitle', 'seoDescription'] as const
 
+/** The category fields the content role may propose. */
+export const CATEGORY_ROLE_FIELDS = ['seoTitle', 'seoDescription', 'guide'] as const
+
 /**
  * The content role: a weekly (or daily) night-shift review that asks the store's model for SEO copy on products whose
  * declared `fields` are missing or break the copy rules, and leaves each answer as a pending proposal. It writes
  * nothing itself. `prompt` is the merchant's voice, added to the role's instructions; `maxProducts` bounds the
- * requests of one run and `maxTokensPerRun` the tokens it may spend.
+ * requests of one run and `maxTokensPerRun` the tokens it may spend. After the products it reviews up to
+ * `maxCategories` categories for their `categoryFields`; `[]` turns the category review off.
  */
 const contentRoleSchema = z
   .object({
@@ -1049,6 +1053,11 @@ const contentRoleSchema = z
     prompt: z.string().min(1).max(2000).optional(),
     maxProducts: z.number().int().min(1).max(50).default(20),
     maxTokensPerRun: z.number().int().min(1000).default(100_000),
+    categoryFields: z
+      .array(z.enum(CATEGORY_ROLE_FIELDS))
+      .transform((fields) => [...new Set(fields)])
+      .default(() => [...CATEGORY_ROLE_FIELDS]),
+    maxCategories: z.number().int().min(1).max(20).default(5),
   })
   .strict()
 

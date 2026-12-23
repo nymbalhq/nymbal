@@ -57,6 +57,7 @@ const reads: PreviewReads = {
   product: async (key) => (key === tee.id ? tee : null),
   variant: async () => null,
   order: async () => null,
+  category: async () => null,
 }
 
 function viewOf(args: Record<string, unknown>): ProposalView {

@@ -31,6 +31,7 @@
     "packages/platform/src/repositories/proposal.ts": 75.99,
     "packages/platform/src/repositories/report-rollup.ts": 63.04,
     "packages/platform/src/repositories/review.ts": 63.71,
+    "packages/platform/src/roles/category-content.ts": 75.09,
     "packages/platform/src/roles/content.ts": 71.21,
     "packages/platform/src/services/alert-service.ts": 74.26,
     "packages/platform/src/services/description.ts": 73.33,

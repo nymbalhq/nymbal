@@ -264,7 +264,7 @@ const planned = (tool: ToolDefinition, tag: string, answer: Answer = 'proposed')
 })
 
 describe('AC-1: the route table marks the destructive commands and the tools kept from the assistant', () => {
-  it('AC-1: the entries marked destructive are exactly order.cancel, order.refund, product.delete and product.archive, each a non-GET route running that command; only admin.settings.list is kept from the assistant', () => {
+  it('AC-1: the entries marked destructive are exactly order.cancel, order.refund, product.delete and product.archive, each a non-GET route running that command; only admin.settings.list and admin.categories.update are kept from the assistant', () => {
     const entries = Object.entries(routeSchemas)
     const marked = entries.filter(([, entry]) => entry.destructive === true)
 
@@ -274,8 +274,11 @@ describe('AC-1: the route table marks the destructive commands and the tools kep
       expect(keyOf(entry.command!)).toBe(key)
     }
     expect(
-      entries.filter(([, entry]) => entry.agents?.assistant === false).map(([, e]) => e.name),
-    ).toEqual(['admin.settings.list'])
+      entries
+        .filter(([, entry]) => entry.agents?.assistant === false)
+        .map(([, e]) => e.name)
+        .sort(),
+    ).toEqual(['admin.categories.update', 'admin.settings.list'])
   })
 })
 

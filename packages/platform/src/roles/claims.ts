@@ -77,7 +77,7 @@ const ENTITIES: Record<string, string> = {
 }
 
 /** An HTML fragment as plain text: tags dropped, entities decoded, whitespace collapsed. */
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
     .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]!)

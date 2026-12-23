@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   NotFoundError,
+  type Category,
   type Order,
   type ProductSnapshot,
   type ProposalView,
@@ -67,6 +68,22 @@ function orderOf(over: Partial<Order> = {}): Order {
   } as Order
 }
 
+function categoryOf(over: Partial<Category> = {}): Category {
+  return {
+    id: 'cat_bags',
+    parentId: 'cat_travel',
+    name: 'Bags',
+    slug: 'bags',
+    description: 'Bags to carry',
+    seoTitle: 'Bags | Store',
+    seoDescription: 'Buy a bag',
+    guide: 'Pick a bag.',
+    position: 3,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    ...over,
+  }
+}
+
 function viewOf(
   command: string,
   args: Record<string, unknown>,
@@ -94,6 +111,7 @@ function readsOf(
     products?: Record<string, ProductSnapshot>
     variants?: Record<string, { variant: Variant; productName: string }>
     orders?: Record<string, Order>
+    categories?: Category[]
   } = {},
   currency = 'GBP',
 ): PreviewReads {
@@ -102,6 +120,7 @@ function readsOf(
     product: async (key) => records.products?.[key] ?? null,
     variant: async (key) => records.variants?.[key] ?? null,
     order: async (key) => records.orders?.[key] ?? null,
+    category: async (id: string) => records.categories?.find((c) => c.id === id) ?? null,
   }
 }
 
@@ -114,12 +133,14 @@ describe('previewOf: which proposals carry a preview', () => {
       products: { [tee.id]: tee },
       variants: { var_large: { variant: variantOf(), productName: 'Tee' } },
       orders: { ord_1: orderOf() },
+      categories: [categoryOf()],
     })
     const cases: Array<[string, Record<string, unknown>]> = [
       ['product.update', { id: tee.id, name: 'New' }],
       ['inventory.adjust', { variantId: 'var_large', delta: 1 }],
       ['order.refund', { id: 'ord_1', amountMinor: 100 }],
       ['order.cancel', { id: 'ord_1' }],
+      ['category.update', { id: 'cat_bags', name: 'New' }],
     ]
     for (const [command, args] of cases) {
       const pending = await previewOf(viewOf(command, args), reads)
@@ -365,6 +386,75 @@ describe('previewOf: product.update of a brand and GTINs', () => {
   })
 })
 
+describe('previewOf: category.update', () => {
+  const travel = categoryOf({ id: 'cat_travel', name: 'Travel', parentId: null })
+  const sale = categoryOf({ id: 'cat_sale', name: 'Sale', parentId: null })
+  const bags = categoryOf()
+  const reads = readsOf({ categories: [bags, travel, sale] })
+  const read = (args: Record<string, unknown>) => previewOf(viewOf('category.update', args), reads)
+  const parentRow = async (id: string, parentId: string | null) =>
+    (await read({ id, parentId }))?.changes.map((c) => [c.label, c.current, c.proposed])
+
+  // Kills: a card that shows ids, a label beside another field's value, or a field changed and not shown.
+  it('AC-13: a write of all seven fields names the category and lists each in the form’s order whatever order they were sent in, its value now beside the proposed one, the parents by name', async () => {
+    const args = {
+      guide: 'Pick a better bag.',
+      seoDescription: 'Buy a better bag',
+      seoTitle: 'Better bags',
+      position: 0,
+      parentId: sale.id,
+      description: 'Better bags to carry',
+      name: 'Better bags',
+      id: bags.id,
+    }
+    const preview = await read(args)
+
+    expect(preview).toEqual({
+      target: { kind: 'category', id: bags.id, label: bags.name },
+      changes: [
+        ['Name', bags.name, args.name],
+        ['Description', bags.description, args.description],
+        ['Parent', travel.name, sale.name],
+        ['Position', bags.position, args.position],
+        ['SEO title', bags.seoTitle, args.seoTitle],
+        ['SEO description', bags.seoDescription, args.seoDescription],
+        ['Buying guide', bags.guide, args.guide],
+      ].map(([label, current, proposed]) => ({ label, kind: 'value', current, proposed })),
+      currency: 'GBP',
+    })
+    // A field not sent has no row, and the others' rows are the same.
+    const { description: _description, position: _position, ...some } = args
+    expect((await read(some))?.changes).toEqual(
+      preview!.changes.filter((c) => c.label !== 'Description' && c.label !== 'Position'),
+    )
+  })
+
+  it('AC-13: a parent is none for the top level on either side, and shown by its id only when that names no category', async () => {
+    const orphan = categoryOf({ id: 'cat_orphan', parentId: 'cat_gone' })
+    const [toTop, fromTop, toUnknown] = [
+      await parentRow(bags.id, null),
+      await parentRow(travel.id, sale.id),
+      await parentRow(bags.id, 'cat_unknown'),
+    ]
+    expect([toTop, fromTop, toUnknown]).toEqual([
+      [['Parent', travel.name, null]],
+      [['Parent', null, sale.name]],
+      [['Parent', travel.name, 'cat_unknown']],
+    ])
+    const lost = await previewOf(
+      viewOf('category.update', { id: orphan.id, parentId: travel.id }),
+      readsOf({ categories: [orphan, travel] }),
+    )
+    expect(lost?.changes.map((c) => [c.current, c.proposed])).toEqual([['cat_gone', travel.name]])
+  })
+
+  it('AC-13: a category that does not exist answers no target and no changes, in the store currency', async () => {
+    for (const args of [{ id: 'cat_gone', name: 'x', parentId: travel.id }, { name: 'x' }]) {
+      expect(await read(args)).toEqual({ target: null, changes: [], currency: 'GBP' })
+    }
+  })
+})
+
 describe('previewOf: inventory.adjust', () => {
   const large = variantOf()
   const reads = readsOf({ variants: { [large.id]: { variant: large, productName: 'Tee' } } }, 'USD')
@@ -470,6 +560,7 @@ describe('storePreviewReads', () => {
   const small = variantOf({ id: 'var_small', name: 'Small', productId: 'prod_tee' })
   const orphan = variantOf({ id: 'var_orphan', productId: 'prod_deleted' })
   const order = orderOf({ id: 'ord_9', orderNumber: '1009' })
+  const bags = categoryOf()
 
   function readsWith(failure?: Error): PreviewReads {
     const found = (hit: boolean, key: string): Promise<ProductSnapshot> =>
@@ -496,6 +587,10 @@ describe('storePreviewReads', () => {
           findByOrderNumber: async (tx: unknown, n: string) =>
             tx === TX && n === order.orderNumber ? order : null,
         },
+        category: {
+          store,
+          findById: async (tx: unknown, id: string) => (tx === TX && id === bags.id ? bags : null),
+        },
       } as never,
     })
   }
@@ -519,6 +614,12 @@ describe('storePreviewReads', () => {
     expect(await reads.variant(small.id)).toEqual({ variant: small, productName: tee.name })
     expect(await reads.variant(orphan.id)).toEqual({ variant: orphan, productName: '' })
     expect(await reads.variant('var_gone')).toBeNull()
+  })
+
+  it('AC-13: reads a category by id, and none for an unknown id', async () => {
+    const reads = readsWith()
+    expect(await reads.category(bags.id)).toEqual(bags)
+    expect(await reads.category(bags.slug)).toBeNull()
   })
 
   it('reads an order by id, else by number, and none for a key that is neither', async () => {

@@ -117,14 +117,29 @@ export {
 export { enrichmentRequest, enrichmentSource, hasSource } from './roles/product-facts.js'
 export {
   FILLER_PHRASES,
+  GUIDE_MAX,
+  GUIDE_MIN,
   SEO_DESCRIPTION_MAX,
   SEO_DESCRIPTION_MIN,
   SEO_TITLE_MAX,
+  categoryNeedsReview,
+  checkGuide,
   checkSeoCopy,
   needsReview,
+  type CategoryRoleField,
   type ContentRoleField,
   type SeoFinding,
 } from './roles/seo-rules.js'
+export {
+  CATEGORY_PRODUCTS_MAX,
+  CATEGORY_TOOL,
+  GUIDE_MIN_PRODUCTS,
+  categoryDrafts,
+  categoryKeyOf,
+  categorySourceOf,
+  runCategoryReview,
+  type CategoryRunReport,
+} from './roles/category-content.js'
 export {
   CONTENT_AGENT,
   CONTENT_JOB,

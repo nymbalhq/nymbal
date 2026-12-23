@@ -78,6 +78,12 @@ function seoSentence(finding: SeoFinding, source: ContentSource): string {
       return 'It holds an angle bracket or a line break.'
     case 'filler':
       return `Stock phrases: ${finding.detail}.`
+    case 'paragraphs':
+      return `Paragraphs: ${finding.detail}, from 2 to 8 separated by a blank line.`
+    case 'link':
+      return 'It holds a link.'
+    case 'price':
+      return 'It holds a price.'
   }
 }
 
