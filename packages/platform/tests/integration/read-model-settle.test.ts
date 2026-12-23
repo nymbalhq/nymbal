@@ -480,6 +480,19 @@ describe('read models settle when two reprojections of one entity race', () => {
       {
         numRuns: 15,
         examples: [
+          // Overtaken three times and then deleted: the reprojection gives up, and its retry finds no rows to build.
+          [
+            [
+              { kind: 'change', change: { kind: 'price', priceMinor: 100 }, hold: [true] },
+              { kind: 'change', change: { kind: 'edit', n: 0 }, hold: null },
+              { kind: 'release', pick: 0 },
+              { kind: 'change', change: { kind: 'assign', cat: 0 }, hold: null },
+              { kind: 'release', pick: 0 },
+              { kind: 'change', change: { kind: 'delete' }, hold: null },
+              { kind: 'release', pick: 0 },
+            ],
+            false,
+          ],
           [
             [
               { kind: 'change', change: { kind: 'price', priceMinor: 900 }, hold: [true] },
@@ -530,6 +543,60 @@ describe('read models settle when two reprojections of one entity race', () => {
       await reproject!.handle(event)
       const diff = await diffReadModel('catalogue', rebuildDeps(b.k, { documentStore: b.docs }))
       expect(countsOf(diff, CATALOGUE_COLLECTIONS)).toEqual(settledTo(CATALOGUE_COLLECTIONS))
+    } finally {
+      await b.close()
+    }
+  }, 60_000)
+
+  it('AC-1: a product another reprojection files under a second category, and deleted, while its own reprojection gives up has no document once its delete is handled last', async () => {
+    const b = await bench(['catalogue'])
+    try {
+      const s = await created(b)
+      const assign = (cat: number) =>
+        changed(
+          b,
+          'catalogue',
+          () => apply(b.k, s, { kind: 'assign', cat }),
+          () => null,
+        )
+      expect(await finish(await assign(0))).toEqual([])
+
+      let rounds = 0
+      let deletedAfter = 0
+      let overtaking: string[] | undefined
+      // Before each round's category write, so once its product write has landed.
+      const overtaken = new Hold([], async (collection) => {
+        if (collection !== 'products-by-category') return
+        rounds += 1
+        if (rounds < 3) {
+          await b.k.services.inventory.adjustStock(s.variantId, 1, 'manual', 'settle-suite')
+        } else if (rounds === 3) {
+          await b.holds.exit(async () => {
+            overtaking = await finish(await assign(1))
+          })
+          deletedAfter = await maxSeq(b.raw)
+          await apply(b.k, s, { kind: 'delete' })
+        }
+      })
+      const seq = await maxSeq(b.raw)
+      await apply(b.k, s, { kind: 'edit', n: 1 })
+      const event = (await eventsAfter(b.raw, seq)).find((e) => e.type === 'product.updated.v1')!
+      const handlersOf = (e: NymbalEvent<unknown>) =>
+        b.handlers('catalogue').filter((h) => h.types.includes(e.type))
+      const [reproject] = handlersOf(event)
+
+      await expect(b.holds.run(overtaken, () => reproject!.handle(event))).rejects.toThrow(
+        /did not settle/,
+      )
+      expect(overtaking, 'the reprojection into the second category').toEqual([])
+      for (const e of await eventsAfter(b.raw, deletedAfter)) {
+        for (const h of handlersOf(e)) await h.handle(e)
+      }
+      await reproject!.handle(event)
+
+      const diff = await diffReadModel('catalogue', rebuildDeps(b.k, { documentStore: b.docs }))
+      expect(countsOf(diff, CATALOGUE_COLLECTIONS)).toEqual(settledTo(CATALOGUE_COLLECTIONS))
+      expect(await b.docs.get('products', s.slug)).toBeNull()
     } finally {
       await b.close()
     }
