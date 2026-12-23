@@ -94,6 +94,8 @@ export interface WcStoreSettings {
   weightUnit: WeightUnit
   dimensionUnit: DimensionUnit
   lowStockAmount: number
+  /** Whether WooCommerce's prices include tax (`/settings/tax`); absent when that group cannot be read. */
+  pricesIncludeTax?: boolean
 }
 
 const WEIGHT_UNITS: readonly string[] = ['kg', 'g', 'lbs', 'oz'] satisfies WeightUnit[]
@@ -162,6 +164,8 @@ export interface WcOrder {
   /** Each refund's `total` is negative: `"-9.00"`. */
   refunds?: Array<{ id: number; reason?: string; total: string }>
   discount_total: string
+  /** The tax the discount took off, beside `discount_total`, which is net of it. */
+  discount_tax?: string
   shipping_total: string
   total_tax: string
   total: string
@@ -171,6 +175,8 @@ export interface WcOrder {
   customer_user_agent?: string
   meta_data: Array<{ key: string; value: unknown }>
   payment_method: string
+  /** Whether the shopper saw prices that included tax; the line, shipping and fee amounts are net either way. */
+  prices_include_tax?: boolean
 }
 
 export interface WcReview {
@@ -267,7 +273,8 @@ export class WooCommerceClient {
 
   /**
    * The currency (`/settings/general`), units and low-stock amount (`/settings/products`); null when either answer is
-   * not a 2xx list of settings carrying them. A key without settings access gets a 401 or 403 here.
+   * not a 2xx list of settings carrying them. A key without settings access gets a 401 or 403 here. Whether prices
+   * include tax (`/settings/tax`) is read when that group answers `yes` or `no`, and left out otherwise.
    */
   async getStoreSettings(): Promise<WcStoreSettings | null> {
     const general = await this.getSettingsGroup('general')
@@ -290,11 +297,17 @@ export class WooCommerceClient {
     ) {
       return null
     }
+    const pricesIncludeTax = (await this.getSettingsGroup('tax'))?.get(
+      'woocommerce_prices_include_tax',
+    )
     return {
       currency,
       weightUnit: weightUnit as WeightUnit,
       dimensionUnit: dimensionUnit as DimensionUnit,
       lowStockAmount,
+      ...((pricesIncludeTax === 'yes' || pricesIncludeTax === 'no') && {
+        pricesIncludeTax: pricesIncludeTax === 'yes',
+      }),
     }
   }
 

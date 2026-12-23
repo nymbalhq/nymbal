@@ -237,3 +237,28 @@ describe('AC-11: the journal folds into the state', () => {
     expect((await loadState(statePath))!.wcToNymbalProduct).toEqual({ 7: 'p-1' })
   })
 })
+
+describe('a state saved before tax codes were kept', () => {
+  it('loads with no tax codes, and a product the resumed run journals with codes folds into it', async () => {
+    const dir = await tempDir()
+    const statePath = join(dir, STATE)
+    const { taxCodes: _taxCodes, ...older } = freshState()
+    await writeFile(statePath, JSON.stringify(older), 'utf8')
+    const before = await loadState(statePath)
+
+    await appendJournal(statePath, {
+      entity: 'products',
+      id: 'p-1',
+      wcId: 7,
+      taxCodes: { 'reduced-rate': [], 'zero-rate': ['TEA-ZERO'] },
+    })
+
+    expect({
+      before: before!.taxCodes,
+      after: (await loadState(statePath))!.taxCodes,
+    }).toEqual({
+      before: {},
+      after: { 7: { 'reduced-rate': [], 'zero-rate': ['TEA-ZERO'] } },
+    })
+  })
+})

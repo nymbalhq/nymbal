@@ -118,6 +118,47 @@ function overweight(
     : null
 }
 
+/** The longest tax code a product holds, as its routes accept one. */
+const MAX_TAX_CODE = 64
+
+/** The code of a product WooCommerce does not tax, for the store's rates to map to zero. */
+const NOT_TAXABLE = 'not-taxable'
+
+/** A tax class as a code: its slug trimmed; null for the standard rate (`''`) and for a slug no code can hold. */
+function classCode(taxClass: string): string | null {
+  const code = taxClass.trim()
+  return code.length > 0 && code.length <= MAX_TAX_CODE ? code : null
+}
+
+/** A product of tax status `none` or `shipping` is not taxed whatever its class; a variation follows its product's. */
+function productTaxCode(wc: WcProduct): string | null {
+  return wc.tax_status === 'none' || wc.tax_status === 'shipping'
+    ? NOT_TAXABLE
+    : classCode(wc.tax_class)
+}
+
+/** A variation's own code: only a class other than its product's, since one with no code is taxed as its product. */
+function variationTaxCode(v: WcVariation, wc: WcProduct): string | null {
+  return v.tax_class.trim() === wc.tax_class.trim() ? null : classCode(v.tax_class)
+}
+
+function longTaxClass(taxClass: string, label: string, outcome: string): string | null {
+  return taxClass.trim().length > MAX_TAX_CODE
+    ? `${label}tax class "${taxClass}" is over ${MAX_TAX_CODE} characters: imported ${outcome}`
+    : null
+}
+
+/** What a variation's tax class could not carry over: one too long, or the standard rate under a product's code. */
+function variationTaxWarning(v: WcVariation, wc: WcProduct, sku: string): string | null {
+  if (v.tax_class.trim() === wc.tax_class.trim()) return null
+  const label = `variation ${v.id} (SKU ${sku}): `
+  const productCode = productTaxCode(wc)
+  if (v.tax_class.trim() === '' && productCode !== null && productCode !== NOT_TAXABLE) {
+    return `${label}at the standard rate, which a variant cannot say under its product's tax code ${productCode}: imported taxed as ${productCode}`
+  }
+  return longTaxClass(v.tax_class, label, 'taxed as its product')
+}
+
 function negativeStock(item: Sellable, label: string): string | null {
   const quantity = item.stock_quantity ?? 0
   return item.manage_stock === true && quantity < 0
@@ -181,6 +222,8 @@ function readVariable(
 
   const variants = variations.map((v): Variant => {
     const label = `variation ${v.id}: `
+    const sku = variantSku(wc, v, slug)
+    const taxCode = variationTaxCode(v, wc)
     const { priced, ...fields } = soldAs(v, wc, store)
     const stock = v.manage_stock === 'parent' ? share(v.id) : ownStock(v, store)
     if (v.manage_stock === false && stock > 0) untracked.push(v.id)
@@ -191,13 +234,15 @@ function readVariable(
         unsellable === null && !priced ? `${label}no price: imported inactive` : null,
         negativeStock(v, label),
         overweight(v, wc, store, label),
+        variationTaxWarning(v, wc, sku),
       ].filter((w) => w !== null),
     )
     const optionName = v.attributes.map((a) => a.option).join(' / ')
     return {
-      sku: variantSku(wc, v, slug),
+      sku,
       name: optionName || `Variant ${v.id}`,
       ...fields,
+      ...(taxCode !== null && { taxCode }),
       stock,
       options: v.attributes.map((a) => ({ name: a.name, value: a.option })),
       // A variable product is unsellable only when no variation is priced, so `priced` covers it.
@@ -235,6 +280,10 @@ function readProduct(
       ? readVariable(wc, variations, slug, store, unsellable)
       : readSimple(wc, slug, store, unsellable)
   if (unsellable !== null) reading.warnings.unshift(unsellable)
+  // A product WooCommerce does not tax is not-taxable whatever its class.
+  const longClass =
+    productTaxCode(wc) === NOT_TAXABLE ? null : longTaxClass(wc.tax_class, '', 'with no tax code')
+  if (longClass !== null) reading.warnings.push(longClass)
   return reading
 }
 
@@ -331,6 +380,7 @@ export function mapProduct(
     media,
     metadata,
     categoryIds,
+    taxCode: productTaxCode(wc),
     variants: reading.variants,
   }
 }

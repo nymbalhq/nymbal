@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { appendFile, open, readFile, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import type { ImportEntity, ImportState, ImportWarning } from './types.js'
+import type { ImportEntity, ImportState, ImportWarning, ProductTaxCodes } from './types.js'
 
 export const ENTITIES: readonly ImportEntity[] = [
   'categories',
@@ -32,6 +32,7 @@ const EMPTY_STATE: Omit<ImportState, 'startedAt' | 'rollbackSince'> = {
   wcToNymbalReview: {},
   errors: [],
   warnings: [],
+  taxCodes: {},
   eventsEmitted: 0,
   runs: [],
   finished: [],
@@ -58,6 +59,8 @@ export interface JournalEntry {
   warnings?: string[]
   /** Messages about the record's images that were not imported, each reported under `media` and its WooCommerce id. */
   mediaWarnings?: string[]
+  /** The tax codes a product carries, its own and its variants', each with the SKUs of the variants that carry it as their own. */
+  taxCodes?: ProductTaxCodes
 }
 
 /** A record a rollback removed. */
@@ -101,6 +104,9 @@ function parseState(path: string, raw: string): ImportState {
   if (parsed['warnings'] !== undefined && !Array.isArray(parsed['warnings'])) {
     throw new ImportStateError(path, 'warnings is not a list')
   }
+  if (parsed['taxCodes'] !== undefined && !isObject(parsed['taxCodes'])) {
+    throw new ImportStateError(path, 'taxCodes is not a map')
+  }
   const finished = parsed['finished']
   if (
     finished !== undefined &&
@@ -109,11 +115,12 @@ function parseState(path: string, raw: string): ImportState {
     throw new ImportStateError(path, 'finished is not a list of entities')
   }
   const state = parsed as unknown as ImportState
-  // A state saved before the order and review maps, the rollback start and warnings existed.
+  // A state saved before the order and review maps, the rollback start, warnings and tax codes existed.
   state.wcToNymbalOrder ??= {}
   state.wcToNymbalReview ??= {}
   state.rollbackSince ??= state.startedAt
   state.warnings ??= []
+  state.taxCodes ??= {}
   const done = state.phase === 'done'
   // A state saved before passes were recorded: a finished one stands for one pass, from its start, over the entities
   // it holds records of (orders by their ids: a state older than the order map has an empty one).
@@ -145,6 +152,11 @@ function journalLine(line: string): JournalEntry | JournalRemoval | null {
     wcId: v['wcId'],
     warnings: strings(v['warnings']),
     mediaWarnings: strings(v['mediaWarnings']),
+    taxCodes: isObject(v['taxCodes'])
+      ? Object.fromEntries(
+          Object.entries(v['taxCodes']).map(([code, skus]) => [code, strings(skus)]),
+        )
+      : {},
   }
 }
 
@@ -189,6 +201,9 @@ function foldJournal(state: ImportState, journal: string): void {
       }
       for (const message of entry.mediaWarnings ?? []) {
         warn({ phase: 'media', id: String(entry.wcId), message })
+      }
+      if (entry.taxCodes !== undefined && Object.keys(entry.taxCodes).length > 0) {
+        state.taxCodes[entry.wcId] = entry.taxCodes
       }
     }
   }
@@ -248,6 +263,9 @@ export async function appendJournal(statePath: string, entry: JournalEntry): Pro
   if (entry.warnings !== undefined && entry.warnings.length > 0) line.warnings = entry.warnings
   if (entry.mediaWarnings !== undefined && entry.mediaWarnings.length > 0) {
     line.mediaWarnings = entry.mediaWarnings
+  }
+  if (entry.taxCodes !== undefined && Object.keys(entry.taxCodes).length > 0) {
+    line.taxCodes = entry.taxCodes
   }
   await appendFile(journalPathFor(statePath), `${JSON.stringify(line)}\n`, 'utf-8')
 }

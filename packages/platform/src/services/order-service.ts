@@ -354,6 +354,7 @@ export function createOrderService(deps: CreateOrderServiceDeps): OrderService {
           discountTotalMinor: input.discountTotalMinor,
           totalMinor: input.totalMinor,
           currency: input.currency,
+          pricesIncludeTax: input.pricesIncludeTax ?? false,
           notes: input.notes ?? '',
           metadata: input.metadata ?? {},
           paymentIntentId: input.paymentIntentId ?? null,

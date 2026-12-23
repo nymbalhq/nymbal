@@ -296,6 +296,7 @@ export const importCommand = defineCommand({
             concurrency,
             projectRoot,
             currency: config.store.currency,
+            pricesIncludeTax: config.store.pricesIncludeTax,
             statePath,
             ...(args['untracked-stock'] !== undefined && {
               untrackedStock: Number(args['untracked-stock']),

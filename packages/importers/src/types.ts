@@ -36,6 +36,8 @@ export interface WooCommerceImportOptions {
   concurrency: number
   projectRoot: string
   currency: string
+  /** Whether the store's prices include tax (`store.pricesIncludeTax`); when WooCommerce's disagree, the report says so. */
+  pricesIncludeTax?: boolean
   statePath: string
   /** The stock an item WooCommerce does not count imports with when it is in stock or on backorder; 1000 by default. */
   untrackedStock?: number
@@ -46,6 +48,9 @@ export interface WooCommerceImportOptions {
 export interface ImportCursor {
   page: number
 }
+
+/** A product's tax codes, its own and its variants': each with the SKUs of the variants that carry it as their own. */
+export type ProductTaxCodes = Record<string, string[]>
 
 export interface ImportState {
   source: 'woocommerce'
@@ -75,6 +80,8 @@ export interface ImportState {
   errors: Array<{ phase: string; id?: string; error: string }>
   /** Each once, by phase, id and message. */
   warnings: ImportWarning[]
+  /** The tax codes each imported product carries, by WooCommerce id. */
+  taxCodes: Record<string, ProductTaxCodes>
   eventsEmitted: number
   /** The finished passes, oldest first. */
   runs: FinishedPass[]
