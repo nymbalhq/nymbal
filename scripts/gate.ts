@@ -272,6 +272,37 @@ export function harnessInputTests(root: string, changed: string[]): string[] {
   return [...readers].sort()
 }
 
+const CLI_COMMANDS = 'packages/cli/src/commands'
+/** The doctor command's checks are built in the kernel; its tests are the command's. */
+const COMMAND_STEMS: Record<string, string> = { 'packages/platform/src/diagnose.ts': 'doctor' }
+
+/**
+ * The CLI tests a changed path names, repo-relative and sorted: for `packages/cli/src/commands/<stem>[-…].ts` (the
+ * stem ends at the first `-`, so `doctor-report.ts` is `doctor`) and for a kernel file `COMMAND_STEMS` maps, every
+ * `<stem>.test.ts` and `<stem>-*.test.ts` there. Many of them spawn the built CLI and import no command, so `vitest
+ * related` alone would not reach them.
+ */
+export function namedTests(root: string, changed: string[]): string[] {
+  const stems = new Set<string>()
+  for (const path of changed) {
+    const command = /^packages\/cli\/src\/commands\/([^/.-]+)(?:-[^/]*)?\.ts$/.exec(path)
+    if (command !== null && !path.endsWith('.test.ts')) stems.add(command[1]!)
+    const stem = COMMAND_STEMS[path]
+    if (stem !== undefined) stems.add(stem)
+  }
+  const dir = resolve(root, CLI_COMMANDS)
+  if (stems.size === 0 || !existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((file) =>
+      [...stems].some(
+        (stem) =>
+          file === `${stem}.test.ts` || (file.startsWith(`${stem}-`) && file.endsWith('.test.ts')),
+      ),
+    )
+    .map((file) => `${CLI_COMMANDS}/${file}`)
+    .sort()
+}
+
 /**
  * A change the harness projects read: the scripts, those projects themselves, the CI workflows, the Playwright
  * configs, or the configuration `isConfiguration` names. A workflow edit is one: dropping `--harness all` there must
@@ -1240,6 +1271,11 @@ export type PlanInput = {
   /** The paths that run hands `vitest related`: `changed` with both sides of each rename. `changed` when not given. */
   relatedPaths?: string[] | undefined
   /**
+   * The CLI tests a changed path names (`namedTests`): the plain gate hands them to `vitest related` too. None when not
+   * given.
+   */
+  namedTests?: string[] | undefined
+  /**
    * The plain gate builds although no package build input changed: the build output is older than HEAD's package
    * inputs (`buildIsCurrent`), as after a merge of dev. False when not given.
    */
@@ -1517,7 +1553,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   const baseEnv = full || input.noBase === true ? '' : `GATE_BASE=${shellWord(base)} `
   const relatedTo = (files: string[]): string =>
     [...new Set([...(input.relatedPaths ?? changed), ...files])].sort().map(shellWord).join(' ')
-  const related = relatedTo(readers)
+  const related = relatedTo([...readers, ...(input.namedTests ?? [])])
   const harnessRelatedPaths = relatedTo(toolingReaders)
   // The plain gate leaves the timing-bound tests to gate:full, the nightly and dev CI, and its tests step still leaves
   // the file out (`perfApart`), as a loaded machine is no place for it.
@@ -1530,7 +1566,8 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
       : selection.mode === 'changed'
         ? {
             name: 'tests',
-            // One process and one report: the changed paths' related tests and the harness tests reading them.
+            // One process and one report: the changed paths' related tests, the harness tests reading them and the CLI
+            // tests a changed command names.
             command:
               `${baseEnv}${changedApart}pnpm exec vitest related --run ${TEST_SCRIPT_FILTERS} --passWithNoTests${perfApart} ${VITEST_JSON} ${related}` +
               (kitChanged ? ` && ${baseEnv}pnpm exec vitest run --project proof-kit` : ''),
@@ -2191,6 +2228,7 @@ async function main(argv: string[]): Promise<number> {
   const changed = changedFiles(root, base)
   const relatedPaths = changedFiles(root, base, { renames: false })
   const inputReaders = harnessInputTests(root, relatedPaths)
+  const cliTests = namedTests(root, relatedPaths)
   const forStryker =
     values.full && strykerMode !== 'off'
       ? strykerChanges(root, base, changed)
@@ -2254,6 +2292,7 @@ async function main(argv: string[]): Promise<number> {
     wordpress: values.wordpress,
     harness: values.harness,
     inputReaders,
+    namedTests: cliTests,
     relatedPaths,
     buildStale,
     adminStale,

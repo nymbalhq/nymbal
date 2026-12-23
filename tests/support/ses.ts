@@ -445,7 +445,7 @@ export interface FetchCall {
   /** The method, upper case: `GET` unless the call named another. */
   method: string
   /** The redirect mode the call asked for: `follow`, fetch's default, unless it named another. */
-  redirect: RequestRedirect
+  redirect: NonNullable<RequestInit['redirect']>
   signal: AbortSignal | undefined
 }
 

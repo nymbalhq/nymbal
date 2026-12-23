@@ -11,6 +11,7 @@ import {
   declaredReads,
   HARNESS_PROJECTS,
   harnessInputTests,
+  namedTests,
   plan,
   type PlanInput,
 } from '../../scripts/gate'
@@ -354,6 +355,49 @@ describe('AC-5: the plain gate keeps a reader’s project and runs it in the sam
       testsCommand({ ...input, noBase: true, base: '4b825dc642cb6eb9a060e54bf8d69288fbee4904' }),
     )
     expect(noBase.filter((c) => c.includes('GATE_BASE='))).toEqual([])
+  })
+})
+
+describe('a CLI command change selects the CLI tests its name names', () => {
+  const REPO = fileURLToPath(new URL('../../', import.meta.url))
+  const DIAGNOSE = 'packages/platform/src/diagnose.ts'
+  const DOCTOR = 'packages/cli/src/commands/doctor.ts'
+  const DOCTOR_TESTS = [
+    'packages/cli/src/commands/doctor.test.ts',
+    'packages/cli/src/commands/doctor-failures.test.ts',
+  ]
+  const commandFor = (path: string): string =>
+    testsCommand({ changed: [path], namedTests: namedTests(REPO, [path]) })
+
+  it('through Vitest, the kernel’s doctor checks select the doctor command’s tests', async () => {
+    const files = await selectedFiles(REPO, commandFor(DIAGNOSE))
+    expect(DOCTOR_TESTS.filter((f) => !files.includes(f))).toEqual([])
+  }, 240_000)
+
+  it('through Vitest, the doctor command selects its tests and not another command’s', async () => {
+    const files = await selectedFiles(REPO, commandFor(DOCTOR))
+    expect(DOCTOR_TESTS.filter((f) => !files.includes(f))).toEqual([])
+    expect(files).not.toContain('packages/cli/src/commands/preview.test.ts')
+  }, 240_000)
+
+  it('the stem ends at the first hyphen, and a test, another CLI file or a kernel file names none', () => {
+    const doctor = namedTests(REPO, [DOCTOR])
+    expect(doctor.length).toBeGreaterThan(DOCTOR_TESTS.length)
+    expect(doctor.every((f) => /\/doctor(?:-[^/]*)?\.test\.ts$/.test(f))).toBe(true)
+    expect(namedTests(REPO, ['packages/cli/src/commands/doctor-report.ts'])).toEqual(doctor)
+    expect(namedTests(REPO, [DIAGNOSE])).toEqual(doctor)
+    expect(namedTests(REPO, ['packages/cli/src/commands/dev-summary.ts'])).toContain(
+      'packages/cli/src/commands/dev-shutdown.test.ts',
+    )
+    for (const path of [
+      'packages/cli/src/commands/doctor-failures.test.ts',
+      'packages/cli/src/utils/version.ts',
+      KERNEL,
+    ]) {
+      expect(namedTests(REPO, [path])).toEqual([])
+      expect(relatedArgs(commandFor(path))).toEqual([path])
+    }
+    expect(relatedArgs(commandFor(DOCTOR))).toEqual([DOCTOR, ...doctor].sort())
   })
 })
 
