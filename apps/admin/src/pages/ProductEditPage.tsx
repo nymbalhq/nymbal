@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { flushSync } from 'react-dom'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { Save, ArrowLeft, Loader2, Package } from 'lucide-react'
@@ -47,6 +47,17 @@ const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
   metadata: {},
 }
 
+/** The variant fields an existing product's save writes from the table. */
+type VariantEdit = Partial<Pick<Variant, 'priceMinor' | 'gtin' | 'weightGrams'>>
+
+function editOf(fields: Partial<Variant>): VariantEdit {
+  const edit: VariantEdit = {}
+  if (fields.priceMinor !== undefined) edit.priceMinor = fields.priceMinor
+  if (fields.gtin !== undefined) edit.gtin = fields.gtin
+  if (fields.weightGrams !== undefined) edit.weightGrams = fields.weightGrams
+  return edit
+}
+
 export function ProductEditPage() {
   const { slug } = useParams<{ slug?: string }>()
   const navigate = useNavigate()
@@ -59,6 +70,8 @@ export function ProductEditPage() {
 
   const [form, setForm] = useState<Partial<ProductSnapshot>>(DEFAULT_PRODUCT)
   const [isDirty, setIsDirty] = useState(false)
+  // What the merchant changed in an existing product's variants, by variant id.
+  const [variantEdits, setVariantEdits] = useState<Record<string, VariantEdit>>({})
   const [slugManual, setSlugManual] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   // One save is one intent: a double click on Save sends one key, the next save another.
@@ -69,6 +82,7 @@ export function ProductEditPage() {
   useEffect(() => {
     setForm(DEFAULT_PRODUCT)
     setIsDirty(false)
+    setVariantEdits({})
     setSlugManual(false)
     setSaveError(null)
   }, [slug])
@@ -93,6 +107,28 @@ export function ProductEditPage() {
     })
   }
 
+  // An existing product's variants are its newest copy under the merchant's own edits, so a price changed elsewhere is
+  // shown, and never written back by a save that did not touch it.
+  const variants = useMemo(
+    () =>
+      existingProduct
+        ? existingProduct.variants.map((v) => ({ ...v, ...variantEdits[v.id] }))
+        : (form.variants ?? []),
+    [existingProduct, variantEdits, form.variants],
+  )
+
+  const updateVariants = (next: Variant[], changed?: { id: string; fields: Partial<Variant> }) => {
+    if (!existingProduct) return update('variants', next)
+    if (!changed) return
+    setIsDirty(true)
+    const edit = editOf(changed.fields)
+    if (Object.keys(edit).length === 0) return
+    setVariantEdits((prev) => ({ ...prev, [changed.id]: { ...prev[changed.id], ...edit } }))
+  }
+
+  // A variant edit stays unsaved until a save carries it.
+  const unsaved = isDirty || Object.keys(variantEdits).length > 0
+
   const handleSave = async () => {
     const idempotencyKey = saveKey
     renewSaveKey()
@@ -106,21 +142,26 @@ export function ProductEditPage() {
       } else if (existingProduct) {
         // The update keeps each own variant's prices, GTIN and weight and nothing else of it; a cleared GTIN is sent as
         // null.
-        const own = new Set(existingProduct.variants.map((v) => v.id))
-        const variants = (form.variants ?? [])
-          .filter((v) => own.has(v.id))
-          .map(({ id, priceMinor, compareAtPriceMinor, gtin, weightGrams }) => ({
+        const data = {
+          ...form,
+          variants: variants.map(({ id, priceMinor, compareAtPriceMinor, gtin, weightGrams }) => ({
             id,
             priceMinor,
             compareAtPriceMinor,
             gtin: gtin || null,
             weightGrams,
-          }))
-        const data = { ...form, variants }
+          })),
+        }
+        const sent = new Map(existingProduct.variants.map((v) => [v.id, variantEdits[v.id]]))
         // The update writes its answer into the detail query before it resolves, so the clean form takes the saved
         // copy, never the one it held off while the merchant typed.
         await updateProduct.mutateAsync({ id: existingProduct.id, data, idempotencyKey })
         setIsDirty(false)
+        // Only the edits this save carried are cleared: one typed while it was in flight, here or on the product moved
+        // to since, stays.
+        setVariantEdits((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([id, edit]) => sent.get(id) !== edit)),
+        )
       }
     } catch (err) {
       // The form keeps what was typed, so the merchant can correct it and save again.
@@ -162,7 +203,7 @@ export function ProductEditPage() {
 
   return (
     <div className="space-y-4">
-      <UnsavedChangesGuard when={isDirty} />
+      <UnsavedChangesGuard when={unsaved} />
       {/* Header */}
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3">
@@ -177,7 +218,7 @@ export function ProductEditPage() {
           <h1 className="text-base font-semibold text-zinc-900">
             {isNew ? 'New Product' : form.name || 'Edit Product'}
           </h1>
-          {isDirty && (
+          {unsaved && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
               Unsaved changes
             </span>
@@ -327,12 +368,12 @@ export function ProductEditPage() {
             <TabsContent value="variants">
               <div className="rounded-lg border border-zinc-200 bg-white p-5">
                 <h3 className="text-sm font-semibold text-zinc-900 mb-3">Variants</h3>
-                {/* The table reads the currency into its inputs once, at mount, so it waits for the store's. */}
+                {/* A price is shown and read in the store's currency, so the table waits for it. */}
                 {currency !== undefined ? (
                   <VariantTable
                     productId={productId}
-                    variants={form.variants ?? []}
-                    onChange={(v: Variant[]) => update('variants', v)}
+                    variants={variants}
+                    onChange={updateVariants}
                     currency={currency}
                     existing={!isNew}
                   />
@@ -347,6 +388,7 @@ export function ProductEditPage() {
               <div className="rounded-lg border border-zinc-200 bg-white p-5">
                 <h3 className="text-sm font-semibold text-zinc-900 mb-3">Media</h3>
                 <MediaUploader
+                  key={form.id ?? 'new'}
                   media={form.media ?? []}
                   onChange={(m: ProductMedia[]) => update('media', m)}
                 />
