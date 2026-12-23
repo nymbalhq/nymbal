@@ -17,7 +17,7 @@
     "packages/platform/src/read-models/builders.ts": 32.06,
     "packages/platform/src/read-models/order-timeline.ts": 94.23,
     "packages/platform/src/read-models/recently-viewed.ts": 61.27,
-    "packages/platform/src/read-models/settle.ts": 43.59,
+    "packages/platform/src/read-models/settle.ts": 92.5,
     "packages/platform/src/read-models/sources.ts": 61.11,
     "packages/platform/src/repositories/audit-entry.ts": 85.82,
     "packages/platform/src/repositories/cart.ts": 66.94,

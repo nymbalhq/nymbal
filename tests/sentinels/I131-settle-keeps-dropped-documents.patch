@@ -1,0 +1,18 @@
+# id: I131
+# kind: injected
+# defect: a reprojection no longer removes a document an earlier round of it wrote and its rows no longer build, so a product that is moved or deleted while it is being written stays listed
+# where: packages/platform/src/read-models/settle.ts:41
+# killed-by: packages/platform/src/read-models/settle.test.ts (an entity that stops changing within three rounds leaves exactly the documents of its last round)
+# suite: pnpm vitest run --project platform-unit packages/platform/src/read-models/settle.test.ts
+diff --git a/packages/platform/src/read-models/settle.ts b/packages/platform/src/read-models/settle.ts
+--- a/packages/platform/src/read-models/settle.ts
++++ b/packages/platform/src/read-models/settle.ts
+@@ -38,7 +38,7 @@
+     const kept = new Set(next.puts.map(idOf))
+     const dropped = [...written.values()].filter((k) => !kept.has(idOf(k)))
+     if (next.puts.length === 0 && dropped.length === 0 && next.deletes === undefined) return
+-    const deletes = [...((await next.deletes?.()) ?? []), ...dropped].filter(
++    const deletes = [...((await next.deletes?.()) ?? [])].filter(
+       (k) => !kept.has(idOf(k)),
+     )
+     if (round > SETTLE_ROUNDS) {
