@@ -137,14 +137,14 @@ describe('AI copy on recorded store A', () => {
     expect(report.enriched.enriched).toBe(expected.length)
   })
 
-  it('AC-3: the request for Organic T-shirt (30) holds its description, its Colour and Size options, Material: Organic cotton, Fit: Regular and its category, and not its tags or custom fields; "organic cotton" is saved for it, while "an organic canvas tote" for Canvas Tote (14), whose only "Organic" is a tag, is withheld with a warning naming organic and nothing else', async () => {
+  it('AC-3: the request for Organic T-shirt (30) holds its description, its Colour and Size options, Material: Organic cotton and its category, and not the Fit: Regular the shop hides, its tags or custom fields; "organic cotton" is saved for it, while "an organic canvas tote" for Canvas Tote (14), whose only "Organic" is a tag, is withheld with a warning naming organic and nothing else', async () => {
     const store = loadRecordedStore('store-a-gbp')
     const tee = {
-      description: 'A classic crew neck in organic cotton, cut to a regular fit.',
+      description: 'A classic crew neck in organic cotton, cut for easy wear.',
       shortDescription: 'Crew neck tee in organic cotton.',
-      seoTitle: 'Organic T-shirt in a regular fit',
+      seoTitle: 'Organic T-shirt with a crew neck',
       seoDescription:
-        'Organic T-shirt with a classic crew neck, cut from cotton to a regular fit, in blue or red, sizes S and M.',
+        'Organic T-shirt with a classic crew neck, cut from cotton for easy wear, in blue or red, sizes S and M.',
     }
     const tote = {
       description: 'An organic canvas tote with a flat base.',
@@ -172,7 +172,6 @@ describe('AI copy on recorded store A', () => {
       [
         'Description: A classic crew neck.',
         '- Material: Organic cotton',
-        '- Fit: Regular',
         'Categories: T-shirts',
         ...variations.map(
           (opts) =>
@@ -181,7 +180,11 @@ describe('AI copy on recorded store A', () => {
       ].filter((line) => !lines.includes(line)),
       sent,
     ).toEqual([])
-    expect(['Bestseller', 'Portugal', 'TSHIRT', '6.10'].filter((t) => sent.includes(t))).toEqual([])
+    expect(
+      ['Fit', 'Regular', 'Bestseller', 'Portugal', 'TSHIRT', '6.10'].filter((t) =>
+        sent.includes(t),
+      ),
+    ).toEqual([])
 
     const shirt = products.get(30)!
     expect({

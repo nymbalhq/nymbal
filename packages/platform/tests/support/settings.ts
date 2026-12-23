@@ -292,6 +292,19 @@ export async function openStore(opts: {
   }
 }
 
+/** Creates a product with a description, which Enhance with AI has something to write from, and answers its id. */
+export async function describedProduct(client: ApiClient): Promise<string> {
+  const made = await client.call<{ id: string }>('POST', '/api/admin/products', {
+    slug: `settings-${randomUUID()}`,
+    name: 'Settings Widget',
+    description: 'A small widget for the desk.',
+  })
+  if (made.body.data === undefined) {
+    throw new Error(`POST /api/admin/products: ${made.status} ${JSON.stringify(made.body)}`)
+  }
+  return made.body.data.id
+}
+
 /** The outcome of `openStore`: the store, or what it rejected with. */
 export async function attemptStore(
   opts: Parameters<typeof openStore>[0],

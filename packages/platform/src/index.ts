@@ -114,6 +114,7 @@ export {
   sourceText,
   type ContentSource,
 } from './roles/claims.js'
+export { enrichmentRequest, enrichmentSource, hasSource } from './roles/product-facts.js'
 export {
   FILLER_PHRASES,
   SEO_DESCRIPTION_MAX,

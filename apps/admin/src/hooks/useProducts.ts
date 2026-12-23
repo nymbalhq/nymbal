@@ -131,6 +131,6 @@ export function useArchiveProduct() {
 export function useEnhanceProduct() {
   return useMutation({
     mutationFn: ({ id, field, context }: { id: string; field: string; context?: Record<string, string> }) =>
-      api.post<{ suggestion: string }>(`/api/admin/products/${id}/enhance`, { field, context }),
+      api.post<{ suggestion: string; warnings: string[] }>(`/api/admin/products/${id}/enhance`, { field, context }),
   })
 }

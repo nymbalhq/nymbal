@@ -153,6 +153,12 @@ export function ProductEditPage() {
   }
 
   const productId = existingProduct?.id ?? 'new'
+  // Enhance checks its suggestion against the texts as the merchant would save them now.
+  const enhanceContext = {
+    name: form.name,
+    description: form.description,
+    shortDescription: form.shortDescription,
+  }
 
   return (
     <div className="space-y-4">
@@ -259,12 +265,10 @@ export function ProductEditPage() {
                     <Label>Description</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="description"
-                        context={{
-                          ...(form.name ? { name: form.name } : {}),
-                          ...(form.description ? { current: form.description } : {}),
-                        }}
+                        context={enhanceContext}
                         onApply={(s) => update('description', s)}
                       />
                     )}
@@ -357,9 +361,10 @@ export function ProductEditPage() {
                     <Label>SEO Title</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="title"
-                        context={form.name ? { name: form.name } : {}}
+                        context={enhanceContext}
                         onApply={(s) => update('seoTitle', s)}
                         className="scale-90 origin-right"
                       />
@@ -377,12 +382,10 @@ export function ProductEditPage() {
                     <Label>SEO Description</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="seoDescription"
-                        context={{
-                          ...(form.name ? { name: form.name } : {}),
-                          ...(form.seoDescription ? { current: form.seoDescription } : {}),
-                        }}
+                        context={enhanceContext}
                         onApply={(s) => update('seoDescription', s)}
                         className="scale-90 origin-right"
                       />

@@ -451,6 +451,64 @@ describe('AC-3: an attribute is a fact', () => {
   })
 })
 
+describe('an attribute the shop hides is no fact', () => {
+  /** A lamp with one attribute stored with these flags. */
+  const withFlags = (
+    shape: Partial<ProductShape>,
+    attribute: { name: string; options: string[]; visible?: boolean; variation?: boolean },
+  ) => lamp('lamp', 'Desk Lamp', { ...shape, woocommerce: { attributes: [attribute] } })
+  const MATERIAL = { name: 'Material', options: ['Organic cotton'] }
+
+  it('AC-1: with "Material: Organic cotton" hidden, it is not sent and copy saying "organic cotton" is withheld naming both words; shown on the shop, the same copy is saved', async () => {
+    const copy = {
+      ...lampCopy('Desk Lamp'),
+      description: 'A plain lamp, its shade organic cotton.',
+    }
+    const answer = () => JSON.stringify(copy)
+
+    const hidden = await enrich(
+      [withFlags({}, { ...MATERIAL, visible: false, variation: false })],
+      answer,
+    )
+    const shown = await enrich(
+      [withFlags({}, { ...MATERIAL, visible: true, variation: false })],
+      answer,
+    )
+
+    expect([hidden, shown].map((run) => /organic cotton/i.test(run.requests[0]!.user))).toEqual([
+      false,
+      true,
+    ])
+    const refused = hidden.results[0]!.outcome as { kind: string; reasons?: string[] }
+    expect(refused.kind).toBe('withheld')
+    expect(claimsIn(refused.reasons ?? [])).toEqual([['cotton', 'organic']])
+    expect(hidden.store.read('lamp').description).toBe(LAMP_TEXT)
+    expect(shown.results[0]!.outcome).toEqual({ kind: 'enriched' })
+    expect(shown.store.read('lamp').description).toBe(copy.description)
+  })
+
+  it('AC-2: a product with a name, a category and hidden attributes only gets no request and no write and counts in noSource', async () => {
+    for (const flags of [{ visible: false, variation: false }, {}]) {
+      const p = withFlags({ description: '', categoryIds: ['c-home'] }, { ...MATERIAL, ...flags })
+
+      const run = await enrich([p], () => JSON.stringify(lampCopy('Desk Lamp')), [
+        ['c-home', 'Homeware'],
+      ])
+
+      const label = JSON.stringify(flags)
+      expect([run.requests.length, run.store.writes.length], label).toEqual([0, 0])
+      expect(run.stats, label).toEqual({
+        enriched: 0,
+        skipped: 0,
+        noSource: 1,
+        withheld: 0,
+        failed: 0,
+      })
+      expect(run.store.read('lamp'), label).toEqual(p)
+    }
+  })
+})
+
 describe('AC-4: WooCommerce bookkeeping is neither sent nor support', () => {
   // A lamp whose only numbers are its WooCommerce id, SKU, tax and shipping classes, sync and sale dates, a custom
   // field and the id in the name the importer gives a variation with no options.

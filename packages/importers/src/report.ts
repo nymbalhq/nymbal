@@ -66,7 +66,7 @@ export function formatReport(report: ImportReport, storeName: string): string {
     '',
     `- Products enriched: **${report.enriched.enriched}**`,
     `- Products skipped (50 words or more, or AI copy already saved): ${report.enriched.skipped}`,
-    `- Products with nothing to write from (no description, options or attributes): ${report.enriched.noSource}`,
+    `- Products with nothing to write from (no description, options or visible attributes): ${report.enriched.noSource}`,
     `- AI copy withheld, imported text kept: ${report.enriched.withheld}`,
     `- Enrichment failures: ${report.enriched.failed}`,
     '',

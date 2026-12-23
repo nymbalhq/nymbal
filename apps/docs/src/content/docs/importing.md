@@ -22,10 +22,11 @@ cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WO
 - Anonymises customers' personal data by default; `--no-gdpr` keeps it.
 - Writes product copy (description, short description, SEO title and description) through your AI provider when one is
   configured, for products whose description is under 50 words; `--no-ai` turns it off. The model is sent the product's
-  name, description, short description, variant options, attributes and category names, and nothing else. The copy is
+  name, description, short description, variant options, the attributes shown on the product page or used for
+  variations, and category names, and nothing else. The copy is
   saved only when every number in it, and every word on an English list of claims (such as organic, handmade or
   guaranteed), is in those facts and the SEO fields meet the store's copy rules: read it before launch all the same. Otherwise the product keeps its imported text and the report says why. A
-  product with no description, short description, option or attribute is not sent at all. `nymbal eval import-copy`
+  product with no description, short description, option or such attribute is not sent at all. `nymbal eval import-copy`
   scores this pass with your provider on a fixed set of products.
 - Resumes where it stopped after an interruption; `--fresh` starts again.
 - Writes a report of what it imported, skipped, and left for you to review.

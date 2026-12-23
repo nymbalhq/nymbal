@@ -175,7 +175,7 @@ describe('formatReport enrichment counts', () => {
     enriched: /^- Products enriched: \**(\d+)\**$/,
     skipped: /^- Products skipped \(50 words or more, or AI copy already saved\): (\d+)$/,
     noSource:
-      /^- Products with nothing to write from \(no description, options or attributes\): (\d+)$/,
+      /^- Products with nothing to write from \(no description, options or visible attributes\): (\d+)$/,
     withheld: /^- AI copy withheld, imported text kept: (\d+)$/,
     failed: /^- Enrichment failures: (\d+)$/,
   } as const

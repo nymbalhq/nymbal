@@ -236,14 +236,17 @@ describe('AC-9: each tool description agrees with what its route does', () => {
 const FIELDS = ['description', 'alt', 'title', 'seoDescription'] as const
 const NAME = 'Juniper Weekender Bag'
 
+/** The product Enhance is asked about, made once: it has a description to write from. */
+let bag: Promise<{ id: string }> | undefined
+
 /** POST the product's enhance route for `field`, the stand-in answering `reply`. */
 async function enhance(field: (typeof FIELDS)[number], reply: ScriptReply) {
+  const { id } = await (bag ??= product(NAME))
   store.standIn.script = () => reply
-  return store.admin.send<{ suggestion: string }>(
-    'POST',
-    `/api/admin/products/${randomUUID()}/enhance`,
-    { field, context: { name: NAME } },
-  )
+  return store.admin.send<{ suggestion: string }>('POST', `/api/admin/products/${id}/enhance`, {
+    field,
+    context: { name: NAME },
+  })
 }
 
 describe('AC-10: Enhance asks for the text alone and answers it trimmed', () => {

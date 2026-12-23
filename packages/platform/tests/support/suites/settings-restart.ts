@@ -7,6 +7,7 @@ import type { Dialect } from '../kernel.js'
 import {
   anthropicBlock,
   cleanups,
+  describedProduct,
   newSecretsKey,
   openStore,
   putSetting,
@@ -129,11 +130,14 @@ export function settingsRestartSuite(
       const { stub, target } = await begin('anthropic')
       const commerce = { ai: anthropicBlock(stub) }
       const key = `sk-ant-settings-${randomUUID()}`
-      const enhance = (client: ApiClient) =>
-        client.call<{ suggestion: string }>('POST', `/api/admin/products/${randomUUID()}/enhance`, {
-          field: 'description',
-          context: { name: 'Settings Widget' },
-        })
+      const enhance = async (client: ApiClient) => {
+        const productId = await describedProduct(client)
+        return client.call<{ suggestion: string }>(
+          'POST',
+          `/api/admin/products/${productId}/enhance`,
+          { field: 'description', context: { name: 'Settings Widget' } },
+        )
+      }
 
       const first = await boot(target, commerce)
       const admin = await first.admin()

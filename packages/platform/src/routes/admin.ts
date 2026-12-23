@@ -52,6 +52,7 @@ export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRou
     product: services.product,
     ai: adapters.ai,
     history,
+    category: services.category,
   })
   registerAdminInventoryRoutes(adapter, {
     inventory: services.inventory,

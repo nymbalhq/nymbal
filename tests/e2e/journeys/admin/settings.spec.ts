@@ -309,14 +309,22 @@ test.describe('the admin Settings page', () => {
     expect(listed).not.toContain(value)
     expect(settingsField(JSON.parse(listed), 'ai', 'apiKey')?.source).toBe('settings')
 
-    const before = store.stub.keys.length
-    const enhanced = await request.post(
-      `${store.base}/api/admin/products/${randomUUID()}/enhance`,
-      {
-        headers: { ...auth, ...(await csrf(request, store.base)) },
-        data: { field: 'description', context: { name: 'Settings Widget' } },
+    const headers = { ...auth, ...(await csrf(request, store.base)) }
+    const created = await request.post(`${store.base}/api/admin/products`, {
+      headers,
+      data: {
+        slug: 'settings-widget',
+        name: 'Settings Widget',
+        description: 'A small widget for the desk.',
       },
-    )
+    })
+    const { data: product } = (await created.json()) as { data: { id: string } }
+
+    const before = store.stub.keys.length
+    const enhanced = await request.post(`${store.base}/api/admin/products/${product.id}/enhance`, {
+      headers,
+      data: { field: 'description', context: { name: 'Settings Widget' } },
+    })
     expect(enhanced.status(), await enhanced.text()).toBe(200)
     expect(store.stub.keys.length).toBeGreaterThan(before)
     expect(store.stub.keys.slice(before)).toEqual([value])

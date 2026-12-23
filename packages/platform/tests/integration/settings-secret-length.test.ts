@@ -7,6 +7,7 @@ import {
   anthropicBlock,
   captureLogs,
   cleanups,
+  describedProduct,
   leaks,
   newSecretsKey,
   openReader,
@@ -78,12 +79,13 @@ describe('a secret shorter than the scrub minimum is refused', () => {
     expect(rows.map((r) => [r.slot, r.path, r.plain])).toEqual([['ai', 'apiKey', null]])
     expect((await changedEvents(raw)).length).toBe(1)
 
+    const productId = await describedProduct(admin)
     store.app.adapters.ai!.chat = async () => {
       throw new AdapterError('provider_failed', `Anthropic refused ${SHORTEST_ACCEPTED}`, {
         context: { slot: 'ai', apiKey: SHORTEST_ACCEPTED },
       })
     }
-    const failed = await admin.call('POST', '/api/admin/products/settings/enhance', {
+    const failed = await admin.call('POST', `/api/admin/products/${productId}/enhance`, {
       field: 'description',
       context: { name: 'Short Key Widget' },
     })
