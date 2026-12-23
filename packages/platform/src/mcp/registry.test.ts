@@ -66,6 +66,7 @@ const EXCLUDED = [
   'admin.categories.update',
   'admin.categories.delete',
   'admin.categories.reorder',
+  'categories.get',
 ].sort()
 
 /** The routes a cookie names the cart of; their tools take it as `cart`. */
@@ -233,7 +234,7 @@ describe('AC-1: one tool per registry entry', () => {
     }
   })
 
-  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes, the three password routes, the two confirmation routes and the three devices routes, and every stream route is among them', () => {
+  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes, the storefront’s read of one category, the three password routes, the two confirmation routes and the three devices routes, and every stream route is among them', () => {
     const marked = Object.values(routeSchemas)
       .filter((entry) => entry.tool === false)
       .map((entry) => entry.name)

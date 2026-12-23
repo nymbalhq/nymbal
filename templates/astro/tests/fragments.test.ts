@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchCategories } from '../src/lib/api'
+import { fetchCategories, loadCategory } from '../src/lib/api'
 import { headerFragment, navFragment, productFragment } from '../src/lib/fragments'
 
 // The data behind Astro's header, nav and product fragments, with `fetch` stubbed. A fragment is never worse than no
@@ -135,6 +135,42 @@ describe('Astro fragments under an API failure', () => {
       fc.asyncProperty(failure(true), async (f) => {
         answer = failing(f)
         expect(await fetchCategories()).toEqual([])
+      }),
+      { numRuns: 30 },
+    )
+  })
+
+  // Kills: a failed read taken for an unknown category, so the page of one the store has answers 404.
+  it('AC-6: the category page’s read is the category the API sent for its slug, null on a 404, and rejects on every other failure', async () => {
+    const sent = {
+      id: 'cat_1',
+      parentId: null,
+      name: 'Own',
+      slug: 'own-slug',
+      description: '',
+      position: 0,
+      createdAt: '2026-10-24T00:00:00Z',
+      seoTitle: 'Its own title',
+      seoDescription: '',
+      guide: 'One.\n\nTwo.',
+    }
+    answer = (url) => {
+      expect(new URL(url).pathname).toBe('/api/categories/own-slug')
+      return json({ data: sent })
+    }
+    expect(await loadCategory('own-slug')).toEqual(sent)
+
+    answer = failing({ kind: 'status', status: 404 })
+    expect(await loadCategory('no-such-slug')).toBeNull()
+
+    await fc.assert(
+      fc.asyncProperty(failure(false), async (f) => {
+        answer = failing(f)
+        const outcome = await loadCategory('own-slug').then(
+          (value: unknown) => ({ resolved: value }),
+          () => 'rejected',
+        )
+        expect(outcome).toBe('rejected')
       }),
       { numRuns: 30 },
     )

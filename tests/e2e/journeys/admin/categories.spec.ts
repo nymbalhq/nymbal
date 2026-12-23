@@ -50,6 +50,7 @@ async function makeCategory(
   token: string,
   name: string,
   parentId: string | null = null,
+  copy: { guide?: string } = {},
 ): Promise<ListedCategory> {
   const slug = name
     .toLowerCase()
@@ -57,7 +58,7 @@ async function makeCategory(
     .replace(/^-|-$/g, '')
   const res = await request.post(`${API_URL}${PREFIX}`, {
     headers: { ...(await csrf(request)), authorization: `Bearer ${token}` },
-    data: { slug, name, parentId },
+    data: { slug, name, parentId, ...copy },
   })
   expect(res.status(), `POST ${PREFIX}: ${await res.text()}`).toBe(201)
   return ((await res.json()) as { data: ListedCategory }).data
@@ -366,6 +367,55 @@ test.describe('Categories at a phone’s width @phone-width', () => {
     const product = await phoneWidths(page, 'product with the long category')
     expect(product.scrollWidth, product.measured).toBeLessThanOrEqual(product.viewport + 1)
     expect(product.innerWidth, product.measured).toBe(product.viewport)
+  })
+})
+
+test.describe('A category’s edit dialog within a phone’s height @phone-width', () => {
+  // Kills: a dialog fixed at the middle of the screen with no height limit, so its first fields and its Save lie
+  // above and below a screen that cannot scroll to them. The shorter height is a phone's with its keyboard up.
+  test('AC-8: the edit dialog of a category holding a long guide lies within the viewport’s height, whole and with the keyboard up, and Save can be scrolled to and clicked', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(90_000)
+    const token = await adminToken(request)
+    const tag = randomUUID().slice(0, 8)
+    const guide = Array.from(
+      { length: 40 },
+      (_, i) => `Paragraph ${i + 1} of what to look for before you buy a lamp for your own desk.`,
+    ).join('\n\n')
+    const made = await makeCategory(request, token, `E2E Tall ${tag}`, null, { guide })
+
+    await signInByForm(page)
+    await page.goto('categories')
+    const phone = page.viewportSize()!
+    for (const height of [phone.height, 480]) {
+      await page.setViewportSize({ width: phone.width, height })
+      await page.getByTestId(`admin-categories-edit-${made.id}`).click({ timeout: 15_000 })
+      const dialog = page.getByTestId('admin-category-dialog')
+      const save = page.getByTestId('admin-category-save')
+      await expect(page.getByTestId('admin-category-guide')).toHaveValue(guide)
+      await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+
+      const card = (await dialog.boundingBox())!
+      expect(card.y, `the dialog's top at ${height}`).toBeGreaterThanOrEqual(-1)
+      expect(card.y + card.height, `the dialog's bottom at ${height}`).toBeLessThanOrEqual(
+        height + 1,
+      )
+
+      await save.scrollIntoViewIfNeeded()
+      const button = (await save.boundingBox())!
+      expect(button.y, `Save's top at ${height}`).toBeGreaterThanOrEqual(card.y - 1)
+      expect(button.y + button.height, `Save's bottom at ${height}`).toBeLessThanOrEqual(
+        card.y + card.height + 1,
+      )
+      const patches = watchWrites(page, 'PATCH', PREFIX)
+      await save.click({ timeout: 10_000 })
+      await expect(dialog).toHaveCount(0, { timeout: 10_000 })
+      await patches.settled()
+      expect(patches.sent(), `saves at ${height}`).toBe(1)
+      await expect(page.getByTestId('admin-categories-result')).toHaveText(`Saved ${made.name}`)
+    }
   })
 })
 

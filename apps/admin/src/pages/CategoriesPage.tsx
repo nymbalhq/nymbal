@@ -37,6 +37,24 @@ function slugOf(name: string): string {
   return slugify(name).slice(0, SLUG_MAX).replace(/-$/, '')
 }
 
+/** The category's own copy, which a save sends only when the merchant changed it. */
+const COPY_KEYS = ['seoTitle', 'seoDescription', 'guide'] as const
+type CopyKey = (typeof COPY_KEYS)[number]
+type Copy = Record<CopyKey, string>
+
+/**
+ * The copy a write sends: on a create each field not left blank; on a save each that differs from what the dialog
+ * opened with, so a save from a list read before another write cannot put back the copy it held.
+ */
+function copyToSend(copy: Copy, editing: Category | null): Partial<Copy> {
+  const sent: Partial<Copy> = {}
+  for (const key of COPY_KEYS) {
+    const changed = editing === null ? copy[key].trim() !== '' : copy[key] !== editing[key]
+    if (changed) sent[key] = copy[key]
+  }
+  return sent
+}
+
 /** The rows a category may sit under: every row but `editing` and its descendants. */
 function parentChoices(rows: readonly TreeRow[], editing: Category | null): TreeRow[] {
   if (editing === null) return [...rows]
@@ -63,12 +81,28 @@ function CategoryDialog({ editing, rows, saving, onSave, onSaved, onClose }: Cat
   const [slugEdited, setSlugEdited] = useState(false)
   const [description, setDescription] = useState(editing?.description ?? '')
   const [parentId, setParentId] = useState(editing?.parentId ?? '')
+  const [copy, setCopy] = useState<Copy>({
+    seoTitle: editing?.seoTitle ?? '',
+    seoDescription: editing?.seoDescription ?? '',
+    guide: editing?.guide ?? '',
+  })
   const [error, setError] = useState<string | null>(null)
   const choices = parentChoices(rows, editing)
+  const copyField = (key: CopyKey) => ({
+    value: copy[key],
+    onChange: (e: { target: { value: string } }) =>
+      setCopy((was) => ({ ...was, [key]: e.target.value })),
+  })
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const fields = { slug, name: name.trim(), description, parentId: parentId || null }
+    const fields = {
+      slug,
+      name: name.trim(),
+      description,
+      parentId: parentId || null,
+      ...copyToSend(copy, editing),
+    }
     const sent = onSave(fields)
     if (sent === null) return
     try {
@@ -82,78 +116,115 @@ function CategoryDialog({ editing, rows, saving, onSave, onSaved, onClose }: Cat
   return (
     // While a save is open the dialog stays: its answer, a refusal included, is said here.
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-w-md" data-testid={tid('category', 'dialog')}>
+      {/* Scrolls inside the screen: the copy fields make the form taller than a phone's. */}
+      <DialogContent
+        className="max-h-[100dvh] max-w-md overflow-y-auto"
+        data-testid={tid('category', 'dialog')}
+      >
         <DialogHeader>
           <DialogTitle className="break-all leading-snug">
             {editing === null ? 'New category' : `Edit ${editing.name}`}
           </DialogTitle>
         </DialogHeader>
         <form className="min-w-0 space-y-4" onSubmit={(e) => void submit(e)} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="category-name">Name</Label>
-            <Input
-              id="category-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value)
-                if (editing === null && !slugEdited) setSlug(slugOf(e.target.value))
-              }}
-              autoComplete="off"
-              data-testid={tid('category', 'name')}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="category-slug">Slug</Label>
-            {editing === null ? (
+          {/* Closed while a save is open: its answer closes the dialog, and text typed meanwhile would be lost. */}
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="category-name">Name</Label>
               <Input
-                id="category-slug"
-                value={slug}
+                id="category-name"
+                value={name}
                 onChange={(e) => {
-                  setSlugEdited(true)
-                  setSlug(e.target.value)
+                  setName(e.target.value)
+                  if (editing === null && !slugEdited) setSlug(slugOf(e.target.value))
                 }}
                 autoComplete="off"
-                className="font-mono text-sm"
-                data-testid={tid('category', 'slug')}
+                data-testid={tid('category', 'name')}
               />
-            ) : (
-              <p
-                id="category-slug"
-                className="break-all font-mono text-sm text-zinc-600"
-                data-testid={tid('category', 'slug')}
-              >
-                {slug}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-slug">Slug</Label>
+              {editing === null ? (
+                <Input
+                  id="category-slug"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlugEdited(true)
+                    setSlug(e.target.value)
+                  }}
+                  autoComplete="off"
+                  className="font-mono text-sm"
+                  data-testid={tid('category', 'slug')}
+                />
+              ) : (
+                <p
+                  id="category-slug"
+                  className="break-all font-mono text-sm text-zinc-600"
+                  data-testid={tid('category', 'slug')}
+                >
+                  {slug}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-description">Description (optional)</Label>
+              <Textarea
+                id="category-description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                data-testid={tid('category', 'description')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-seo-title">SEO title (optional)</Label>
+              <Input
+                id="category-seo-title"
+                {...copyField('seoTitle')}
+                autoComplete="off"
+                data-testid={tid('category', 'seo-title')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-seo-description">SEO description (optional)</Label>
+              <Textarea
+                id="category-seo-description"
+                {...copyField('seoDescription')}
+                rows={2}
+                data-testid={tid('category', 'seo-description')}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-guide">Buying guide (optional)</Label>
+              <Textarea
+                id="category-guide"
+                {...copyField('guide')}
+                rows={5}
+                data-testid={tid('category', 'guide')}
+              />
+              <p className="text-xs text-zinc-500">
+                Shown under the category's products. Separate paragraphs with a blank line.
               </p>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="category-description">Description (optional)</Label>
-            <Textarea
-              id="category-description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-              data-testid={tid('category', 'description')}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="category-parent">Parent</Label>
-            <select
-              id="category-parent"
-              value={parentId}
-              onChange={(e) => setParentId(e.target.value)}
-              className="h-9 w-full min-w-0 rounded-md border border-zinc-200 bg-white px-2 text-sm"
-              data-testid={tid('category', 'parent')}
-            >
-              <option value="">None</option>
-              {choices.map(({ category, depth }) => (
-                <option key={category.id} value={category.id}>
-                  {'— '.repeat(depth)}
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="category-parent">Parent</Label>
+              <select
+                id="category-parent"
+                value={parentId}
+                onChange={(e) => setParentId(e.target.value)}
+                className="h-9 w-full min-w-0 rounded-md border border-zinc-200 bg-white px-2 text-sm"
+                data-testid={tid('category', 'parent')}
+              >
+                <option value="">None</option>
+                {choices.map(({ category, depth }) => (
+                  <option key={category.id} value={category.id}>
+                    {'— '.repeat(depth)}
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </fieldset>
           {error !== null && (
             <p
               role="alert"
@@ -363,15 +434,11 @@ export function CategoriesPage() {
           editing={editing}
           rows={rows}
           saving={editing === null ? creating : updating.has(editing.id)}
-          onSave={(fields) =>
-            editing === null
-              ? create(fields)
-              : update(editing.id, {
-                  name: fields.name,
-                  description: fields.description,
-                  parentId: fields.parentId,
-                })
-          }
+          onSave={(fields) => {
+            if (editing === null) return create(fields)
+            const { slug: _slug, ...changes } = fields
+            return update(editing.id, changes)
+          }}
           onSaved={(name) => {
             setDialog(null)
             setError(null)

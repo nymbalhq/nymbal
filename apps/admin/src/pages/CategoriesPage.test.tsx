@@ -39,6 +39,9 @@ function category(over: Partial<Category> & Pick<Category, 'id' | 'name'>): Cate
     parentId: null,
     slug: over.id.replace(/^cat-/, ''),
     description: '',
+    seoTitle: '',
+    seoDescription: '',
+    guide: '',
     position: 0,
     createdAt: AT,
     ...over,
@@ -143,6 +146,9 @@ function fakeApi(
         name: string
         description?: string
         parentId?: string | null
+        seoTitle?: string
+        seoDescription?: string
+        guide?: string
       }
       if (fields.slug === '') {
         return refuse(400, 'validation.failed', 'Category slug is required')
@@ -157,6 +163,9 @@ function fakeApi(
         name: fields.name,
         slug: fields.slug,
         description: fields.description ?? '',
+        seoTitle: fields.seoTitle ?? '',
+        seoDescription: fields.seoDescription ?? '',
+        guide: fields.guide ?? '',
         parentId,
         position: childrenOf(parentId).length,
       })
@@ -762,6 +771,146 @@ describe('an edit changes name, description and parent', () => {
     expect(screen.queryByTestId('admin-category-dialog'), 'the dialog').not.toBeNull()
     expect(depthOf(B.id), 'B still under Kitchen').toBe('1')
     expect(resultText(), 'the outcome line').not.toMatch(/^Saved/)
+  })
+})
+
+/** The dialog's three copy fields: the control's name and the key its value is sent under. */
+const COPY_FIELDS = [
+  ['seo-title', 'seoTitle'],
+  ['seo-description', 'seoDescription'],
+  ['guide', 'guide'],
+] as const
+
+const LAMPS_COPY = {
+  seoTitle: 'Reading lamps for every desk',
+  seoDescription: 'Warm, dimmable lamps.',
+  guide: 'Start with the bulb.\n\nThen the shade.',
+}
+const LAMPS = category({ id: 'cat-lamps', name: 'Lamps', ...LAMPS_COPY })
+
+/** The copy keys a write's body carries, with their values. */
+const copySent = (body: unknown) =>
+  Object.fromEntries(
+    Object.entries(body as Record<string, unknown>).filter(([key]) =>
+      COPY_FIELDS.some(([, name]) => name === key),
+    ),
+  )
+
+/** Sets a control's whole value at once, line endings included. */
+const put = (name: string, value: string) => fireEvent.change(field(name), { target: { value } })
+
+async function openEdit(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await rowOf(id)
+  await user.click(editOf(id))
+  await screen.findByTestId('admin-category-dialog')
+}
+
+describe('a category’s SEO fields and buying guide', () => {
+  // Kills: a dialog that opens without the stored copy, drops the guide from the save, sends the two fields the
+  // merchant left alone, or flattens the guide's blank lines.
+  it('AC-7: Edit opens with the stored SEO title, SEO description and guide; changing only the guide sends one PATCH whose copy is the guide alone, its blank lines kept', async () => {
+    const api = fakeApi([LAMPS])
+    const user = userEvent.setup()
+    renderPage()
+    await openEdit(user, LAMPS.id)
+    expect(COPY_FIELDS.map(([name]) => input(name).value)).toEqual(
+      COPY_FIELDS.map(([, key]) => LAMPS_COPY[key]),
+    )
+
+    const guide = `${LAMPS_COPY.guide}\n\nLast, the stand.`
+    put('guide', guide)
+    await user.click(field('save'))
+
+    await waitFor(() => expect(resultText()).toBe('Saved Lamps'))
+    expect(api.writes().map((w) => [w.method, w.path, copySent(w.body)])).toEqual([
+      ['PATCH', `/api/admin/categories/${LAMPS.id}`, { guide }],
+    ])
+  })
+
+  // Kills: words typed after Save was pressed, accepted and then lost when the answer closes the dialog.
+  it('while a save is open the fields take no typing; opened again, the dialog holds what was saved and takes more', async () => {
+    const api = fakeApi([LAMPS], { hold: (s) => s.method === 'PATCH' })
+    const user = userEvent.setup()
+    renderPage()
+    await openEdit(user, LAMPS.id)
+    put('guide', 'First.')
+    await user.click(field('save'))
+    await waitFor(() => expect(field('save')).toBeDisabled())
+
+    await user.type(field('guide'), ' Second.')
+    expect(input('guide').value, 'the guide while the save is open').toBe('First.')
+
+    await act(async () => {
+      api.release()
+    })
+    await waitFor(() => expect(resultText()).toBe('Saved Lamps'))
+    await openEdit(user, LAMPS.id)
+    await user.type(field('guide'), ' Second.')
+    await user.click(field('save'))
+    await waitFor(() => expect(api.writes()).toHaveLength(2))
+    expect(api.writes().map((w) => copySent(w.body))).toEqual([
+      { guide: 'First.' },
+      { guide: 'First. Second.' },
+    ])
+  })
+
+  // Kills: a rename that carries the copy the dialog opened with, over copy written since the list was read; a cleared
+  // field left out of the save as if untouched; a field typed in and put back counted as changed.
+  it('AC-7: property: a save sends exactly the copy fields whose value differs from the one the dialog opened with, a cleared one as "", and none of them on a rename alone', async () => {
+    const fate = fc.constantFrom('left', 'cleared', 'changed', 'put back')
+    await fc.assert(
+      fc.asyncProperty(fc.tuple(fate, fate, fate), async (fates) => {
+        const api = fakeApi([LAMPS])
+        const user = userEvent.setup()
+        const { unmount } = renderPage()
+        try {
+          await openEdit(user, LAMPS.id)
+          put('name', 'Lights')
+          const expected: Record<string, string> = {}
+          COPY_FIELDS.forEach(([name, key], i) => {
+            if (fates[i] === 'left') return
+            put(name, fates[i] === 'cleared' ? '' : `New ${key}`)
+            if (fates[i] === 'put back') put(name, LAMPS_COPY[key])
+            else expected[key] = fates[i] === 'cleared' ? '' : `New ${key}`
+          })
+          await user.click(field('save'))
+
+          await waitFor(() => expect(resultText()).toBe('Saved Lights'))
+          expect(api.writes().map((w) => [w.method, copySent(w.body)])).toEqual([
+            ['PATCH', expected],
+          ])
+        } finally {
+          unmount()
+          vi.unstubAllGlobals()
+        }
+      }),
+      // Each run renders the page; a failing one is reported as found, not shrunk through more renders.
+      {
+        numRuns: 10,
+        endOnFailure: true,
+        examples: [[['cleared', 'left', 'left']], [['left', 'left', 'left']]],
+      },
+    )
+  }, 30_000)
+
+  // Kills: a create that drops the copy the merchant typed, or sends a key for a field left blank.
+  it('AC-7: a new category’s POST carries the copy typed and no key for a field left blank', async () => {
+    const api = fakeApi([GARDEN])
+    const user = userEvent.setup()
+    renderPage()
+    await rowOf(GARDEN.id)
+    await openNew(user)
+
+    await typeInto(user, 'name', 'Outdoor Lights')
+    put('seo-title', 'Garden lights that last')
+    put('seo-description', '   ')
+    put('guide', 'Pick a spot.\n\nThen a lamp.')
+    await user.click(field('save'))
+
+    await waitFor(() => expect(resultText()).toBe('Created Outdoor Lights'))
+    expect(api.writes().map((w) => [w.method, copySent(w.body)])).toEqual([
+      ['POST', { seoTitle: 'Garden lights that last', guide: 'Pick a spot.\n\nThen a lamp.' }],
+    ])
   })
 })
 

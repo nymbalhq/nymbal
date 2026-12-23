@@ -87,6 +87,8 @@ export async function over(
   let found: { x: number; y: number } | null = null
   for (let tries = 0; tries < 6 && found === null; tries += 1) {
     await settledDialog(page, dialogId)
+    // A dialog taller than the screen scrolls inside it: its button is brought into view there first.
+    await page.getByTestId(buttonId).scrollIntoViewIfNeeded()
     const button = await page.getByTestId(buttonId).boundingBox()
     const under = await page.getByTestId(underId).boundingBox()
     if (button === null || under === null) break

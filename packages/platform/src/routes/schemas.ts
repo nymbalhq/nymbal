@@ -95,6 +95,10 @@ const promotionPatchBody = z.object({
 const categoryFields = {
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
+  // Each limit names its field: the admin shows an issue's message without its path.
+  seoTitle: z.string().trim().max(300, 'SEO title: at most 300 characters').optional(),
+  seoDescription: z.string().trim().max(300, 'SEO description: at most 300 characters').optional(),
+  guide: z.string().trim().max(5000, 'Buying guide: at most 5000 characters').optional(),
   parentId: z.string().min(1).nullable().optional(),
   position: z.number().int().min(0).optional(),
 }
@@ -355,6 +359,13 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'GET /api/categories': {
     name: 'categories.list',
     description: 'List the store categories in display order.',
+  },
+  'GET /api/categories/:slug': {
+    name: 'categories.get',
+    tool: false,
+    description:
+      'Get one category by slug, with its SEO title, SEO description and buying guide, for its storefront page.',
+    params: z.object({ slug: id }),
   },
   'GET /api/products/search': {
     name: 'products.search',
@@ -1059,7 +1070,7 @@ export const routeSchemas: Record<string, RouteSchema> = {
     command: 'category.update',
     tool: false,
     description:
-      "Change a category's name, description, parent or position; its slug does not change.",
+      "Change a category's name, description, SEO title, SEO description, buying guide, parent or position; its slug does not change.",
     params: idParams,
     body: categoryPatchBody,
   },

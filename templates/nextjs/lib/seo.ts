@@ -1,4 +1,5 @@
 import type { DenormalisedProduct } from '@nymbalhq/sdk'
+import type { Category } from '@nymbalhq/types'
 import { descriptionText } from '@nymbalhq/web-components/ssr'
 
 export { descriptionText, serializeJsonLd } from '@nymbalhq/web-components/ssr'
@@ -14,6 +15,29 @@ export function productHead(product: Pick<DenormalisedProduct, HeadFields>) {
     description: product.seoDescription.trim() || fallback || `Buy ${product.name}.`,
     absolute,
   }
+}
+
+/** A set SEO title is absolute, so the layout's "%s | Nymbal" leaves it; blank keeps the name for the layout to wrap. */
+export function categoryHead(
+  category: Pick<Category, 'name' | 'description' | 'seoTitle' | 'seoDescription'>,
+): { title: string; description: string; absolute: boolean } {
+  const absolute = category.seoTitle.trim() !== ''
+  return {
+    title: absolute ? category.seoTitle : category.name,
+    description:
+      [category.seoDescription, category.description].find((text) => text.trim() !== '') ??
+      `Browse ${category.name} products.`,
+    absolute,
+  }
+}
+
+/** A buying guide's paragraphs, trimmed: blocks of text between blank lines, a line of spaces counting as blank. */
+export function guideParagraphs(guide: string): string[] {
+  return guide
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== '')
 }
 
 export interface BreadcrumbItem {

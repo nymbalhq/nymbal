@@ -19,6 +19,9 @@ export interface CategoryInsert {
   slug: string
   name: string
   description?: string
+  seoTitle?: string
+  seoDescription?: string
+  guide?: string
   position?: number
   createdAt: Date
 }
@@ -27,6 +30,9 @@ export interface CategoryUpdate {
   parentId?: string | null
   name?: string
   description?: string
+  seoTitle?: string
+  seoDescription?: string
+  guide?: string
   position?: number
 }
 
@@ -37,6 +43,9 @@ function rowToCategory(row: Record<string, unknown>): Category {
     slug: String(row.slug),
     name: String(row.name),
     description: String(row.description ?? ''),
+    seoTitle: String(row.seoTitle ?? ''),
+    seoDescription: String(row.seoDescription ?? ''),
+    guide: String(row.guide ?? ''),
     position: Number(row.position ?? 0),
     createdAt: fromTimestamp(row.createdAt),
   }
@@ -122,6 +131,9 @@ export function createCategoryRepository(store: CommandStore): CategoryRepositor
         slug: c.slug,
         name: c.name,
         description: c.description ?? '',
+        seoTitle: c.seoTitle ?? '',
+        seoDescription: c.seoDescription ?? '',
+        guide: c.guide ?? '',
         position: c.position ?? 0,
       }
       if (tx.kind === 'sqlite') {
@@ -140,6 +152,9 @@ export function createCategoryRepository(store: CommandStore): CategoryRepositor
       if (patch.parentId !== undefined) set.parentId = patch.parentId
       if (patch.name !== undefined) set.name = patch.name
       if (patch.description !== undefined) set.description = patch.description
+      if (patch.seoTitle !== undefined) set.seoTitle = patch.seoTitle
+      if (patch.seoDescription !== undefined) set.seoDescription = patch.seoDescription
+      if (patch.guide !== undefined) set.guide = patch.guide
       if (patch.position !== undefined) set.position = patch.position
       if (Object.keys(set).length === 0) return
       if (tx.kind === 'sqlite') {

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { fetchProducts, fetchCategories, fetchCapabilities, sortFromSearchParams } from '@/lib/api'
+import { fetchProducts, fetchCategory, fetchCapabilities, sortFromSearchParams } from '@/lib/api'
 import { cardImageOf, cardProductOf, renderNymbal } from '@/lib/render'
+import { categoryHead, guideParagraphs } from '@/lib/seo'
 import { Breadcrumb, ProductGrid } from '@/components/client/elements'
 import { ListingControls } from '@/components/client/ListingControls'
 import styles from '@/styles/pages/plp.module.css'
@@ -13,12 +14,13 @@ interface CategoryPageProps {
 
 export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
   const { slug } = await params
-  const categories = await fetchCategories()
-  const category = categories.find((c) => c.slug === slug)
+  const category = await fetchCategory(slug)
+  if (!category) return { title: slug }
 
+  const head = categoryHead(category)
   return {
-    title: category?.name ?? slug,
-    description: category?.description ?? `Browse products in ${slug}.`,
+    title: head.absolute ? { absolute: head.title } : head.title,
+    description: head.description,
   }
 }
 
@@ -26,13 +28,13 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
   const { slug } = await params
   const capabilities = await fetchCapabilities()
   const sort = sortFromSearchParams(await searchParams, capabilities?.catalog)
-  const [{ items, nextCursor, facets }, categories] = await Promise.all([
+  const [{ items, nextCursor, facets }, category] = await Promise.all([
     fetchProducts({ limit: 24, category: slug, sort }),
-    fetchCategories(),
+    fetchCategory(slug),
   ])
 
-  const category = categories.find((c) => c.slug === slug)
   if (!category) notFound()
+  const guide = guideParagraphs(category.guide)
   const crumbs = [{ label: 'Home', href: '/' }, { label: category.name }]
   const cards = items.map(cardProductOf)
   // The first card's image is the page's LCP, and the preload scanner never reaches it inside the grid's shadow root:
@@ -69,6 +71,14 @@ export default async function CategoryPage({ params, searchParams }: CategoryPag
           serverHtml={renderNymbal('nymbal-product-grid', grid).__html}
         />
       </ListingControls>
+      {guide.length > 0 && (
+        <section className={styles.guide} data-testid="buying-guide">
+          <h2>Buying guide</h2>
+          {guide.map((paragraph, i) => (
+            <p key={i}>{paragraph}</p>
+          ))}
+        </section>
+      )}
     </div>
   )
 }

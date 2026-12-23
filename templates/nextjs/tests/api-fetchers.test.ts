@@ -6,11 +6,11 @@ import type * as ApiModule from '@/lib/api'
 
 // AC-7: the Next template's fetchers with `fetch` stubbed. (a) What `unstable_rethrow` passes on (Next's dynamic-usage
 // error, `notFound()`'s and `redirect()`'s) reaches the caller from every fetcher. (b) A network error or a 5xx rejects
-// every catalog fetcher (products, product, categories, capabilities, reviews), so a failed render is an error Next
+// every catalog fetcher (products, product, categories, category, capabilities, reviews), so a failed render is an error Next
 // does not cache and a failed regeneration keeps the last good page, and rejects `loadOrder`, so a failed order read is
-// never the not-found page, while the cart and search fetchers still resolve to null. (c) `fetchProduct` and
-// `loadOrder` are null on a 404 only, and `fetchCategories` is the API's list. (d) The
-// catalog fetchers pass `next.revalidate` (capabilities 3600, categories 21600, product 300, products 300, reviews 60,
+// never the not-found page, while the cart and search fetchers still resolve to null. (c) `fetchProduct`,
+// `fetchCategory` and `loadOrder` are null on a 404 only, and `fetchCategories` is the API's list. (d) The
+// catalog fetchers pass `next.revalidate` (capabilities 3600, categories and category 21600, product 300, products 300, reviews 60,
 // the product 60 when the PDP reads it, or NYMBAL_CATALOG_REVALIDATE_S when set) and never `cache: 'no-store'`; the
 // shopper fetchers keep `no-store`.
 
@@ -41,6 +41,13 @@ const CATEGORY = {
   position: 0,
   createdAt: '2026-10-24T00:00:00Z',
 }
+/** The single read's answer: the listed category with the copy the list leaves out. */
+const CATEGORY_WITH_COPY = {
+  ...CATEGORY,
+  seoTitle: 'Only in this store',
+  seoDescription: '',
+  guide: 'One.\n\nTwo.',
+}
 const PRODUCT = {
   id: 'prod_test',
   slug: 'test-product',
@@ -57,6 +64,7 @@ function okFor(url: string): Response {
   const path = new URL(url).pathname
   if (path === '/api/capabilities') return json({ search: { capabilities: ['search'] } })
   if (path === '/api/categories') return json([CATEGORY])
+  if (path === `/api/categories/${CATEGORY.slug}`) return json(CATEGORY_WITH_COPY)
   if (path === '/api/products' || path === '/api/products/search') return json(LIST)
   if (path.endsWith('/reviews')) return json({ items: [], nextCursor: null })
   if (path.startsWith('/api/products/')) return json(PRODUCT)
@@ -78,6 +86,7 @@ const CATALOG = {
   fetchProducts: (api: Api) => api.fetchProducts({ limit: 8 }),
   fetchProduct: (api: Api) => api.fetchProduct('test-product'),
   fetchCategories: (api: Api) => api.fetchCategories(),
+  fetchCategory: (api: Api) => api.fetchCategory('store-own'),
   fetchCapabilities: (api: Api) => api.fetchCapabilities(),
   fetchReviews: (api: Api) => api.fetchReviews('prod_test'),
 } as const
@@ -97,6 +106,7 @@ const NULL_ON_FAILURE: readonly Name[] = ['fetchCart', 'fetchSearch']
 const REVALIDATE: Record<keyof typeof CATALOG, number> = {
   fetchCapabilities: 3600,
   fetchCategories: 21600,
+  fetchCategory: 21600,
   fetchProduct: 300,
   fetchProducts: 300,
   fetchReviews: 60,
@@ -171,7 +181,7 @@ describe('AC-7: the Next fetchers’ failure modes and cache options', () => {
     expect(swallowed).toEqual([])
   })
 
-  it('AC-7 (b, c): on a network TypeError or a 5xx the catalog fetchers and loadOrder reject and the cart and search fetchers resolve null; fetchProduct and loadOrder are null on a 404; over generated lists, fetchCategories resolves to exactly the API’s list', async () => {
+  it('AC-7 (b, c): on a network TypeError or a 5xx the catalog fetchers and loadOrder reject and the cart and search fetchers resolve null; fetchProduct, fetchCategory and loadOrder are null on a 404; over generated lists, fetchCategories resolves to exactly the API’s list', async () => {
     const api = await load()
     const wrong: string[] = []
     const failures: Record<string, () => Response> = {
@@ -197,9 +207,11 @@ describe('AC-7: the Next fetchers’ failure modes and cache options', () => {
 
     answer = () => json(null, 404)
     expect(await api.fetchProduct('no-such-slug')).toBeNull()
+    expect(await api.fetchCategory('no-such-slug')).toBeNull()
     expect(await api.loadOrder('N-404', 'key-1')).toBeNull()
     answer = okFor
     expect(await api.fetchProduct('test-product')).toEqual(PRODUCT)
+    expect(await api.fetchCategory('store-own')).toEqual(CATEGORY_WITH_COPY)
     expect(await api.loadOrder('N-1', 'key-1')).toEqual({ orderNumber: 'N-1' })
 
     await fc.assert(

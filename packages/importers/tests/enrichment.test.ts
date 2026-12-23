@@ -127,6 +127,9 @@ function store(products: ProductSnapshot[], categories: Array<[id: string, name:
           name,
           slug: id,
           description: '',
+          seoTitle: '',
+          seoDescription: '',
+          guide: '',
           position,
           createdAt: NOW,
         }))

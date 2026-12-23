@@ -183,6 +183,72 @@ describe('CategoryService', () => {
   })
 })
 
+// A category's own copy: an SEO title, an SEO description and a buying guide, each '' until it is given.
+const copyText = fc
+  .oneof(fc.constant(''), fc.string({ unit: 'grapheme', maxLength: 60 }))
+  .map((s) => s.trim())
+
+describe('CategoryService: SEO fields and buying guide', () => {
+  // Kills: a field left undefined or null in the answer or the row, which a page would print or fail on.
+  it('AC-1: a category created without an SEO title, an SEO description or a guide reads each as an empty string, in the answer, by id and in the list', async () => {
+    const { service, commandStore } = await setup()
+    const created = await service.create({ slug: 'plain', name: 'Plain' })
+    const reads = [created, await service.getById(created.id), (await service.list())[0]!]
+
+    expect(
+      reads.map((c) => [c.seoTitle, c.seoDescription, c.guide]),
+      'answer, by id, in the list',
+    ).toEqual(reads.map(() => ['', '', '']))
+    await commandStore.close()
+  })
+
+  // Kills: a key the hand-written insert or update does not name, so a save answers what was sent and stores nothing;
+  // an update that blanks the fields it was not given; an event without the new values.
+  it('AC-1: property: create stores and answers the SEO title, SEO description and guide it is given; an update naming any of them changes those alone, and category.updated carries the row it answers', async () => {
+    const { service, eventBus, commandStore, relay } = await setup()
+    const seen = await record(eventBus, [EVT_CATEGORY_UPDATED])
+    const parent = await service.create({ slug: 'parent', name: 'Parent' })
+    let n = 0
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({ seoTitle: copyText, seoDescription: copyText, guide: copyText }),
+        fc.record(
+          {
+            name: fc.constant('Renamed'),
+            seoTitle: copyText,
+            seoDescription: copyText,
+            guide: copyText,
+          },
+          { requiredKeys: [] },
+        ),
+        async (copy, patch) => {
+          const given = {
+            slug: `copy-${(n += 1)}`,
+            name: 'Copy',
+            description: 'Kept as it was',
+            position: 3,
+            parentId: parent.id,
+            ...copy,
+          }
+          const created = await service.create(given)
+          expect(created).toMatchObject(given)
+          expect(await service.getById(created.id)).toEqual(created)
+
+          seen.length = 0
+          const updated = await service.update(created.id, patch)
+          await relay.drain()
+
+          expect(updated).toEqual({ ...created, ...patch })
+          expect(await service.getById(created.id)).toEqual(updated)
+          expect(seen.map((e) => e.payload)).toEqual([{ category: updated }])
+        },
+      ),
+      { numRuns: 30 },
+    )
+    await commandStore.close()
+  })
+})
+
 // A service notes the command it runs and the records it touches into the open command, and writes no row itself.
 // Under an actor with no opener (an import), each transaction a service notes in is a command of its own.
 const importer = { kind: 'import', id: 'woocommerce' } as const

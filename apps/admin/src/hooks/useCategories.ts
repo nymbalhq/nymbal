@@ -14,6 +14,9 @@ export interface NewCategory {
   name: string
   description: string
   parentId: string | null
+  seoTitle?: string
+  seoDescription?: string
+  guide?: string
 }
 
 /** Slugs do not change once made. */

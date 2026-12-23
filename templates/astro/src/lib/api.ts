@@ -14,6 +14,7 @@ import {
 import type {
   AlertKind,
   Category,
+  CategorySummary,
   ProductSortKey,
   ShopperCart,
   ShopperOrder,
@@ -95,8 +96,8 @@ export async function loadProduct(slug: string): Promise<DenormalisedProduct | n
 }
 
 /** The store's categories as the API sent them; rejects when the API fails. */
-export async function loadCategories(): Promise<Category[]> {
-  const categories = await apiData<Category[]>('/api/categories')
+export async function loadCategories(): Promise<CategorySummary[]> {
+  const categories = await apiData<CategorySummary[]>('/api/categories')
   if (categories === null) throw new ApiUnavailableError('GET /api/categories answered 404')
   return categories
 }
@@ -105,13 +106,18 @@ export async function loadCategories(): Promise<Category[]> {
  * The store's categories, or none when the API failed: a page renders per request and no shared cache keeps it, so
  * the next request shows the store's own; a list the API did not send would link to categories the store lacks.
  */
-export async function fetchCategories(): Promise<Category[]> {
+export async function fetchCategories(): Promise<CategorySummary[]> {
   try {
     return await loadCategories()
   } catch (err) {
     console.error('[api] fetchCategories failed', err)
     return []
   }
+}
+
+/** A category with its SEO fields and buying guide; null when the API has none (a 404); rejects when the API fails. */
+export async function loadCategory(slug: string): Promise<Category | null> {
+  return apiData<Category>(`/api/categories/${encodeURIComponent(slug)}`)
 }
 
 /**
