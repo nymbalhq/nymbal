@@ -150,19 +150,19 @@ describe('the rebuild with a fixed clock', () => {
           state: 'delivered',
           live: true,
         },
+      ])
+      await writeRaw(k, 'DELETE FROM report_sales_hours WHERE local_day = ?', ['2026-11-13'])
+      await writeRaw(
+        k,
+        'INSERT INTO report_search_days (local_day, term, timezone, searches) VALUES (?, ?, ?, ?)',
+        ['2026-11-15', 'no event says so', 'Europe/London', 4],
+      )
+      // Logged after the raw writes, which drain the relay: the first of these must stay undelivered.
+      await logEvents(k, [
         { event: events.viewed('dry-viewer', noonOf('2026-11-13')), state: 'undelivered' },
         { event: events.searched('dry term', noonOf('2026-11-14')), state: 'dead' },
         { event: events.captured(gbp, 800, noonOf('2026-11-14')), state: 'delivered' },
       ])
-      await writeRaw(k.dialect, k.target, 'DELETE FROM report_sales_hours WHERE local_day = ?', [
-        '2026-11-13',
-      ])
-      await writeRaw(
-        k.dialect,
-        k.target,
-        'INSERT INTO report_search_days (local_day, term, timezone, searches) VALUES (?, ?, ?, ?)',
-        ['2026-11-15', 'no event says so', 'Europe/London', 4],
-      )
       const rowsBefore = await reportRows(raw)
       const claimsBefore = await processedCount(raw)
 

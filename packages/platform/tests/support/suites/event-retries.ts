@@ -1073,16 +1073,11 @@ export function eventRetriesSuite(dialect: Dialect, options: RetriesSuiteOptions
 
         const retentionDays = k.config.events.retentionDays
         const aged = new Date(Date.now() - (retentionDays + 1) * 24 * 60 * 60_000).toISOString()
-        await writeRaw(k.dialect, k.target, 'UPDATE events SET created_at = ? WHERE id = ?', [
+        await writeRaw(k, 'UPDATE events SET created_at = ? WHERE id = ?', [aged, oldId])
+        await writeRaw(k, 'UPDATE processed_events SET processed_at = ? WHERE event_id = ?', [
           aged,
           oldId,
         ])
-        await writeRaw(
-          k.dialect,
-          k.target,
-          'UPDATE processed_events SET processed_at = ? WHERE event_id = ?',
-          [aged, oldId],
-        )
         const records = () => raw.count('processed_events', 'event_id = ?', [oldId])
         const recordsBefore = await records()
         expect(recordsBefore, 'the delivery records to sweep').toBeGreaterThanOrEqual(1)

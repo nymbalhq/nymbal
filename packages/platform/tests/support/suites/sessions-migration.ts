@@ -15,7 +15,7 @@ import { buildRepositories } from '../../../src/repositories/index.js'
 import { createAuthService } from '../../../src/services/auth-service.js'
 import { wirePublisher } from '../../../src/tests/publisher.js'
 import { kernelConfig, MIGRATIONS_ROOT, type Dialect } from '../kernel.js'
-import { openRaw, writeRaw } from '../raw.js'
+import { openRaw, writeUnserved } from '../raw.js'
 
 // The migration that gives refresh_tokens its session columns, on one dialect. A database is migrated to the entry
 // before it and given the rows a store held at the release: a live sign-in, a sign-in renewed inside the reuse window
@@ -163,7 +163,7 @@ export function sessionsMigrationSuite(
         const t0 = Date.now()
         const customerId = uuidv7()
         const email = `legacy-${customerId}@sessions.test`
-        await writeRaw(
+        await writeUnserved(
           dialect,
           db.target,
           'INSERT INTO customers (id, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
@@ -189,7 +189,7 @@ export function sessionsMigrationSuite(
           [keyof typeof rows, (typeof rows)['live']]
         >) {
           const renewed = name === 'renewed'
-          await writeRaw(
+          await writeUnserved(
             dialect,
             db.target,
             `INSERT INTO refresh_tokens (id, customer_id, token_hash, revoked_at, replaced_by_jti, expires_at, created_at)
@@ -213,7 +213,12 @@ export function sessionsMigrationSuite(
         const logger = createLogger({ pretty: false, level: 'error' })
         const { publisher } = wirePublisher(
           { createEventPublisher, createRelay },
-          { store: head, eventLog: repos.eventLog, eventBus: new InProcessEventBus({ logger }), logger },
+          {
+            store: head,
+            eventLog: repos.eventLog,
+            eventBus: new InProcessEventBus({ logger }),
+            logger,
+          },
         )
         const auth = createAuthService({
           repos,
@@ -248,10 +253,7 @@ export function sessionsMigrationSuite(
           for (let i = 0; i < times; i += 1) {
             const next = await auth.refresh(tokens[name])
             const row = await head.read((tx) =>
-              repos.refreshToken.findById(
-                tx,
-                decodeJwt(next.refreshToken).jti as string,
-              ),
+              repos.refreshToken.findById(tx, decodeJwt(next.refreshToken).jti as string),
             )
             ;(successors[name] ??= []).push(row?.sessionId)
           }

@@ -33,25 +33,22 @@ const insertPromotion =
 
 /** One row of `promotions`, written directly. */
 export async function seedPromotion(
-  k: Pick<Kernel, 'dialect' | 'target'>,
+  k: Pick<Kernel, 'app' | 'dialect' | 'target'>,
   seed: PromotionSeed,
 ): Promise<SeededPromotion> {
   const { id, params } = promotionRow(k.dialect, seed)
-  await writeRaw(k.dialect, k.target, insertPromotion, params)
+  await writeRaw(k, insertPromotion, params)
   return { id, code: seed.code }
 }
 
 /** A column of one promotion set to a new value, for a promotion changed after a cart took it. */
 export async function updatePromotion(
-  k: Pick<Kernel, 'dialect' | 'target'>,
+  k: Pick<Kernel, 'app' | 'dialect' | 'target'>,
   id: string,
   column: 'percent_bps' | 'expires_at' | 'active',
   value: unknown,
 ): Promise<void> {
-  await writeRaw(k.dialect, k.target, `UPDATE promotions SET ${column} = ? WHERE id = ?`, [
-    value,
-    id,
-  ])
+  await writeRaw(k, `UPDATE promotions SET ${column} = ? WHERE id = ?`, [value, id])
 }
 
 export interface PricedCart extends Omit<Cart, 'promotions'> {

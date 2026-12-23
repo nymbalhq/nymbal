@@ -16,7 +16,7 @@ import { startRefreshTokenSweeper } from '../../../src/sweepers/refresh-token-sw
 import type { SweeperHandle } from '../../../src/sweepers/inventory-reservation-sweeper.js'
 import { wirePublisher } from '../../../src/tests/publisher.js'
 import { kernelConfig, MIGRATIONS_ROOT, type Dialect } from '../kernel.js'
-import { openRaw, writeRaw, type RawReader } from '../raw.js'
+import { openRaw, type RawReader } from '../raw.js'
 
 // The signed-in devices of a customer, on one dialect: each sign-in is a session its renewals carry, listed with its
 // device, its sign-in time and its last activity, and ended as a whole by a sign-out, an end of that session or an end
@@ -411,11 +411,14 @@ export function sessionsSuite(
         const c = await customer('legacy-row')
         const id = uuidv7()
         const createdAt = iso(Date.now() - 60_000)
-        await writeRaw(
-          dialect,
-          database.target,
-          `INSERT INTO refresh_tokens (id, customer_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
-          [id, c.id, uuidv7(), iso(Date.now() + REFRESH_TTL_MS), createdAt],
+        await main.store.transaction((tx) =>
+          main.repos.refreshToken.insert(tx, {
+            id,
+            customerId: c.id,
+            tokenHash: uuidv7(),
+            expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+            createdAt: new Date(createdAt),
+          }),
         )
 
         expect(await main.auth.listSessions(c.id, id)).toEqual([

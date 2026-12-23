@@ -829,12 +829,9 @@ export function registerVerificationSuite(
     // pending accounts out.
     it('AC-5: under off, an account whose row reads pending signs in with its password', async () => {
       const shopper = await registeredUnasked(s, 'ac5-off')
-      await writeRaw(
-        s.k.dialect,
-        s.k.target,
-        "UPDATE customers SET email_verification = 'pending' WHERE id = ?",
-        [shopper.customerId],
-      )
+      await writeRaw(s.k, "UPDATE customers SET email_verification = 'pending' WHERE id = ?", [
+        shopper.customerId,
+      ])
 
       const answer = await login(s, shopper.email, shopper.password)
 
@@ -963,10 +960,16 @@ export function registerVerificationSuite(
     it('AC-13: an https store whose SMTP host is localhost reads the spam warning from mail-health', async () => {
       const admin = await adminClient(k, served.baseUrl)
 
-      const answer = await admin.call<{ verification: string; warning: string | null }>('GET', MAIL_HEALTH)
+      const answer = await admin.call<{ verification: string; warning: string | null }>(
+        'GET',
+        MAIL_HEALTH,
+      )
 
       expect(answer.status).toBe(200)
-      expect([answer.body.data?.verification, answer.body.data?.warning]).toEqual(['required', SPAM_WARNING])
+      expect([answer.body.data?.verification, answer.body.data?.warning]).toEqual([
+        'required',
+        SPAM_WARNING,
+      ])
     })
   })
 }

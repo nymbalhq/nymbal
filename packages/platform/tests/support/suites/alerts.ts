@@ -2,8 +2,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
-import pg from 'pg'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { NymbalConfig } from '@nymbalhq/config'
@@ -20,7 +18,7 @@ import { createLogger } from '../../../src/logger.js'
 import { serveKernel, type ServedKernel } from '../http.js'
 import { kernelConfig, MIGRATIONS_ROOT, type Dialect, type Kernel } from '../kernel.js'
 import { eventRows } from '../outbox.js'
-import { openRaw, type RawReader } from '../raw.js'
+import { openRaw, writeRaw, writeUnserved, type RawReader } from '../raw.js'
 import { primedShopper } from '../security.js'
 
 // Back-in-stock and price-drop alerts on one dialect, over HTTP against a kernel built from `src/` whose email slot is
@@ -345,39 +343,9 @@ function instant(value: unknown): number {
   return Date.parse(String(value))
 }
 
-function positional(sql: string): string {
-  let n = 0
-  return sql.replace(/\?/g, () => `$${(n += 1)}`)
-}
-
 /** One write on a connection of its own (the raw reader is read-only). */
-function write(s: Store, sql: string, params: unknown[]): Promise<void> {
-  return writeAt(s.k.dialect, s.k.target, sql, params)
-}
-
-async function writeAt(
-  dialect: Dialect,
-  target: string,
-  sql: string,
-  params: unknown[],
-): Promise<void> {
-  if (dialect === 'sqlite') {
-    const db = new Database(target)
-    try {
-      db.prepare(sql).run(...params)
-    } finally {
-      db.close()
-    }
-    return
-  }
-  const client = new pg.Client({ connectionString: target })
-  await client.connect()
-  try {
-    await client.query(positional(sql), params)
-  } finally {
-    await client.end()
-  }
-}
+const write = (s: Store, sql: string, params: unknown[]): Promise<void> =>
+  writeRaw(s.k, sql, params)
 
 const LONG_AGO = Date.parse('2001-01-01T00:00:00.000Z')
 
@@ -950,7 +918,7 @@ async function seedAt(dialect: Dialect, target: string): Promise<void> {
   const tag = randomUUID().slice(0, 8)
   const productId = randomUUID()
   const now = new Date().toISOString()
-  await writeAt(
+  await writeUnserved(
     dialect,
     target,
     'INSERT INTO products (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -962,7 +930,7 @@ async function seedAt(dialect: Dialect, target: string): Promise<void> {
       ['Two', 4],
     ] as const
   ).entries()) {
-    await writeAt(
+    await writeUnserved(
       dialect,
       target,
       'INSERT INTO variants (id, product_id, sku, name, price_minor, stock, created_at, updated_at) ' +
@@ -2863,7 +2831,7 @@ export function alertsSuite(dialect: Dialect, options: AlertsSuiteOptions): void
         ]
         for (const [i, [status, kind, baseline, confirmedAt]] of seeded.entries()) {
           const v = variants[i % variants.length]!
-          await writeAt(
+          await writeUnserved(
             dialect,
             target,
             `INSERT INTO ${TABLE} (${OLD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

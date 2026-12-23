@@ -355,9 +355,6 @@ export async function insightState(
 
 /** Empties everything a night reads or writes, so one kernel serves many fixtures. */
 export async function resetNight(k: Pick<Kernel, 'dialect' | 'target' | 'app'>): Promise<void> {
-  // A night's events are delivered after it returns. A raw SQLite write on a second connection while that delivery's
-  // transaction is open waits with the thread asleep, so the transaction never commits: the delivery finishes first.
-  await k.app.relay.drain()
   const statements = [
     'DELETE FROM insights',
     'DELETE FROM night_shift_runs',
@@ -367,7 +364,7 @@ export async function resetNight(k: Pick<Kernel, 'dialect' | 'target' | 'app'>):
     'DELETE FROM events WHERE dead_at IS NOT NULL',
     ...ROLLUP_TABLES.map((table) => `DELETE FROM ${table}`),
   ]
-  for (const sql of statements) await writeRaw(k.dialect, k.target, sql)
+  for (const sql of statements) await writeRaw(k, sql)
 }
 
 // ---- what the night left ------------------------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { serveKernel, type ServedKernel } from '../support/http.js'
 import { createKernel } from '../support/kernel.js'
+import { writeRaw } from '../support/raw.js'
 import { captureLogs, stringsIn, type LogCapture } from '../support/settings.js'
 import { shopper } from '../support/shopper.js'
 
@@ -18,14 +18,10 @@ let logs: LogCapture
 beforeAll(async () => {
   logs = captureLogs()
   s = await serveKernel(await createKernel({ dialect: 'sqlite', logger: logs.logger }))
-  const db = new Database(s.kernel.target)
-  try {
-    db.exec(
-      `CREATE TRIGGER refuse_customer_insert BEFORE INSERT ON customers BEGIN SELECT RAISE(ABORT, '${DRIVER_MESSAGE}'); END`,
-    )
-  } finally {
-    db.close()
-  }
+  await writeRaw(
+    s.kernel,
+    `CREATE TRIGGER refuse_customer_insert BEFORE INSERT ON customers BEGIN SELECT RAISE(ABORT, '${DRIVER_MESSAGE}'); END`,
+  )
 }, 60_000)
 
 afterAll(async () => {

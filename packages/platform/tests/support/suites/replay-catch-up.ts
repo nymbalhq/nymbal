@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -11,7 +10,7 @@ import {
 import { createEventBuilder } from '../../../src/events/builder.js'
 import { rebuild, type RebuildReport } from '../../../src/read-models/index.js'
 import { address, type Kernel } from '../kernel.js'
-import { queryOnce } from '../postgres.js'
+import { writeRaw } from '../raw.js'
 import {
   ALL_MODELS,
   DOCUMENT_COLLECTIONS,
@@ -43,28 +42,9 @@ interface Item {
   priceMinor: number
 }
 
-/** Loads the driver on the SQLite file a second time, writable, for what a test does behind the kernel's back. */
-async function onSqlite(path: string, sql: string, params: unknown[]): Promise<void> {
-  const db = new Database(path)
-  try {
-    db.pragma('busy_timeout = 5000')
-    db.prepare(sql).run(...params)
-  } finally {
-    db.close()
-  }
-}
-
 /** Sets `delivered_at` of every event above `afterSeq` to `at`, as a relay on another clock would have stamped it. */
-async function restampDelivered(k: Kernel, afterSeq: number, at: Date): Promise<void> {
-  if (k.dialect === 'sqlite') {
-    await onSqlite(k.target, 'UPDATE events SET delivered_at = ? WHERE seq > ?', [
-      at.toISOString(),
-      afterSeq,
-    ])
-  } else {
-    await queryOnce(k.target, 'UPDATE events SET delivered_at = $1 WHERE seq > $2', [at, afterSeq])
-  }
-}
+const restampDelivered = (k: Kernel, afterSeq: number, at: Date): Promise<void> =>
+  writeRaw(k, 'UPDATE events SET delivered_at = ? WHERE seq > ?', [at.toISOString(), afterSeq])
 
 const maxSeq = (k: Kernel) => k.store.read((tx) => k.repos.eventLog.maxSeq(tx))
 

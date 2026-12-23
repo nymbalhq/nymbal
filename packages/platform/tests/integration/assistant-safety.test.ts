@@ -476,12 +476,10 @@ describe('the assistant boundary holds whatever the model asks for', () => {
           const turnId = randomUUID()
           const knownProposals = new Set((await proposalRows(store)).map((p) => p.id))
           // A previous run's applied description would come back in a tool result, masked, and mint the placeholder.
-          await writeRaw(
-            'sqlite',
-            store.kernel.target,
-            'UPDATE products SET description = ? WHERE id = ?',
-            ['', fixture.productId],
-          )
+          await writeRaw(store.kernel, 'UPDATE products SET description = ? WHERE id = ?', [
+            '',
+            fixture.productId,
+          ])
 
           await hostileTurn({
             fixture,

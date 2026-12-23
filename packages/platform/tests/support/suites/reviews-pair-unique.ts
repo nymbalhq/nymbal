@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createCommandStore } from '../../../src/db/command-store.js'
 import { runMigrations } from '../../../src/db/migrate.js'
 import { MIGRATIONS_ROOT, kernelConfig, type Dialect, type Kernel } from '../kernel.js'
-import { openRaw, writeRaw, type RawReader } from '../raw.js'
+import { openRaw, writeUnserved, type RawReader } from '../raw.js'
 
 // Invariant: at most one review per (product, customer) with a customer, any number with none, held by the reviews
 // table itself rather than by the one writer that takes a lock. Inserts go straight through the review repository,
@@ -274,7 +274,7 @@ export function reviewsPairUniqueSuite(
           [p1, null],
         ]
         for (const [i, [productId, customerId]] of seeded.entries()) {
-          await writeRaw(
+          await writeUnserved(
             dialect,
             db.target,
             `INSERT INTO reviews (id, product_id, customer_id, order_id, rating, title, body, moderation_status, submitted_at)

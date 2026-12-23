@@ -89,8 +89,7 @@ describe('AC-4: the products a run asks about, and in what order', () => {
     expect(idsAsked(model.requests, all)).toEqual([A.id, B.id, C.id])
     expect([report.asked, report.candidates]).toEqual([[A.id, B.id, C.id], 3])
 
-    await k.app.relay.drain()
-    await writeRaw(k.dialect, k.target, 'DELETE FROM proposals')
+    await writeRaw(k, 'DELETE FROM proposals')
     const capped = contentAi(answering(all))
     const second: RunReport = await runContentRole(contentDeps(k, capped.ai, { maxProducts: 2 }))
 

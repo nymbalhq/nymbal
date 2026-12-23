@@ -167,8 +167,7 @@ describe('AC-26: admin promotions', () => {
   it('AC-26: a promotion with a redemption cannot be deleted, keeps its row, and can be set inactive', async () => {
     const promotion = await createOk()
     await writeRaw(
-      k.dialect,
-      k.target,
+      k,
       'INSERT INTO promotion_redemptions (promotion_id, order_id, session_id, created_at) VALUES (?, ?, ?, ?)',
       [promotion.id, randomUUID(), 'cart-x', new Date().toISOString()],
     )

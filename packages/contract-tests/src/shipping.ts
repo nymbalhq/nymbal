@@ -27,6 +27,8 @@ export interface ShippingContractOptions extends ContractOptions<ShippingAdapter
   to?: Address
   /** The parcel rated: 500 g unless given. */
   parcel?: Parcel
+  /** The timeout of the case that buys labels repeatedly, for a provider's real API: 30 s unless given. */
+  repeatBuysMs?: number
 }
 
 const WORDS = ['rates', 'labels', 'tracking'] as const
@@ -252,7 +254,7 @@ export function runShippingContract(
             { numRuns: 3 },
           )
         }),
-      CASE_MS,
+      options.repeatBuysMs ?? CASE_MS,
     )
 
     // Kills: a repeat registration that throws, which the kernel's relay would retry until the event dies.

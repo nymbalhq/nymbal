@@ -8,6 +8,7 @@ import { createNativeStubPaymentsAdapter } from '../../src/adapters/payments/nat
 import { createLogger } from '../../src/logger.js'
 import { serveWithAgents, type AgentStore } from './agents.js'
 import { createKernel, type Kernel } from './kernel.js'
+import { writeRaw, type RawTarget } from './raw.js'
 
 // An ACP agent over HTTP against a kernel served with its agent surfaces, `agents.acp` on: the rig's key as a bearer,
 // the pinned API-Version, a fresh Idempotency-Key on every POST unless the test names one, and the pinned ACP
@@ -366,15 +367,11 @@ export function ordersOfCart(file: string, token: string): Array<{ id: string; s
  * Sets a variant's stock in the command store behind the read model's back, as a concurrent order taking it would
  * between ACP's check and its cart call.
  */
-export function takeStockBehindReadModel(file: string, variantId: string, stock: number): void {
-  const db = new Database(file)
-  try {
-    db.pragma('busy_timeout = 5000')
-    db.prepare('UPDATE variants SET stock = ? WHERE id = ?').run(stock, variantId)
-  } finally {
-    db.close()
-  }
-}
+export const takeStockBehindReadModel = (
+  k: RawTarget,
+  variantId: string,
+  stock: number,
+): Promise<void> => writeRaw(k, 'UPDATE variants SET stock = ? WHERE id = ?', [stock, variantId])
 
 // --- Payments that record what the checkout asks ---------------------------------------------------------------
 

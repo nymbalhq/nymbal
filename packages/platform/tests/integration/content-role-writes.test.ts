@@ -150,13 +150,7 @@ describe('AC-7: a content run makes no direct write, under any agent policy', ()
         fc.array(shapeArb, { minLength: 1, maxLength: 3 }),
         async (policy, fields, shapes) => {
           const { k, raw, outsider } = sides[policy]!
-          await k.app.relay.drain()
-          await writeRaw(
-            k.dialect,
-            k.target,
-            "UPDATE products SET status = 'archived' WHERE id <> ?",
-            [outsider.id],
-          )
+          await writeRaw(k, "UPDATE products SET status = 'archived' WHERE id <> ?", [outsider.id])
           const batch: ProductSnapshot[] = []
           for (const name of NAMES.slice(0, shapes.length))
             batch.push(await seedProduct(k, { name }))

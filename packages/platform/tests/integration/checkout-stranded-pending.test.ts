@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Cart, PaymentStatus, PaymentsAdapter } from '@nymbalhq/types'
 import { serveKernel, type ServedKernel } from '../support/http.js'
 import { address, createKernel, seedVariant, type Kernel, type Seeded } from '../support/kernel.js'
-import { openRaw, stockOf, type RawReader } from '../support/raw.js'
+import { openRaw, stockOf, writeRaw, type RawReader } from '../support/raw.js'
 import { primedShopper } from '../support/security.js'
 import { orderStatus, reservationsFor } from '../support/webhooks.js'
 
@@ -94,20 +93,17 @@ describe('AC-3: review round, a pending order that can no longer be paid (sqlite
    * `ageMs` ago. Written on a second connection in the column's own format.
    */
   async function strand(orderId: string, ageMs: number): Promise<void> {
-    const db = new Database(k.target)
-    db.pragma('busy_timeout = 5000')
-    try {
-      const row = db.prepare('SELECT created_at FROM orders WHERE id = ?').get(orderId) as {
-        created_at: string | number
-      }
-      const at = Date.now() - ageMs
-      const value = typeof row.created_at === 'number' ? at : new Date(at).toISOString()
-      db.prepare(
-        'UPDATE orders SET payment_intent_id = NULL, created_at = ?, updated_at = ? WHERE id = ?',
-      ).run(value, value, orderId)
-    } finally {
-      db.close()
-    }
+    const row = await raw.one<{ created_at: string | number }>(
+      'SELECT created_at FROM orders WHERE id = ?',
+      [orderId],
+    )
+    const at = Date.now() - ageMs
+    const value = typeof row.created_at === 'number' ? at : new Date(at).toISOString()
+    await writeRaw(
+      k,
+      'UPDATE orders SET payment_intent_id = NULL, created_at = ?, updated_at = ? WHERE id = ?',
+      [value, value, orderId],
+    )
   }
 
   // Finding B1. Kills: a null-intent pending order treated as in flight whatever its age, so the cart answers 409

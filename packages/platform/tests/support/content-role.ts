@@ -135,7 +135,12 @@ export interface RunReport {
     detail: string[]
   }>
   stopped: null | 'token_cap' | 'provider_failed'
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
+  usage: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+  }
   models: string[]
 }
 
@@ -245,15 +250,12 @@ export async function seedProduct(k: Kernel, seed: ProductSeed): Promise<Product
       options: v.options,
     })),
   })
-  // The created event is delivered after create returns: a raw write on a second connection waits for it to finish.
-  await k.app.relay.drain()
   const at = (seed.at ?? new Date('2026-01-01T00:00:00.000Z')).toISOString()
-  await writeRaw(
-    k.dialect,
-    k.target,
-    'UPDATE products SET created_at = ?, updated_at = ? WHERE id = ?',
-    [at, at, made.id],
-  )
+  await writeRaw(k, 'UPDATE products SET created_at = ?, updated_at = ? WHERE id = ?', [
+    at,
+    at,
+    made.id,
+  ])
   return k.services.product.getById(made.id)
 }
 

@@ -197,7 +197,7 @@ export function inboundWebhooksSuite(
       const seeded = await seedVariant(k, 3)
       const started = await checkoutOf(k, seeded, 1)
       const eventId = `evt_${randomUUID()}`
-      await insertRecord(k.dialect, k.target, WEBHOOK_HANDLER, eventId)
+      await insertRecord(k, WEBHOOK_HANDLER, eventId)
       const seqBefore = await maxSeq(raw)
 
       const answer = await deliverCapture(served.baseUrl, started, { eventId })

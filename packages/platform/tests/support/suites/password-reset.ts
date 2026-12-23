@@ -154,8 +154,7 @@ export function passwordResetSuite(dialect: Dialect, options: PasswordResetSuite
         }
 
         await writeRaw(
-          s.k.dialect,
-          s.k.target,
+          s.k,
           'UPDATE password_reset_tokens SET expires_at = created_at WHERE customer_id = ?',
           [owner.customerId],
         )

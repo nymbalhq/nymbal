@@ -67,6 +67,8 @@ describe.runIf(liveKey !== '')(
       {
         trackingNumber: () => 'EZ1000000001',
         unreachable: () => keyed(dead, liveKey),
+        // Up to twelve calls to the real API, one after another.
+        repeatBuysMs: 90_000,
       },
     )
   },
