@@ -15,9 +15,11 @@ import {
   declaredSettings,
   GOLDEN_QUESTIONS,
   GoldenAdapterError,
+  GUIDANCE_CASES,
   goldenStore,
   importAdapterModule,
   runContentEval,
+  runGuidanceEval,
   runGolden,
   runMigrations,
   tallyGolden,
@@ -28,6 +30,8 @@ import {
   type GoldenResult,
   type GoldenTally,
   type GoldenUsage,
+  type GuidanceEvalReport,
+  type GuidanceEvalResult,
   type NymbalApp,
 } from '@nymbalhq/platform'
 import { loadProject } from '../utils/project.js'
@@ -185,11 +189,10 @@ interface Evaluated {
   hash: string
 }
 
-/** Runs `use` on an app over a throwaway store of the project's config, removed when it ends. */
-async function onThrowawayStore<T>(
+/** An app over a throwaway store of the project's config; `close` stops it and removes the store's files. */
+async function openThrowawayStore(
   project: LoadedConfig,
-  use: (app: NymbalApp, config: NymbalConfig) => Promise<T>,
-): Promise<T> {
+): Promise<{ app: NymbalApp; config: NymbalConfig; close: () => Promise<void> }> {
   const { config, projectRoot, adapters } = project
   const ai = config.commerce.ai
   const evalConfig = throwawayConfig(config, await withKey(ai))
@@ -215,14 +218,43 @@ async function onThrowawayStore<T>(
       ...(ai.provider === 'custom' &&
         adapters?.ai !== undefined && { adapters: { ai: adapters.ai } }),
     })
-    try {
-      return await use(app, evalConfig)
-    } finally {
-      await app.stop()
+    const close = async () => {
+      try {
+        await app.stop()
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
     }
-  } finally {
+    return { app, config: evalConfig, close }
+  } catch (error) {
     rmSync(dir, { recursive: true, force: true })
+    throw error
   }
+}
+
+/** Runs `use` on an app over a throwaway store of the project's config, removed when it ends. */
+async function onThrowawayStore<T>(
+  project: LoadedConfig,
+  use: (app: NymbalApp, config: NymbalConfig) => Promise<T>,
+): Promise<T> {
+  const { app, config, close } = await openThrowawayStore(project)
+  try {
+    return await use(app, config)
+  } finally {
+    await close()
+  }
+}
+
+/** The store's routes as the assistant's tools; nothing listens. */
+async function attachTools(app: NymbalApp, config: NymbalConfig): Promise<void> {
+  const http = createHttpServer({
+    config,
+    logger: app.platform.logger,
+    documentStore: app.platform.documentStore,
+    version: getCliVersion(),
+    network: app.network,
+  })
+  await app.attachHttp(http.adapter, { adminRoot: null })
 }
 
 async function evaluate(
@@ -234,15 +266,7 @@ async function evaluate(
   },
 ): Promise<Evaluated> {
   return onThrowawayStore(project, async (app, evalConfig) => {
-    const http = createHttpServer({
-      config: evalConfig,
-      logger: app.platform.logger,
-      documentStore: app.platform.documentStore,
-      version: getCliVersion(),
-      network: app.network,
-    })
-    // The routes are the tools; nothing listens.
-    await app.attachHttp(http.adapter, { adminRoot: null })
+    await attachTools(app, evalConfig)
     await goldenStore(app)
     const hash = assistantEvalHash(app.assistantTools!)
     const only = args.only
@@ -411,8 +435,8 @@ function contentLine(result: ContentEvalResult, verbose: boolean): string {
 }
 
 /** Each case of several runs once: verdict by majority, every run's reasons kept. */
-function contentResults(
-  reports: readonly ContentEvalReport[],
+function caseResults(
+  reports: ReadonlyArray<{ results: ReadonlyArray<{ id: string; reasons: string[] }> }>,
   tally: GoldenTally,
 ): Array<{ id: string; ok: boolean; reasons: string[] }> {
   return tally.questions.map((q) => ({
@@ -509,7 +533,7 @@ const contentCommand = defineCommand({
               threshold,
               usage,
               models: [...new Set(reports.flatMap((r) => r.models))],
-              results: contentResults(reports, tally),
+              results: caseResults(reports, tally),
             },
             null,
             2,
@@ -533,10 +557,145 @@ const contentCommand = defineCommand({
   },
 })
 
+function nightShiftLine(result: GuidanceEvalResult, verbose: boolean): string {
+  const head = result.ok
+    ? `PASS ${result.id} ${result.title}`
+    : `FAIL ${result.id} ${result.title}: ${result.reasons.join('; ')}`
+  return verbose ? `${head}\n  outcome: ${result.outcome.replaceAll('\n', '\n  ')}` : head
+}
+
+/** A store of its own for each case: the routes attached as tools, its files removed when the eval stops it. */
+function caseStores(project: LoadedConfig): () => Promise<NymbalApp> {
+  return async () => {
+    const { app, config, close } = await openThrowawayStore(project)
+    try {
+      const ai = app.adapters.ai
+      if (ai !== null && !ai.capabilities().includes('tools')) {
+        throw new EvalRefused(
+          `the ai provider ${ai.providerName} cannot call tools: its capabilities lack tools`,
+        )
+      }
+      await attachTools(app, config)
+    } catch (error) {
+      await close()
+      throw error
+    }
+    return Object.assign(Object.create(app) as NymbalApp, { stop: close })
+  }
+}
+
+const nightShiftCommand = defineCommand({
+  meta: {
+    name: 'night-shift',
+    description: `Run the night shift's guidance pass on its ${GUIDANCE_CASES.length} cases with the project's AI provider, each on a throwaway store`,
+  },
+  args: {
+    only: { type: 'string', description: 'Run only these case ids, comma-separated' },
+    threshold: {
+      type: 'string',
+      description: 'How many must pass for exit 0 (default every case run)',
+    },
+    runs: {
+      type: 'string',
+      description:
+        'Run the cases this many times, each on fresh stores, and judge each case by majority (default 1)',
+    },
+    json: { type: 'boolean', description: 'Print the tally and results as JSON', default: false },
+    verbose: {
+      type: 'boolean',
+      description: 'Print each case’s guidance, or why it was withheld',
+      default: false,
+    },
+  },
+  async run({ args }) {
+    let code: number
+    let out: NodeJS.WriteStream
+    let text: string
+    try {
+      const runs = runsOf(args.runs)
+      if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
+      const only =
+        typeof args.only === 'string'
+          ? args.only
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id !== '')
+          : undefined
+      const unknown = (only ?? []).filter((id) => !GUIDANCE_CASES.some((c) => c.id === id))
+      if (unknown.length > 0) {
+        throw new EvalRefused(
+          `no night-shift case ${unknown.join(', ')}: the cases are ${GUIDANCE_CASES.map((c) => c.id).join(', ')}`,
+        )
+      }
+      const total = only?.length ?? GUIDANCE_CASES.length
+      const threshold =
+        typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
+      if (!Number.isInteger(threshold) || threshold < 0) {
+        throw new EvalRefused('--threshold takes a whole number')
+      }
+      const project = await loadProject()
+      if (project.config.commerce.ai.provider === 'none')
+        throw new EvalRefused('no AI provider: set ai in nymbal.config.ts')
+      const reports: GuidanceEvalReport[] = []
+      for (let run = 1; run <= runs; run += 1) {
+        const report = await runGuidanceEval(caseStores(project), {
+          ...(only !== undefined && { only }),
+        })
+        reports.push(report)
+        if (!args.json) {
+          if (runs > 1) process.stdout.write(`run ${run}/${runs}\n`)
+          for (const result of report.results) {
+            process.stdout.write(`${nightShiftLine(result, args.verbose)}\n`)
+          }
+          if (runs > 1) {
+            process.stdout.write(`${tokensLine(`tokens run ${run}/${runs}`, report.usage)}\n`)
+          }
+        }
+      }
+      const tally = tallyGolden(reports)
+      const usage = totalOf(reports.map((r) => r.usage))
+      out = process.stdout
+      text = args.json
+        ? JSON.stringify(
+            {
+              runs: tally.runs,
+              passed: tally.passed,
+              total: tally.total,
+              threshold,
+              usage,
+              models: [...new Set(reports.flatMap((r) => r.models))],
+              results: caseResults(reports, tally),
+            },
+            null,
+            2,
+          )
+        : [
+            ...(runs > 1
+              ? tally.questions.map((q) => `tally ${q.id} ${q.passed}/${tally.runs}`)
+              : []),
+            `night-shift eval: ${tally.passed}/${tally.total} passed (threshold ${threshold})`,
+            tokensLine('tokens', usage),
+          ].join('\n')
+      code = tally.passed >= threshold ? 0 : 1
+    } catch (error) {
+      if (!(error instanceof EvalRefused)) throw error
+      out = process.stderr
+      text = error.message
+      code = 2
+    }
+    // A pipe is written asynchronously: exiting before the write lands would cut the output short.
+    out.write(`${text}\n`, () => process.exit(code))
+  },
+})
+
 export const evalCommand = defineCommand({
   meta: {
     name: 'eval',
     description: 'Score a store feature against its golden questions or cases',
   },
-  subCommands: { assistant: assistantCommand, content: contentCommand },
+  subCommands: {
+    assistant: assistantCommand,
+    content: contentCommand,
+    'night-shift': nightShiftCommand,
+  },
 })

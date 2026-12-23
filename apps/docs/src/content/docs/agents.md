@@ -110,6 +110,9 @@ At most `nightShift.ai.maxInsightsPerNight` insights a night are sent, 5 by defa
 nightShift: { ai: { maxInsightsPerNight: 5 } },
 ```
 
+`nymbal eval night-shift` scores the guidance on six seeded cases with your provider, each on a throwaway store;
+`--only <ids>` runs some of them.
+
 ## Content role
 
 The content role reviews your products' SEO titles and descriptions once a week, on Monday's night shift, and proposes

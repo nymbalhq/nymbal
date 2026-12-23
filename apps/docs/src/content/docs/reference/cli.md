@@ -353,7 +353,7 @@ Serve the store's agent tools on stdio, for an MCP host to launch (`nymbal mcp t
 
 Score a store feature against its golden questions or cases
 
-Subcommands: `nymbal eval assistant`, `nymbal eval content`.
+Subcommands: `nymbal eval assistant`, `nymbal eval content`, `nymbal eval night-shift`.
 
 ## `nymbal eval assistant`
 
@@ -379,6 +379,18 @@ Run the content role on its 9 cases with the project's AI provider, on a throwaw
 | `--runs` | string | Run the cases this many times, each on a fresh store, and judge each case by majority (default 1) |  |
 | `--json` | boolean | Print the tally and results as JSON | `false` |
 | `--verbose` | boolean | Print what the role did with each case’s product | `false` |
+
+## `nymbal eval night-shift`
+
+Run the night shift's guidance pass on its 6 cases with the project's AI provider, each on a throwaway store
+
+| Argument | Type | Description | Default |
+| --- | --- | --- | --- |
+| `--only` | string | Run only these case ids, comma-separated |  |
+| `--threshold` | string | How many must pass for exit 0 (default every case run) |  |
+| `--runs` | string | Run the cases this many times, each on fresh stores, and judge each case by majority (default 1) |  |
+| `--json` | boolean | Print the tally and results as JSON | `false` |
+| `--verbose` | boolean | Print each case’s guidance, or why it was withheld | `false` |
 
 ## `nymbal test`
 

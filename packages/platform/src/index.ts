@@ -145,6 +145,13 @@ export {
   type ContentEvalReport,
   type ContentEvalResult,
 } from './roles/content-eval.js'
+export {
+  GUIDANCE_CASES,
+  runGuidanceEval,
+  type GuidanceCase,
+  type GuidanceEvalReport,
+  type GuidanceEvalResult,
+} from './night-shift/guidance-eval.js'
 export { ucpProfile, UCP_VERSION } from './agents/profile.js'
 export { agentNameOf } from './agents/agent-name.js'
 export { createUcpSurface, type UcpSurfaceDeps } from './agents/ucp-surface.js'

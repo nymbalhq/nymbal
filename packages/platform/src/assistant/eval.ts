@@ -141,7 +141,7 @@ export interface RunGoldenOptions {
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** The answer holds the fact, case aside, as a whole number or word: 6 is not found in 16 or in 6.5. */
-function holds(answer: string, fact: GoldenFact): boolean {
+export function holds(answer: string, fact: GoldenFact): boolean {
   const options = typeof fact === 'string' ? [fact] : fact
   return options.some(
     (option) =>
