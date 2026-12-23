@@ -16,6 +16,9 @@
 // methods do (SAVED_CARD_OUTCOMES); any other method is captured in full. A request carrying `restrictedKey` (an option)
 // is refused 403, and every request is kept in `received`, in arrival order.
 //
+// Stripe takes ISK and UGX with two decimals that must be 00, so a create in either whose amount is not divisible by
+// 100 is refused.
+//
 //   node tests/fixtures/stripe-api/server.mjs --host <addr> --port <n> [--secret-key <sk>]
 //                                             [--webhook-url <url> --webhook-secret <whsec>]
 //
@@ -248,6 +251,10 @@ export async function startStripeFake(options = {}) {
       const currency = params.get('currency')
       if (amountRaw === null || currency === null) {
         sendStripeError(res, 400, 'Missing required param: amount or currency')
+        return
+      }
+      if (['isk', 'ugx'].includes(currency) && Number(amountRaw) % 100 !== 0) {
+        sendStripeError(res, 400, `Amounts in ${currency} must be evenly divisible by 100`)
         return
       }
       seq += 1

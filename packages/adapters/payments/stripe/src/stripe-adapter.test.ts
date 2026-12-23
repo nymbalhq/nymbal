@@ -323,6 +323,7 @@ describe('createStripePaymentsAdapter — capture', () => {
     stripeStubs.paymentIntentsCapture.mockResolvedValue(
       stripeIntentResponse({ amount_received: 750, status: 'succeeded' }),
     )
+    stripeStubs.paymentIntentsRetrieve.mockResolvedValue(stripeIntentResponse())
     const adapter = buildAdapter()
     const capture = await adapter.capturePayment('pi_unit_1', 750)
     expect(capture).toEqual({
@@ -369,7 +370,9 @@ describe('createStripePaymentsAdapter — refunds', () => {
       status: 'succeeded',
     })
     const adapter = buildAdapter()
-    const refund = await adapter.refund('pi_unit_1', 400, 'requested_by_customer')
+    const refund = await adapter.refund('pi_unit_1', 400, 'requested_by_customer', {
+      currency: 'GBP',
+    })
     expect(refund).toEqual({
       refundId: 're_unit_1',
       paymentId: 'pi_unit_1',

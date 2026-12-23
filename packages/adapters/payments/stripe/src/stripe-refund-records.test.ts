@@ -142,11 +142,14 @@ describe('refund records at Stripe', () => {
   // Defect: the key never reaches the provider's record, so no row can be matched later.
   it('AC-1: refund with a key sends metadata.nymbal_refund_key equal to it and to the idempotency option; with no key there is no metadata field', async () => {
     const key = 'row-id-1'
-    await adapter().refund('pi_keyed', 500, 'requested_by_customer', { idempotencyKey: key })
+    await adapter().refund('pi_keyed', 500, 'requested_by_customer', {
+      idempotencyKey: key,
+      currency: 'GBP',
+    })
     expect(lastPost?.params.get(`metadata[${KEY}]`)).toBe(key)
     expect(lastPost?.params.get(`metadata[${KEY}]`)).toBe(lastPost?.idempotencyKey)
 
-    await adapter().refund('pi_plain', 500, 'requested_by_customer')
+    await adapter().refund('pi_plain', 500, 'requested_by_customer', { currency: 'GBP' })
     expect([...(lastPost?.params.keys() ?? [])].filter((p) => p.startsWith('metadata'))).toEqual([])
   })
 

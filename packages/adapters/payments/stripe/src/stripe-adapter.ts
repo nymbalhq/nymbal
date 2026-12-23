@@ -4,6 +4,7 @@ import {
   EVT_PAYMENT_FAILED,
   EVT_PAYMENT_REFUNDED,
   PaymentError,
+  currencyExponent,
   type Logger,
   type PaymentCapture,
   type PaymentIntent,
@@ -16,6 +17,7 @@ import {
   type SavedCardOutcome,
   type WebhookResult,
 } from '@nymbalhq/types'
+import { fromStripeAmount, toStripeAmount } from './stripe-amount.js'
 
 export interface StripePaymentsConfig {
   secretKey: string
@@ -84,7 +86,7 @@ function toRefund(refund: Stripe.Refund, paymentId: string): Refund {
   return {
     refundId: refund.id,
     paymentId,
-    amountMinor: refund.amount,
+    amountMinor: fromStripeAmount(refund.amount, refund.currency),
     currency: toIsoCurrency(refund.currency),
     reason: refund.reason ?? null,
     status: refundStatus(refund.status),
@@ -102,6 +104,20 @@ function isDefiniteRefusal(err: unknown): boolean {
   if (e?.statusCode === 401 || e?.statusCode === 403) return false
   // The API's error type (`raw.type`), which does not depend on the SDK's class names.
   return e?.rawType === 'card_error' || e?.rawType === 'invalid_request_error'
+}
+
+function refundFailure(err: unknown): PaymentError {
+  if (isDefiniteRefusal(err)) {
+    return new PaymentError('refund_rejected', 'Stripe refused the refund', { cause: err })
+  }
+  return new PaymentError('refund_unknown', 'Stripe refund outcome unknown', { cause: err })
+}
+
+/** Why an amount Stripe cannot take exactly (an ariary amount with cents) is refused rather than rounded. */
+function notPayable(amountMinor: number, currency: string): string {
+  const code = toIsoCurrency(currency)
+  const digits = currencyExponent(code)
+  return `Stripe takes ${code} in whole units only, so ${code} ${(amountMinor / 10 ** digits).toFixed(digits)} cannot be sent`
 }
 
 /**
@@ -138,7 +154,7 @@ function toIntent(intent: Stripe.PaymentIntent): PaymentIntent {
   return {
     id: intent.id,
     clientSecret: intent.client_secret ?? '',
-    amountMinor: intent.amount,
+    amountMinor: fromStripeAmount(intent.amount, intent.currency),
     currency: toIsoCurrency(intent.currency),
     status: mapStatus(intent.status),
   }
@@ -193,9 +209,16 @@ export function createStripePaymentsAdapter(deps: {
       }
     },
     async createPaymentIntent(params: PaymentIntentParams): Promise<PaymentIntent> {
+      const amount = toStripeAmount(params.amountMinor, params.currency)
+      if (amount === null) {
+        const message = notPayable(params.amountMinor, params.currency)
+        // The kernel logs nothing for a failed create, so without this only the shopper would see why.
+        logger.error({ currency: params.currency, amountMinor: params.amountMinor }, message)
+        throw new PaymentError('intent_failed', message)
+      }
       try {
         const create: Stripe.PaymentIntentCreateParams = {
-          amount: params.amountMinor,
+          amount,
           currency: params.currency.toLowerCase(),
           automatic_payment_methods: { enabled: true },
           ...(params.receiptEmail !== undefined && { receipt_email: params.receiptEmail }),
@@ -223,11 +246,15 @@ export function createStripePaymentsAdapter(deps: {
       }
     },
     async chargeSavedCard(charge: SavedCardCharge): Promise<SavedCardOutcome> {
+      const amount = toStripeAmount(charge.amountMinor, charge.currency)
+      if (amount === null) {
+        return { status: 'card_refused', detail: notPayable(charge.amountMinor, charge.currency) }
+      }
       let intent: Stripe.PaymentIntent
       try {
         intent = await stripeClient.paymentIntents.create(
           {
-            amount: charge.amountMinor,
+            amount,
             currency: charge.currency.toLowerCase(),
             customer: charge.customerRef,
             payment_method: charge.paymentMethodRef,
@@ -245,7 +272,7 @@ export function createStripePaymentsAdapter(deps: {
         return {
           status: 'captured',
           paymentId: intent.id,
-          amountMinor: intent.amount_received ?? intent.amount,
+          amountMinor: fromStripeAmount(intent.amount_received ?? intent.amount, intent.currency),
           currency: toIsoCurrency(intent.currency),
         }
       }
@@ -263,13 +290,30 @@ export function createStripePaymentsAdapter(deps: {
       }
     },
     async capturePayment(intentId, amountMinor): Promise<PaymentCapture> {
+      let amount: number | undefined
+      if (amountMinor !== undefined) {
+        // The port gives a capture no currency: a part is converted by the intent's own.
+        let currency: string
+        try {
+          currency = (await stripeClient.paymentIntents.retrieve(intentId)).currency
+        } catch (err) {
+          throw new PaymentError('capture_failed', 'Stripe capturePayment failed', { cause: err })
+        }
+        const converted = toStripeAmount(amountMinor, currency)
+        if (converted === null)
+          throw new PaymentError('capture_failed', notPayable(amountMinor, currency))
+        amount = converted
+      }
       try {
         const captured = await stripeClient.paymentIntents.capture(intentId, {
-          ...(amountMinor !== undefined && { amount_to_capture: amountMinor }),
+          ...(amount !== undefined && { amount_to_capture: amount }),
         })
         return {
           paymentId: captured.id,
-          capturedAmountMinor: captured.amount_received ?? captured.amount,
+          capturedAmountMinor: fromStripeAmount(
+            captured.amount_received ?? captured.amount,
+            captured.currency,
+          ),
           currency: toIsoCurrency(captured.currency),
           status: mapStatus(captured.status),
         }
@@ -279,9 +323,24 @@ export function createStripePaymentsAdapter(deps: {
     },
     async refund(paymentId, amountMinor, reason, opts): Promise<Refund> {
       const key = opts?.idempotencyKey
+      let amount: number | undefined
+      if (amountMinor !== undefined) {
+        let currency: string
+        try {
+          currency =
+            opts?.currency ?? (await stripeClient.paymentIntents.retrieve(paymentId)).currency
+        } catch (err) {
+          throw refundFailure(err)
+        }
+        const converted = toStripeAmount(amountMinor, currency)
+        // No money moved, so the refund is refused for good rather than left unknown.
+        if (converted === null)
+          throw new PaymentError('refund_rejected', notPayable(amountMinor, currency))
+        amount = converted
+      }
       const params: Stripe.RefundCreateParams = {
         payment_intent: paymentId,
-        ...(amountMinor !== undefined && { amount: amountMinor }),
+        ...(amount !== undefined && { amount }),
         ...(reason !== undefined && { reason: reason as Stripe.RefundCreateParams.Reason }),
         ...(key !== undefined && { metadata: { [REFUND_KEY_METADATA]: key } }),
       }
@@ -292,10 +351,7 @@ export function createStripePaymentsAdapter(deps: {
             : await stripeClient.refunds.create(params, { idempotencyKey: key })
         return toRefund(refund, paymentId)
       } catch (err) {
-        if (isDefiniteRefusal(err)) {
-          throw new PaymentError('refund_rejected', 'Stripe refused the refund', { cause: err })
-        }
-        throw new PaymentError('refund_unknown', 'Stripe refund outcome unknown', { cause: err })
+        throw refundFailure(err)
       }
     },
     async listRefunds(paymentId): Promise<ProviderRefund[]> {
@@ -363,7 +419,7 @@ export function createStripePaymentsAdapter(deps: {
             ...baseResult,
             kind: 'payment.captured',
             paymentIntentId: intent.id,
-            amountMinor: intent.amount_received ?? intent.amount,
+            amountMinor: fromStripeAmount(intent.amount_received ?? intent.amount, intent.currency),
             currency: toIsoCurrency(intent.currency),
             raw: { ...intent } as unknown as Record<string, unknown>,
           }
@@ -387,7 +443,7 @@ export function createStripePaymentsAdapter(deps: {
             ...baseResult,
             kind: 'payment.refunded',
             ...(pi !== undefined && { paymentIntentId: pi }),
-            amountMinor: charge.amount_refunded,
+            amountMinor: fromStripeAmount(charge.amount_refunded, charge.currency),
             currency: toIsoCurrency(charge.currency),
           }
         }

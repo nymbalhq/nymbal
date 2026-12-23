@@ -147,9 +147,16 @@ describe('Stripe adapter refunds (AC-4)', () => {
 
     const first = await stripe.refund(intent, 700, 'requested_by_customer', {
       idempotencyKey: rowA,
+      currency: 'GBP',
     })
-    await stripe.refund(intent, 700, 'requested_by_customer', { idempotencyKey: rowA })
-    await stripe.refund(intent, 300, 'requested_by_customer', { idempotencyKey: rowB })
+    await stripe.refund(intent, 700, 'requested_by_customer', {
+      idempotencyKey: rowA,
+      currency: 'GBP',
+    })
+    await stripe.refund(intent, 300, 'requested_by_customer', {
+      idempotencyKey: rowB,
+      currency: 'GBP',
+    })
 
     expect(first.amountMinor).toBe(Number(seen.get(intent)?.[0]?.amount))
     expect(seen.get(intent)?.map((r) => [r.idempotencyKey, r.amount])).toEqual([
@@ -165,6 +172,7 @@ describe('Stripe adapter refunds (AC-4)', () => {
       const code = await codeOf(
         stripe.refund(`${prefix}${randomUUID()}`, 500, 'requested_by_customer', {
           idempotencyKey: randomUUID(),
+          currency: 'GBP',
         }),
       )
       expect(code, prefix).toBe('payment.refund_rejected')
@@ -175,11 +183,13 @@ describe('Stripe adapter refunds (AC-4)', () => {
     const apiError = await codeOf(
       adapter().refund(`pi_api_${randomUUID()}`, 500, 'requested_by_customer', {
         idempotencyKey: randomUUID(),
+        currency: 'GBP',
       }),
     )
     const refused = await codeOf(
       adapter(closedPort).refund(`pi_ok_${randomUUID()}`, 500, 'requested_by_customer', {
         idempotencyKey: randomUUID(),
+        currency: 'GBP',
       }),
     )
 
@@ -194,6 +204,7 @@ describe('Stripe adapter refunds (AC-4)', () => {
       const code = await codeOf(
         stripe.refund(`${prefix}${randomUUID()}`, 500, 'requested_by_customer', {
           idempotencyKey: randomUUID(),
+          currency: 'GBP',
         }),
       )
       expect(code, prefix).toBe('payment.refund_unknown')
