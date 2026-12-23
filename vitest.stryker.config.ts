@@ -28,6 +28,7 @@ export default defineConfig({
       'packages/platform/src/assistant/loop.date.test.ts',
       'packages/platform/src/assistant/loop.mask.test.ts',
       'packages/platform/src/assistant/loop.records.test.ts',
+      'packages/platform/src/assistant/loop.stops.test.ts',
       'packages/platform/src/assistant/loop.summary.test.ts',
       'packages/platform/src/assistant/loop.taint.test.ts',
       'packages/platform/src/assistant/stamp.test.ts',

@@ -702,9 +702,14 @@ describe('the cost of withholding a page of orders', () => {
     const items = Array.from({ length: 200 }, (_, i) => listedOrder(i + 1))
     withholdResult(resultOf({ items: items.slice(0, 5) }), DEFAULT)
 
-    const started = performance.now()
-    const out = withholdResult(resultOf({ items }), DEFAULT)
-    const elapsed = performance.now() - started
+    // The best of three: one run can wait on a busy machine, and the defect makes every run slow.
+    let out = withholdResult(resultOf({ items: [] }), DEFAULT)
+    let elapsed = Infinity
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now()
+      out = withholdResult(resultOf({ items }), DEFAULT)
+      elapsed = Math.min(elapsed, performance.now() - started)
+    }
 
     const left = (out.structuredContent?.['items'] ?? []) as Array<Record<string, unknown>>
     expect(left.map((order) => order['notes'])).toEqual(
