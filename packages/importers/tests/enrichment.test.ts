@@ -10,7 +10,7 @@ import {
   type ContentSource,
   type ProductService,
 } from '@nymbalhq/platform'
-import type { AiAdapter, Category, ProductSnapshot, Variant } from '@nymbalhq/types'
+import type { AiAdapter, Category, ChatStopReason, ProductSnapshot, Variant } from '@nymbalhq/types'
 import { enrichmentSource, hasSource, runEnrichment } from '../src/woocommerce/enrichment.js'
 
 // AI copy for an imported product, against an in-memory product store and a scripted model: the request carries the
@@ -140,8 +140,11 @@ interface Request {
   user: string
 }
 
+/** What the scripted model answers: text that ended normally, text with the stop reason it carries, or an error. */
+type Answer = string | Error | { text: string; stopReason: ChatStopReason }
+
 /** A model that answers each request with what `answer` returns, or rejects with it; every request is kept. */
-function scriptedAi(answer: (req: Request) => string | Error) {
+function scriptedAi(answer: (req: Request) => Answer) {
   const requests: Request[] = []
   const ai: AiAdapter = {
     kind: 'ai',
@@ -166,9 +169,11 @@ function scriptedAi(answer: (req: Request) => string | Error) {
       requests.push(req)
       const reply = answer(req)
       if (reply instanceof Error) throw reply
+      const { text, stopReason } =
+        typeof reply === 'string' ? { text: reply, stopReason: 'end' as const } : reply
       return {
-        text: reply,
-        stopReason: 'end',
+        text,
+        stopReason,
         usage: { inputTokens: 1, outputTokens: 1 },
         model: 'scripted',
         toolCalls: [],
@@ -185,7 +190,7 @@ const nameIn = (req: Request) => /^Name: (.*)$/m.exec(req.user)?.[1] ?? ''
 
 async function enrich(
   products: ProductSnapshot[],
-  answer: (req: Request) => string | Error,
+  answer: (req: Request) => Answer,
   categories: Array<[string, string]> = [],
 ) {
   const s = store(products, categories)
@@ -656,6 +661,83 @@ describe('AC-7: an unusable answer', () => {
     expect(run.stats).toEqual({ enriched: 1, skipped: 0, noSource: 0, withheld: 0, failed: 5 })
     products.slice(0, 5).forEach((p) => expect(run.store.read(p.id), p.name).toEqual(p))
     expect(copyOf(run.store.read('p5'))).toEqual(lampCopy('Reading Lamp'))
+  })
+})
+
+describe('AC-4: a declined or cut reply saves nothing', () => {
+  const DECLINED = 'the AI provider declined to answer'
+  const CUT = 'the answer was cut off before it ended'
+  const REASON: Partial<Record<ChatStopReason, string>> = { refusal: DECLINED, max_tokens: CUT }
+  const NAMES = ['Desk Lamp', 'Floor Lamp', 'Wall Lamp', 'Table Lamp', 'Clip Lamp', 'Reading Lamp']
+
+  it('AC-4: property: whatever the text, a reply that stopped on refusal or max_tokens counts as failed naming which and leaves the product exactly as imported, while a whole passing copy object that stopped on end or other is saved; the pass goes on to the next product either way', async () => {
+    const texts = {
+      whole: (name: string) => JSON.stringify(lampCopy(name)),
+      cut: (name: string) => {
+        const whole = JSON.stringify(lampCopy(name))
+        return whole.slice(0, Math.floor(whole.length / 2))
+      },
+      prose: () => "I can't help with writing copy for this product.",
+    }
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<ChatStopReason>('refusal', 'max_tokens', 'end', 'other'),
+        fc.constantFrom<keyof typeof texts>('whole', 'cut', 'prose'),
+        fc.constantFrom(...NAMES),
+        async (stopReason, kind, name) => {
+          // Only a whole copy object is judged on end or other: a cut or prose text there is AC-7's unusable answer.
+          const textKind = stopReason === 'end' || stopReason === 'other' ? 'whole' : kind
+          const first = lamp('p0', name)
+          const next = lamp('p1', 'Pendant Lamp')
+          expect(checkSeoCopy(lampSource(name), lampCopy(name))).toEqual([])
+
+          const run = await enrich([first, next], (req) =>
+            nameIn(req) === name
+              ? { text: texts[textKind](name), stopReason }
+              : JSON.stringify(lampCopy('Pendant Lamp')),
+          )
+
+          const label = `${stopReason}/${textKind}`
+          const reason = REASON[stopReason]
+          const saved = reason === undefined
+          // Saved: the copy is the answer's. Not saved: the whole product is as imported, with no write.
+          expect(
+            {
+              outcome: run.results[0]!.outcome,
+              product: saved ? copyOf(run.store.read('p0')) : run.store.read('p0'),
+              writes: run.store.writes.filter((id) => id === 'p0').length,
+            },
+            label,
+          ).toEqual({
+            outcome: saved ? { kind: 'enriched' } : { kind: 'failed', reason },
+            product: saved ? lampCopy(name) : first,
+            writes: saved ? 1 : 0,
+          })
+          expect(run.results[1]!.outcome, label).toEqual({ kind: 'enriched' })
+          expect(copyOf(run.store.read('p1')), label).toEqual(lampCopy('Pendant Lamp'))
+        },
+      ),
+      { numRuns: 40 },
+    )
+  })
+
+  it('AC-4: a text cut off part way (max_tokens) and a refusal in prose fail with the stop reason, not as an unreadable answer, and write nothing', async () => {
+    const products = [lamp('p0', 'Desk Lamp'), lamp('p1', 'Floor Lamp')]
+    const whole = JSON.stringify(lampCopy('Desk Lamp'))
+    const answers: Record<string, Answer> = {
+      'Desk Lamp': { text: whole.slice(0, whole.length - 40), stopReason: 'max_tokens' },
+      'Floor Lamp': { text: 'I am not able to write that.', stopReason: 'refusal' },
+    }
+
+    const run = await enrich(products, (req) => answers[nameIn(req)] ?? new Error('unknown'))
+
+    expect(run.results.map((r) => r.outcome)).toEqual([
+      { kind: 'failed', reason: CUT },
+      { kind: 'failed', reason: DECLINED },
+    ])
+    expect(run.stats).toEqual({ enriched: 0, skipped: 0, noSource: 0, withheld: 0, failed: 2 })
+    expect(run.store.writes).toEqual([])
+    products.forEach((p) => expect(run.store.read(p.id), p.name).toEqual(p))
   })
 })
 

@@ -137,10 +137,23 @@ export async function runJourney(
     },
 
     async checkout() {
+      const email = `verify-${randomBytes(4).toString('hex')}@nymbal.dev`
+      // Paying the quoted total, as the storefront's checkout does, makes the kernel refuse any other charge.
+      const quote = (await api200('POST', '/api/checkout/quote', {
+        shippingAddress: ADDRESS,
+        email,
+      })) as { totals?: { totalMinor?: unknown }; shippingOptionId?: unknown } | null
+      const expectedTotalMinor = quote?.totals?.totalMinor
+      const shippingOptionId = quote?.shippingOptionId
+      if (typeof expectedTotalMinor !== 'number' || typeof shippingOptionId !== 'string') {
+        throw new StepFailed('POST /api/checkout/quote answered no total or shipping option')
+      }
       const data = (await api200('POST', '/api/checkout', {
-        email: `verify-${randomBytes(4).toString('hex')}@nymbal.dev`,
+        email,
         billingAddress: ADDRESS,
         shippingAddress: ADDRESS,
+        expectedTotalMinor,
+        shippingOptionId,
       })) as { orderNumber?: unknown; orderKey?: unknown } | null
       if (typeof data?.orderNumber !== 'string' || typeof data.orderKey !== 'string') {
         throw new StepFailed('POST /api/checkout answered 200 without orderNumber and orderKey')

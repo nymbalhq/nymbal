@@ -184,6 +184,11 @@ async function enrichProduct(
       system: SYSTEM_PROMPT,
       maxTokens: MAX_TOKENS,
     })
+    // Read first: a declined or cut reply can still hold a whole copy object that passes every check.
+    if (result.stopReason === 'refusal')
+      return { kind: 'failed', reason: 'the AI provider declined to answer' }
+    if (result.stopReason === 'max_tokens')
+      return { kind: 'failed', reason: 'the answer was cut off before it ended' }
     text = result.text
   } catch (error) {
     return { kind: 'failed', reason: error instanceof Error ? error.message : String(error) }

@@ -257,18 +257,26 @@ function leftBehind(project: Project, run: VerifyRun) {
 
 // ─── AC-7, AC-9: a passing run ──────────────────────────────────────────────────────────────────────────────────────
 
-describe('a store that works', () => {
+describe('a store that works, adding 20 % GB tax on top of its prices', () => {
   let project: Project
   let run: VerifyRun
   let stand: StandIn
 
   beforeAll(async () => {
-    project = await verifyProject(storeConfig())
+    const config = storeConfig()
+    const commerce = config['commerce'] as Record<string, unknown>
+    // Tax on top makes the order's total differ from the cart's, so a checkout that does not pay its quote is refused.
+    config['commerce'] = {
+      ...commerce,
+      tax: { provider: 'native', rates: [{ country: 'GB', percent: 20 }] },
+    }
+    config['store'] = { ...(config['store'] as Record<string, unknown>), pricesIncludeTax: false }
+    project = await verifyProject(config)
     stand = standIn('healthy')
     run = await verify(project.dir, { NYMBAL_STOREFRONT_ENTRY: stand.entry })
   }, RUN_MS)
 
-  it('AC-7: nymbal verify exits 0 after printing each of the seven steps ok in order, then passed, 7 steps', () => {
+  it('AC-3: on a store that adds tax on top of its prices, nymbal verify exits 0 after printing each of the seven steps ok in order, then passed, 7 steps', () => {
     expect(run.code, `${run.stdout}\n${run.stderr}`.slice(-3000)).toBe(0)
     expect(okSteps(run.stdout)).toEqual(STEPS)
     const lastOk = run.stdout.lastIndexOf(`verify: ${STEPS.at(-1)} ok`)
