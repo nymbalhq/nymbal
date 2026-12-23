@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer as createHttpServer, type Server } from 'node:http'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +9,7 @@ import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '../../support/fixtures'
 import { csrf } from '../../support/csrf'
 import { ADMIN_EMAIL, ADMIN_PASSWORD, signInAsAdmin } from '../../support/admin'
+import { freePort } from '../../../support/ports'
 
 // AC-8: the admin's Settings page, on an API of the journey's own started from tests/e2e/fixtures/settings (ai on
 // Anthropic, its declared baseUrl a stub provider this file starts, NYMBAL_SECRETS_KEY set), on a free port and a
@@ -28,17 +28,6 @@ const FIXTURE_DIR = fileURLToPath(new URL('../../fixtures/settings', import.meta
 const READY_WITHIN_MS = 30_000
 const EXIT_WITHIN_MS = 10_000
 const STUB_TEXT = 'A stub suggestion from the E2E provider'
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface AiStub {
   url: string

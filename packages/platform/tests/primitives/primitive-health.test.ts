@@ -9,6 +9,7 @@ import { createAdapter as createRedisDocStore } from '../../../adapters/document
 import { createAdapter as createJsonbDocStore } from '../../../adapters/document-store/postgres-jsonb/src/index.js'
 import { createAdapter as createRedisStreamsBus } from '../../../adapters/event-bus/redis-streams/src/index.js'
 import { createS3MediaStorage } from '../../../adapters/media/s3/src/index.js'
+import { closedPort } from '../../../../tests/support/ports'
 import { deleteUnder, redisServerUrl, uniquePrefix } from '../../../../tests/support/redis'
 import { createPublicBucket, s3Endpoint, type TestBucket } from '../../../../tests/support/s3'
 import { InMemoryDocumentStore } from '../../src/document-store/in-memory.js'
@@ -63,14 +64,6 @@ async function tcpProxy(target: URL): Promise<Proxy> {
       await closed
     },
   }
-}
-
-async function closedPort(): Promise<number> {
-  const server = createServer()
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as { port: number }
-  await new Promise<void>((resolve) => server.close(() => resolve()))
-  return port
 }
 
 /** Runs one health check, timed; `hung` when it has not settled after HUNG_AFTER_MS. */

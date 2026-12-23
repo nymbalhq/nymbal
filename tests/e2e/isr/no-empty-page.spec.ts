@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { seedProducts } from '../../../packages/platform/src/seed/data'
 import { cardSlugs } from '../support/elements'
 import { blockExternalRequests, expect, test } from '../support/fixtures'
+import { closedPort } from '../../support/ports'
 
 // AC-6 (playwright.isr.config.ts): no empty page is baked in. A Next build made while NYMBAL_API_URL points at a port
 // nothing listens on exits 0, and its `GET /no-such-page` answers 404 with the site header. Its `next start` (window
@@ -77,22 +77,6 @@ async function stop(proc: Proc): Promise<void> {
 }
 
 const tail = (proc: Proc): string => proc.output.slice(-40).join('\n')
-
-/** A port nothing listens on: one the OS just handed out and took back. */
-function closedPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      server.close(() =>
-        typeof address === 'object' && address !== null
-          ? resolve(address.port)
-          : reject(new Error('no port')),
-      )
-    })
-  })
-}
 
 /** The status `url` answers, or 0 when nothing answers. */
 async function statusOf(url: string): Promise<number> {

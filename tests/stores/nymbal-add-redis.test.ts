@@ -1,7 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -10,6 +9,7 @@ import {
   closedPort,
   DEBUG_LINE,
   doctorLines,
+  freePort,
   linesNaming,
   startDev,
   type DevRun,
@@ -103,17 +103,6 @@ async function sh(
 
 // Through pnpm, as a developer runs it: its user agent is how `nymbal add` picks `pnpm add` in a workspace member.
 const nymbal = (...args: string[]) => sh('pnpm', ['exec', 'nymbal', ...args], DIR)
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolve(port))
-    })
-  })
-}
 
 /** The API's cookie-carrying client: the cart cookie, and the double-submit CSRF token the scaffold config demands. */
 function apiClient() {
