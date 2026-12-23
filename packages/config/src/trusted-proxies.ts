@@ -1,4 +1,4 @@
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 import proxyAddr from '@fastify/proxy-addr'
 import {
   ConfigError,
@@ -15,8 +15,26 @@ const LIST_KEY = 'http.trustedProxies'
 const HEADER_KEY = 'http.clientIpHeader'
 const DEFAULT_LIST = ['loopback']
 
+// IPv4-compatible IPv6 (::/96, deprecated) but ::1: proxy-addr reads ::a.b.c.d as the IPv4 host a.b.c.d, which it is not.
+const IPV4_COMPATIBLE = new BlockList()
+IPV4_COMPATIBLE.addAddress('::', 'ipv6')
+IPV4_COMPATIBLE.addRange('::2', '::ffff:ffff', 'ipv6')
+
+function ipv4Compatible(address: string): boolean {
+  return isIP(address) === 6 && IPV4_COMPATIBLE.check(address, 'ipv6')
+}
+
+/**
+ * proxy-addr's matcher for `list`, except that a string that is not an IP address and an IPv4-compatible address are
+ * never trusted.
+ */
+export function compileTrust(list: readonly string[]): (address: string, hop: number) => boolean {
+  const trusts = proxyAddr.compile([...list])
+  return (address, hop) => isIP(address) !== 0 && !ipv4Compatible(address) && trusts(address, hop)
+}
+
 const PRESETS = ['loopback', 'linklocal', 'uniquelocal'] as const
-const PRESET_MATCHERS = PRESETS.map((preset) => [preset, proxyAddr.compile(preset)] as const)
+const PRESET_MATCHERS = PRESETS.map((preset) => [preset, compileTrust([preset])] as const)
 
 /** An RFC 9110 field name. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
@@ -185,8 +203,12 @@ export function resolveTrustedProxies(
   }
 }
 
-/** The preset that holds `address` (an IPv4-mapped address by its IPv4 form), else the address itself. */
-export function trustSuggestion(address: string): string {
+/**
+ * The preset that holds `address` (an IPv4-mapped address by its IPv4 form), else the address itself; null for an
+ * IPv4-compatible address, which a list would read as the IPv4 host.
+ */
+export function trustSuggestion(address: string): string | null {
+  if (ipv4Compatible(address)) return null
   for (const [preset, holds] of PRESET_MATCHERS) if (holds(address, 0)) return preset
   return address
 }

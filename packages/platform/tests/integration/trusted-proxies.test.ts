@@ -240,3 +240,121 @@ describe('AC-15: a security adapter that contributes nothing changes nothing; th
     expect(await withoutContribution.ipOf(headers)).toBe(HOST)
   })
 })
+
+// A peer whose address is IPv4-compatible IPv6 (::a.b.c.d, the deprecated ::/96) is another machine, never the IPv4
+// host a.b.c.d: under the default list it cannot choose its own address, by X-Forwarded-For or a client-address
+// header, while this machine (127.0.0.1, ::1, ::ffff:127.0.0.1) still can. Requests are injected with the socket peer
+// they name, since a real socket here comes from 127.0.0.1.
+
+interface Injected {
+  statusCode: number
+  body: string
+}
+type Inject = (options: {
+  method: string
+  url: string
+  remoteAddress: string
+  headers?: Record<string, string>
+  payload?: string
+}) => Promise<Injected>
+
+interface Peers {
+  /** The request context's client IP for a request from `peer` with these headers. */
+  ipOf(peer: string, headers: Record<string, string>): Promise<string>
+  /** The status of a POST /api/checkout from `peer` with this X-Forwarded-For. */
+  checkout(peer: string, forwardedFor: string): Promise<number>
+}
+
+/** The kernel's HTTP server on app.network, unstarted, with the client-IP route; requests are injected. */
+async function injected(kernel: Kernel): Promise<Peers> {
+  const http = createHttpServer({
+    config: kernel.config,
+    logger: kernel.logger,
+    documentStore: kernel.documentStore,
+    version: '0.0.0',
+    network: kernel.app.network,
+  })
+  http.registerRoute('GET', '/test/client-ip', async (ctx) => ok({ ip: ctx.ip }))
+  await kernel.app.attachHttp(http.adapter)
+  open.unshift(() => http.stop())
+  const inject = (o: Parameters<Inject>[0]) =>
+    (http.adapter as unknown as { inject: Inject }).inject(o)
+  return {
+    async ipOf(peer, headers) {
+      const res = await inject({
+        method: 'GET',
+        url: '/test/client-ip',
+        remoteAddress: peer,
+        headers,
+      })
+      return (JSON.parse(res.body) as { data: { ip: string } }).data.ip
+    },
+    async checkout(peer, forwardedFor) {
+      const res = await inject({
+        method: 'POST',
+        url: '/api/checkout',
+        remoteAddress: peer,
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': forwardedFor },
+        payload: '{}',
+      })
+      return res.statusCode
+    },
+  }
+}
+
+const FORWARDED = '203.0.113.9'
+const COMPATIBLE_PEERS = ['::127.0.0.1', '::127.0.0.0']
+const THIS_MACHINE = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
+
+describe('an IPv4-compatible peer (::a.b.c.d) cannot choose its client address', () => {
+  for (const [label, list] of [
+    ['the list unset', undefined],
+    ["['loopback']", ['loopback']],
+  ] as const) {
+    it(`AC-1: with ${label}, X-Forwarded-For ${FORWARDED} from ::127.0.0.1 and ::127.0.0.0 resolves the peer, and each such peer's checkouts share one bucket (the 4th answers 429) though each sends a new X-Forwarded-For; from 127.0.0.1, ::1 and ::ffff:127.0.0.1 it resolves ${FORWARDED}`, async () => {
+      const configure = listed(list === undefined ? undefined : [...list])
+      const peers = await injected(await kernelWith(configure))
+
+      // The rate limiter keys an IPv6 address by its /64, which both peers share, so each counts on a kernel of its own.
+      const buckets: Record<string, number[]> = {}
+      for (const peer of COMPATIBLE_PEERS) {
+        const own = await injected(await kernelWith(configure))
+        buckets[peer] = []
+        for (let i = 0; i <= LIMIT; i += 1)
+          buckets[peer].push(await own.checkout(peer, nextClient()))
+      }
+      const resolved: Record<string, string> = {}
+      for (const peer of [...COMPATIBLE_PEERS, ...THIS_MACHINE]) {
+        resolved[peer] = await peers.ipOf(peer, { 'x-forwarded-for': FORWARDED })
+      }
+
+      expect(resolved).toEqual({
+        ...Object.fromEntries(COMPATIBLE_PEERS.map((peer) => [peer, peer])),
+        ...Object.fromEntries(THIS_MACHINE.map((peer) => [peer, FORWARDED])),
+      })
+      for (const peer of COMPATIBLE_PEERS) {
+        expect(buckets[peer]!.slice(0, LIMIT), peer).not.toContain(429)
+        expect(buckets[peer]![LIMIT], peer).toBe(429)
+      }
+    })
+  }
+
+  it(`AC-3: with clientIpHeader True-Client-IP from the config and the default list, True-Client-IP ${FORWARDED} from ::127.0.0.1 resolves the peer and from 127.0.0.1 resolves ${FORWARDED}`, async () => {
+    const withHeader = (c: NymbalConfig) => {
+      const base = listed()(c)
+      return nymbalConfigSchema.parse({
+        ...base,
+        http: { ...base.http, clientIpHeader: 'True-Client-IP' },
+      })
+    }
+    const kernel = await kernelWith(withHeader)
+    const peers = await injected(kernel)
+    const header = { 'True-Client-IP': FORWARDED }
+
+    const ips = [await peers.ipOf('::127.0.0.1', header), await peers.ipOf('127.0.0.1', header)]
+
+    expect(kernel.app.network.clientIpHeaderSource?.kind).toBe('config')
+    expect(kernel.app.network.clientIpRequiresLock).toBe(false)
+    expect(ips).toEqual(['::127.0.0.1', FORWARDED])
+  })
+})

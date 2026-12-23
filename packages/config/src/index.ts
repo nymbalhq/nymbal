@@ -23,6 +23,7 @@ export { ORIGIN_SECRET_ENV, resolveOriginLock } from './origin-lock.js'
 export {
   CLIENT_IP_HEADER_ENV,
   TRUSTED_PROXIES_ENV,
+  compileTrust,
   resolveTrustedProxies,
   trustedProxyProblem,
   trustSuggestion,
