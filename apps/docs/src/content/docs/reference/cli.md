@@ -18,6 +18,7 @@ Start the API server and the configured storefront template with HMR
 | `--api-only` | boolean | Start only the API server (skip template dev server) | `false` |
 | `--port` | string | Port for the API server (default: the config's http.port) |  |
 | `--storefront-port` | string | Port for the storefront dev server (default: 4321 Astro / 3000 Next.js). If busy, the next free port is used. Also settable via NYMBAL_STOREFRONT_PORT. |  |
+| `--mailpit` | boolean | Send mail to a local Mailpit (started with Docker unless one is running) and confirm sign-ups by email; read it at http://localhost:8025. If ports 1025 or 8025 are taken, set NYMBAL_MAILPIT_SMTP_PORT or NYMBAL_MAILPIT_UI_PORT. | `false` |
 | `--verbose` | boolean | Log at debug (LOG_LEVEL, when set, wins) | `false` |
 
 ## `nymbal build`

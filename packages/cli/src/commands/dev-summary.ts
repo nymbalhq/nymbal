@@ -9,6 +9,8 @@ export type DevSummaryInfo = {
   storefront: { template: string; url: string } | null
   /** null when the admin is not built. */
   admin: { url: string } | null
+  /** Where the run's mail is read; null without `--mailpit`. */
+  mail: { url: string } | null
   commandStore: { kind: 'sqlite'; path: string } | { kind: 'postgres'; url: string }
   slots: Array<{ slot: string; provider: string; capabilities: readonly string[] }>
   primitives: Array<{ name: 'documentStore' | 'eventBus' | 'media'; provider: string }>
@@ -76,6 +78,7 @@ export function renderDevSummary(info: DevSummaryInfo): string {
       'admin',
       info.admin === null ? 'not built — run pnpm --filter @nymbalhq/admin build' : info.admin.url,
     ),
+    ...(info.mail === null ? [] : [row('mail', info.mail.url)]),
     row('command store', commandStore),
     '',
     ...slotLines,

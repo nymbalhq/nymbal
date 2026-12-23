@@ -10,6 +10,7 @@ import {
   resolveAuthSecret,
   runSeed,
   sqliteFile,
+  type InjectedAdapters,
   type NymbalApp,
 } from '@nymbalhq/platform'
 import { createHttpServer, mountAgentSurfaces, mountMcp } from '@nymbalhq/http'
@@ -20,6 +21,7 @@ import { planTemplateLaunch } from '../utils/template-runner.js'
 import { migrateProject } from './migrate.js'
 import { resolveAdminRoot } from '../admin.js'
 import { runShutdown, SHUTDOWN_BOUND_MS, type ShutdownStep } from '../utils/shutdown.js'
+import { MailpitError, mailLinkNote, useMailpit } from './dev-mailpit.js'
 import { renderDevSummary, type DevSummaryInfo } from './dev-summary.js'
 
 /** Default storefront dev-server port per template (matches the scaffold scripts). */
@@ -84,6 +86,7 @@ function summaryInfo(
   apiUrl: string,
   storefront: DevSummaryInfo['storefront'],
   adminBuilt: boolean,
+  mailUrl: string | null,
 ): DevSummaryInfo {
   const report = app.capabilities()
   return {
@@ -91,6 +94,7 @@ function summaryInfo(
     apiUrl,
     storefront,
     admin: adminBuilt ? { url: `${apiUrl}/admin/` } : null,
+    mail: mailUrl === null ? null : { url: mailUrl },
     commandStore:
       config.infrastructure.commandStore === 'sqlite'
         ? { kind: 'sqlite', path: resolve(sqliteFile()) }
@@ -126,6 +130,19 @@ function exitOnConfigError(error: unknown): never {
   if (!(error instanceof ConfigError)) throw error
   process.stderr.write(`${pc.red(`${error.message} [${error.code}]`)}\n`)
   process.exit(1)
+}
+
+function exitOnMailpitError(error: unknown): never {
+  if (!(error instanceof MailpitError)) throw error
+  process.stderr.write(`${pc.red(error.message)}\n`)
+  process.exit(1)
+}
+
+/** The project's adapters without its email one, which `--mailpit` replaces: the kernel refuses one it has no use for. */
+function withoutEmail(adapters: InjectedAdapters): InjectedAdapters {
+  const rest = { ...adapters }
+  delete rest.email
+  return rest
 }
 
 /** The API port: `--port` when given, else the config's `http.port`. */
@@ -172,6 +189,14 @@ export const devCommand = defineCommand({
         'Port for the storefront dev server (default: 4321 Astro / 3000 Next.js). ' +
         'If busy, the next free port is used. Also settable via NYMBAL_STOREFRONT_PORT.',
     },
+    mailpit: {
+      type: 'boolean',
+      description:
+        'Send mail to a local Mailpit (started with Docker unless one is running) and confirm sign-ups by email; ' +
+        'read it at http://localhost:8025. If ports 1025 or 8025 are taken, set NYMBAL_MAILPIT_SMTP_PORT or ' +
+        'NYMBAL_MAILPIT_UI_PORT.',
+      default: false,
+    },
     verbose: {
       type: 'boolean',
       description: 'Log at debug (LOG_LEVEL, when set, wins)',
@@ -196,8 +221,18 @@ export const devCommand = defineCommand({
         ),
       )
     }
+    const mailpit = args.mailpit
+      ? await useMailpit(loaded.config, projectRoot, process.env, (line) => {
+          // eslint-disable-next-line no-console
+          console.log(pc.yellow(line))
+        }).catch(exitOnMailpitError)
+      : null
+    const adapters =
+      mailpit !== null && loaded.adapters !== undefined
+        ? withoutEmail(loaded.adapters)
+        : loaded.adapters
     const config: NymbalConfig = {
-      ...loaded.config,
+      ...(mailpit?.config ?? loaded.config),
       http: { ...loaded.config.http, port, host },
     }
     const version = getCliVersion()
@@ -212,7 +247,7 @@ export const devCommand = defineCommand({
     const app = await createApp(config, {
       version,
       logger,
-      ...(loaded.adapters !== undefined && { adapters: loaded.adapters }),
+      ...(adapters !== undefined && { adapters }),
     }).catch(exitOnConfigError)
     const { platform } = app
 
@@ -266,7 +301,9 @@ export const devCommand = defineCommand({
     const printSummary = (storefront: DevSummaryInfo['storefront']) => {
       // eslint-disable-next-line no-console
       console.log(
-        renderDevSummary(summaryInfo(config, app, apiUrl, storefront, adminRoot !== null)),
+        renderDevSummary(
+          summaryInfo(config, app, apiUrl, storefront, adminRoot !== null, mailpit?.url ?? null),
+        ),
       )
     }
 
@@ -309,6 +346,13 @@ export const devCommand = defineCommand({
         ),
       )
     }
+
+    const linkNote =
+      mailpit !== null && config.store.url !== undefined
+        ? mailLinkNote(config.store.url, storefrontPort)
+        : null
+    // eslint-disable-next-line no-console
+    if (linkNote !== null) console.log(pc.yellow(linkNote))
 
     // Plan how to launch the storefront. A flat scaffold (create-nymbal-app
     // output) runs the framework dev server directly in the project root; a
