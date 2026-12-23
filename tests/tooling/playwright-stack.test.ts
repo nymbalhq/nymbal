@@ -70,6 +70,23 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return base
 }
 
+/**
+ * `run` over each item, a few at a time and in order. Each run is a Node process: all of them at once take every core of
+ * a CI runner for ten seconds, and a test in another worker times out.
+ */
+async function fewAtATime<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = []
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await run(items[index]!)
+    }
+  }
+  await Promise.all(Array.from({ length: 3 }, worker))
+  return results
+}
+
 async function evaluate(env: Record<string, string>): Promise<Evaluated> {
   const { stdout } = await exec(TSX, ['--eval', PRINT_CONFIG], {
     cwd: E2E_DIR,
@@ -248,10 +265,8 @@ beforeAll(async () => {
     { key: `${path} moved`, path, cors: MOVED },
     { key: `${path} unset`, path, cors: undefined },
   ])
-  const [configs, allowed] = await Promise.all([
-    Promise.all(runs.map((run) => evaluate(run.env))),
-    Promise.all(stores.map(({ path, cors }) => allowedOrigins(path, cors))),
-  ])
+  const configs = await fewAtATime(runs, (run) => evaluate(run.env))
+  const allowed = await fewAtATime(stores, ({ path, cors }) => allowedOrigins(path, cors))
   runs.forEach((run, i) => evaluated.set(run.key, configs[i]!))
   stores.forEach((store, i) => origins.set(store.key, allowed[i]))
 }, 120_000)
