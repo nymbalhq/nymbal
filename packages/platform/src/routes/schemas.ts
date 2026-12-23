@@ -1,5 +1,7 @@
 import { z, type ZodTypeAny } from 'zod'
 import { ASSISTANT_MASK_FIELDS } from '@nymbalhq/config'
+import { CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX } from './admin-customers.js'
+import { SEARCH_LIMIT } from './admin-search.js'
 import {
   CART_LINE_MAX_QTY,
   isCountryCode,
@@ -110,7 +112,6 @@ const categoryPatchBody = z
   .strict()
 /** A query value as the HTTP layer hands it over: repeated keys arrive as an array. */
 const queryValue = z.union([z.string(), z.array(z.string())]).optional()
-const paging = { limit: queryValue, offset: queryValue }
 /** A list's paging, described for a tool: its default and maximum page size. */
 function pagingOf(size: number, max: number) {
   return {
@@ -647,7 +648,7 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'GET /api/admin/search': {
     name: 'admin.search',
     personal: ALL_PERSONAL,
-    description: 'Search orders, products and customers.',
+    description: `Find orders, products and customers by one term, at most ${SEARCH_LIMIT} of each; for more, use the list tool of that kind.`,
     query: z.object({ q: queryValue }),
   },
 
@@ -857,7 +858,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'admin.products.delete',
     command: 'product.delete',
     destructive: true,
-    description: 'Delete a product.',
+    description:
+      'Delete a product and all its variants. There is no undelete; to take it off the storefront and keep the record, unpublish or archive it.',
     params: idParams,
   },
   'POST /api/admin/products/:id/publish': {
@@ -869,14 +871,16 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'POST /api/admin/products/:id/unpublish': {
     name: 'admin.products.unpublish',
     command: 'product.unpublish',
-    description: 'Hide a product from the store.',
+    description:
+      'Set a product back to draft, which hides it from the storefront; publish makes it visible again.',
     params: idParams,
   },
   'POST /api/admin/products/:id/archive': {
     name: 'admin.products.archive',
     command: 'product.archive',
     destructive: true,
-    description: 'Archive a product.',
+    description:
+      'Set a product to archived: it leaves the storefront and its record and variants are kept.',
     params: idParams,
   },
   'POST /api/admin/products/:id/duplicate': {
@@ -910,7 +914,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'POST /api/admin/inventory/:variantId/adjust': {
     name: 'admin.inventory.adjust',
     command: 'inventory.adjust',
-    description: "Adjust a variant's stock by a delta, with a reason.",
+    description:
+      "Change a variant's stock by delta, not to it: 5 adds five, -5 takes five away. One that would leave stock below zero is refused. Answers the new quantity.",
     params: variantIdParams,
     body: z.object({
       delta: z.number().int(),
@@ -935,8 +940,14 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'admin.customers.list',
     personal: ALL_PERSONAL,
     record: 'customer',
-    description: 'List customers, filtered and sorted.',
-    query: z.object({ q: queryValue, sort: queryValue, ...paging }),
+    description: 'List customers, by part of an email or name.',
+    query: z.object({
+      q: queryValue.describe('Part of the email, first name or last name.'),
+      sort: queryValue.describe(
+        'orderCount or totalSpentMinor, then :asc or :desc; totalSpentMinor:desc by default.',
+      ),
+      ...pagingOf(CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX),
+    }),
   },
   'GET /api/admin/customers/:id': {
     name: 'admin.customers.get',

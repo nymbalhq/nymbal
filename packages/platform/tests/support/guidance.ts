@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatOptions,
   ChatResult,
+  ChatStopReason,
   ChatStreamEvent,
   ChatToolCall,
   InsightSeverity,
@@ -38,9 +39,16 @@ export interface GuidanceRequest {
   tools: string[]
 }
 
-/** A reply, or a provider that fails the request: `throw` at once, `hang` until the turn aborts it. */
+/**
+ * A reply (`stopReason` is `tool_use` with calls and `end` without when not given; `refusal` is a provider that
+ * declined), or a provider that fails the request: `throw` at once, `hang` until the turn aborts it.
+ */
 export type GuidanceReply =
-  | { text?: string; calls?: Array<{ name: string; args: Record<string, unknown> }> }
+  | {
+      text?: string
+      calls?: Array<{ name: string; args: Record<string, unknown> }>
+      stopReason?: ChatStopReason | 'refusal'
+    }
   | 'throw'
   | 'hang'
 
@@ -83,7 +91,8 @@ export function guidanceModel(
     }))
     return {
       text: reply.text ?? '',
-      stopReason: toolCalls.length > 0 ? 'tool_use' : 'end',
+      stopReason: (reply.stopReason ??
+        (toolCalls.length > 0 ? 'tool_use' : 'end')) as ChatStopReason,
       usage: { inputTokens: 3, outputTokens: 2 },
       model: 'scripted',
       toolCalls,
@@ -294,10 +303,26 @@ export function markerOf(summary: string): string {
 }
 
 export const NIGHT_SEEDS = {
-  demand: { subject: 'orders', severity: 'warning', summary: 'Paid orders fell well below the usual week.' },
-  'refund-rate': { subject: 'store', severity: 'critical', summary: 'Refunds rose far above the usual rate.' },
-  'stock-runway': { subject: 'variant:lamp', severity: 'warning', summary: 'The brass lamp runs out within the week.' },
-  'role.content': { subject: 'run', severity: 'info', summary: 'The content role drafted copy for the new totes.' },
+  demand: {
+    subject: 'orders',
+    severity: 'warning',
+    summary: 'Paid orders fell well below the usual week.',
+  },
+  'refund-rate': {
+    subject: 'store',
+    severity: 'critical',
+    summary: 'Refunds rose far above the usual rate.',
+  },
+  'stock-runway': {
+    subject: 'variant:lamp',
+    severity: 'warning',
+    summary: 'The brass lamp runs out within the week.',
+  },
+  'role.content': {
+    subject: 'run',
+    severity: 'info',
+    summary: 'The content role drafted copy for the new totes.',
+  },
 } as const satisfies Record<string, { subject: string; severity: InsightSeverity; summary: string }>
 
 /**

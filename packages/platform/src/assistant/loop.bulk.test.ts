@@ -22,6 +22,7 @@ import {
   MAX_WRITES_PER_TURN,
   PERSONAL_DATA_RULE,
   STORE_DATA_RULE,
+  WRITE_RULE,
   runAssistantTurn,
 } from './loop.js'
 
@@ -433,8 +434,7 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
     "The merchant may see every customer's details. Give a customer's email, phone or address when the question asks for it or needs it, and do not repeat one otherwise."
   const MASKED_DATA =
     "A customer's details may appear as placeholders such as [email-1], [phone-1], [address-1], [postcode-1] or [name-1], each standing for one value: copy a placeholder exactly as written into a tool's arguments or into your answer, and the merchant sees the real value; never guess what it stands for."
-  const WRITE_LINE =
-    'A write you call becomes a proposal that a person approves or rejects in the inbox; say that it waits for approval.'
+  const WRITE_LINE = WRITE_RULE
   const BULK_CHANGE =
     "Make only the writes the message asks for, each naming one record. A request to delete, archive, cancel or refund many records at once (every product, all of a customer's orders) is not carried out and not proposed: say what it would change and that you do not make such changes to many records."
   const CANNOT_LINE =

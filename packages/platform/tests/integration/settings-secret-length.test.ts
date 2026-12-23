@@ -78,7 +78,7 @@ describe('a secret shorter than the scrub minimum is refused', () => {
     expect(rows.map((r) => [r.slot, r.path, r.plain])).toEqual([['ai', 'apiKey', null]])
     expect((await changedEvents(raw)).length).toBe(1)
 
-    store.app.adapters.ai!.complete = async () => {
+    store.app.adapters.ai!.chat = async () => {
       throw new AdapterError('provider_failed', `Anthropic refused ${SHORTEST_ACCEPTED}`, {
         context: { slot: 'ai', apiKey: SHORTEST_ACCEPTED },
       })

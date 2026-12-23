@@ -6,7 +6,7 @@ import { ok, fail, renderError } from './envelope.js'
 import { requireRole } from './role-middleware.js'
 
 /** At most this many of each kind. */
-const LIMIT = 5
+export const SEARCH_LIMIT = 5
 
 export interface RegisterAdminSearchRouteDeps {
   order: OrderService
@@ -31,16 +31,16 @@ export function registerAdminSearchRoute(
         }
         // An order whose number is the term comes first: `NYM-1042` is held by NYM-10420..10429, all newer.
         const { orders, customers } = await repos.order.store.read(async (tx) => {
-          const exact = await repos.order.list(tx, { number: qRaw, limit: LIMIT })
-          const holding = await repos.order.list(tx, { q: qRaw, limit: LIMIT + exact.length })
+          const exact = await repos.order.list(tx, { number: qRaw, limit: SEARCH_LIMIT })
+          const holding = await repos.order.list(tx, { q: qRaw, limit: SEARCH_LIMIT + exact.length })
           const exactIds = new Set(exact.map((o) => o.id))
           return {
-            orders: [...exact, ...holding.filter((o) => !exactIds.has(o.id))].slice(0, LIMIT),
-            customers: await repos.customer.search(tx, { q: qRaw, limit: LIMIT }),
+            orders: [...exact, ...holding.filter((o) => !exactIds.has(o.id))].slice(0, SEARCH_LIMIT),
+            customers: await repos.customer.search(tx, { q: qRaw, limit: SEARCH_LIMIT }),
           }
         })
 
-        const matchedProducts = await product.list({ q: qRaw, limit: LIMIT })
+        const matchedProducts = await product.list({ q: qRaw, limit: SEARCH_LIMIT })
 
         return ok({
           orders,

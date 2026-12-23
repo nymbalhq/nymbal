@@ -15,6 +15,7 @@ import {
   startAiStandIn,
   toolAware,
   type AiStandIn,
+  type ScriptReply,
   type ToolAwareEvent,
   type ToolAwareResult,
 } from '../support/ai-stand-in.js'
@@ -163,12 +164,12 @@ describe('the Anthropic wire', () => {
     expect(lastBody()['model']).toBe(EVAL_STAMP_MODEL)
   })
 
-  it('AC-2: each wire stop reason maps to end, max_tokens, tool_use or other, never passed through raw', async () => {
+  it('AC-2: each wire stop reason maps to end, max_tokens, tool_use, refusal or other, never passed through raw', async () => {
     const table = [
       ['end_turn', 'end'],
       ['stop_sequence', 'end'],
       ['max_tokens', 'max_tokens'],
-      ['refusal', 'other'],
+      ['refusal', 'refusal'],
       ['pause_turn', 'other'],
       ['tool_use', 'tool_use'],
     ] as const
@@ -464,6 +465,140 @@ describe('the Anthropic wire', () => {
     expect(messageMarkers(without)).toEqual([null])
     expect(without['cache_control']).toEqual({ type: 'ephemeral' })
     expect(wire.answers).toHaveLength(2)
+  })
+})
+
+describe('a reply Anthropic declined or cut', () => {
+  const ASK = 'What do SKU A-17 and SKU B-2 cost?'
+  /** Arguments the model stopped inside: not a whole JSON object. */
+  const HALF = '{"sku": "B-'
+  const WHOLE = { name: 'lookup_price', args: { sku: 'A-17' } }
+
+  let wire: AiStandIn
+  let adapter: AiAdapter
+  beforeAll(async () => {
+    wire = await startAiStandIn('anthropic', 'script')
+    adapter = await build({ apiKey: KEY, baseUrl: wire.url })
+  })
+  afterAll(async () => {
+    await wire.close()
+  })
+  beforeEach(() => {
+    wire.reset()
+  })
+
+  interface Outcome {
+    /** The code it rejected with, or `resolved`. */
+    code: unknown
+    result: ToolAwareResult | undefined
+    events: ToolAwareEvent[]
+  }
+
+  /** One request answered `reply`, through chat() or chatStream(). */
+  async function answered(streamed: boolean, reply: ScriptReply): Promise<Outcome> {
+    wire.script = () => reply
+    const chat = toolAware(adapter)
+    const messages = [{ role: 'user', content: ASK }]
+    const opts = { tools: [LOOKUP_PRICE] }
+    const events: ToolAwareEvent[] = []
+    try {
+      if (!streamed) return { code: 'resolved', result: await chat.chat(messages, opts), events }
+      let result: ToolAwareResult | undefined
+      for await (const event of chat.chatStream!.call(adapter, messages, opts)) {
+        events.push(event)
+        if (event.type === 'done') result = event.result
+      }
+      return { code: 'resolved', result, events }
+    } catch (error) {
+      return { code: (error as { code?: unknown } | null)?.code, result: undefined, events }
+    }
+  }
+
+  const reported = (o: Outcome) => ({
+    code: o.code,
+    stopReason: o.result?.stopReason,
+    text: o.result?.text,
+    toolCalls: o.result?.toolCalls,
+  })
+
+  it('AC-1: by chat() and chatStream(), a declined reply resolves with stopReason refusal and what it held, text, a whole call, both or nothing; an empty reply that ended still rejects adapter.unexpected_response', async () => {
+    const held: ScriptReply[] = [
+      { text: 'I can help with part of that.' },
+      { toolCalls: [WHOLE] },
+      { text: 'Let me look.', toolCalls: [WHOLE] },
+      {},
+    ]
+    for (const streamed of [false, true]) {
+      for (const reply of held) {
+        const outcome = await answered(streamed, { ...reply, stop: 'refusal' })
+        const sent = wire.answers.at(-1)!
+
+        expect(reported(outcome), JSON.stringify({ streamed, reply })).toEqual({
+          code: 'resolved',
+          stopReason: 'refusal',
+          text: sent.text,
+          toolCalls: sent.toolCalls,
+        })
+      }
+      const ended = await answered(streamed, { stop: 'end_turn' })
+      expect(ended.code, `streamed ${streamed}`).toBe('adapter.unexpected_response')
+    }
+    expect(wire.answers.map((a) => a.stop)).toEqual([
+      ...held.map(() => 'refusal'),
+      'end_turn',
+      ...held.map(() => 'refusal'),
+      'end_turn',
+    ])
+  })
+
+  it('AC-2: by chatStream(), a reply cut or declined inside a call resolves with its stop reason, its text and its whole calls, without the half call and with no tool_call event for it, also when the half call is all it held; the same arguments under tool_use or end_turn still reject', async () => {
+    const expectedStop = { max_tokens: 'max_tokens', refusal: 'refusal' } as const
+    for (const stop of ['max_tokens', 'refusal'] as const) {
+      for (const reply of [
+        { text: 'Let me look both up.', toolCalls: [WHOLE] },
+        {},
+      ] satisfies ScriptReply[]) {
+        const outcome = await answered(true, {
+          ...reply,
+          stop,
+          halfCall: { name: 'lookup_price', json: HALF },
+        })
+        const sent = wire.answers.at(-1)!
+        const label = JSON.stringify({ stop, reply })
+
+        expect(sent.halfCall?.json, label).toBe(HALF)
+        expect(reported(outcome), label).toEqual({
+          code: 'resolved',
+          stopReason: expectedStop[stop],
+          text: sent.text,
+          toolCalls: sent.toolCalls,
+        })
+        const announced = outcome.events.flatMap((e) => (e.type === 'tool_call' ? [e.call.id] : []))
+        expect(announced.includes(sent.halfCall!.id), label).toBe(false)
+        expect(
+          announced.filter((id) => !sent.toolCalls.some((c) => c.id === id)),
+          label,
+        ).toEqual([])
+      }
+    }
+    for (const stop of ['tool_use', 'end_turn']) {
+      const outcome = await answered(true, {
+        text: 'Let me look both up.',
+        toolCalls: [WHOLE],
+        stop,
+        halfCall: { name: 'lookup_price', json: HALF },
+      })
+      expect(outcome.code, stop).toBe('adapter.unexpected_response')
+    }
+  })
+
+  it('AC-3: complete() on a declined reply with no text rejects adapter.unexpected_response, never answering an empty text', async () => {
+    wire.script = () => ({ stop: 'refusal' })
+
+    const code = await settledCode(adapter.complete('Describe the brass lamp.'))
+
+    expect(code).toBe('adapter.unexpected_response')
+    expect(wire.answers.map((a) => [a.stop, a.text])).toEqual([['refusal', '']])
   })
 })
 

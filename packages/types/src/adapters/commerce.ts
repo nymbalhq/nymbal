@@ -468,8 +468,8 @@ export interface ChatOptions {
   signal?: AbortSignal
 }
 
-/** Why the answer ended: complete, cut at `maxTokens`, waiting on its tool calls, or anything else reported. */
-export type ChatStopReason = 'end' | 'max_tokens' | 'tool_use' | 'other'
+/** Why the answer ended: complete, cut at `maxTokens`, waiting on its tool calls, declined, or anything else reported. */
+export type ChatStopReason = 'end' | 'max_tokens' | 'tool_use' | 'refusal' | 'other'
 
 /** Tokens one request used, as the provider reports them; 0 where it reports none. */
 export interface ChatUsage {

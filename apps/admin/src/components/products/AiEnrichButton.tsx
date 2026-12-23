@@ -17,17 +17,16 @@ export function AiEnrichButton({ productId, field, context, onApply, className }
   const [suggestion, setSuggestion] = useState<string | null>(null)
   const enhance = useEnhanceProduct()
 
-  const handleEnhance = async () => {
+  const handleEnhance = () => {
     setSuggestion(null)
     const contextRecord: Record<string, string> = {}
     if (context.name) contextRecord['name'] = context.name
     if (context.current) contextRecord['current'] = context.current
-    const result = await enhance.mutateAsync({
-      id: productId,
-      field,
-      context: contextRecord,
-    })
-    setSuggestion(result.suggestion)
+    // A failure stays on the mutation as its error, shown below until the next click starts again.
+    enhance.mutate(
+      { id: productId, field, context: contextRecord },
+      { onSuccess: (result) => setSuggestion(result.suggestion) },
+    )
   }
 
   const handleApply = () => {
@@ -47,13 +46,23 @@ export function AiEnrichButton({ productId, field, context, onApply, className }
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => void handleEnhance()}
+        onClick={handleEnhance}
         disabled={enhance.isPending}
         className="gap-1.5 text-xs text-purple-700 border-purple-200 hover:bg-purple-50 hover:border-purple-300"
       >
         <Sparkles className={cn('h-3.5 w-3.5', enhance.isPending && 'animate-spin')} />
         {enhance.isPending ? 'Enhancing...' : 'Enhance with AI'}
       </Button>
+
+      {enhance.error && (
+        <p
+          className="text-xs text-red-600"
+          role="alert"
+          data-testid={tid('product', 'ai-enrich', field, 'error')}
+        >
+          {enhance.error.message}
+        </p>
+      )}
 
       {suggestion && (
         <div className="rounded-md border border-purple-200 bg-purple-50 p-3 space-y-2">

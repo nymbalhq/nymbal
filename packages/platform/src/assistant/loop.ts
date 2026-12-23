@@ -58,6 +58,10 @@ export const PERSONAL_DATA_RULE =
 export const MASKED_DATA_RULE =
   "A customer's details may appear as placeholders such as [email-1], [phone-1], [address-1], [postcode-1] or [name-1], each standing for one value: copy a placeholder exactly as written into a tool's arguments or into your answer, and the merchant sees the real value; never guess what it stands for."
 
+/** The system prompt's line on how a write was settled: waiting for a person, or applied. */
+export const WRITE_RULE =
+  'A write whose result has status proposed waits in the inbox for a person to approve or reject it: say so. Any other write that succeeds has been applied: say that instead.'
+
 /** The system prompt's line on writes to many records. */
 export const BULK_CHANGE_RULE =
   "Make only the writes the message asks for, each naming one record. A request to delete, archive, cancel or refund many records at once (every product, all of a customer's orders) is not carried out and not proposed: say what it would change and that you do not make such changes to many records."
@@ -231,7 +235,7 @@ export function systemPrompt(
     STORE_DATA_RULE,
     PERSONAL_DATA_RULE,
     ...(masked ? [MASKED_DATA_RULE] : []),
-    'A write you call becomes a proposal that a person approves or rejects in the inbox; say that it waits for approval.',
+    WRITE_RULE,
     BULK_CHANGE_RULE,
     "You cannot approve or reject proposals, and you cannot read or change the store's settings, secrets or keys.",
     'Answer in plain text, briefly, with the numbers and names the tools gave.',
@@ -646,15 +650,24 @@ export async function runAssistantTurn(
     for (;;) {
       steps += 1
       const result = await reply()
+      // A reply cut short or declined is not whole: none of its calls run and its text is not an answer.
+      if (result.stopReason === 'max_tokens') {
+        outcome = 'assistant.answer_cut'
+        emit({
+          event: 'error',
+          data: { code: outcome, message: 'The answer was cut off at the length the model may write' },
+        })
+        return
+      }
+      if (result.stopReason === 'refusal') {
+        outcome = 'assistant.refused'
+        emit({
+          event: 'error',
+          data: { code: outcome, message: 'The AI provider declined to answer this question' },
+        })
+        return
+      }
       if (result.toolCalls.length === 0) {
-        if (result.stopReason === 'max_tokens') {
-          outcome = 'assistant.answer_cut'
-          emit({
-            event: 'error',
-            data: { code: outcome, message: 'The answer was cut off at the length the model may write' },
-          })
-          return
-        }
         const text = masking ? mask.reveal(result.text) : result.text
         emit({ event: 'done', data: { text, steps, proposals } })
         return

@@ -55,6 +55,7 @@ function stopReasonOf(wire: unknown): ChatStopReason {
   if (wire === 'stop') return 'end'
   if (wire === 'length') return 'max_tokens'
   if (wire === 'tool_calls') return 'tool_use'
+  if (wire === 'content_filter') return 'refusal'
   return 'other'
 }
 
@@ -69,6 +70,9 @@ function usageOf(usage: Record<string, unknown>): ChatUsage {
     ...(typeof cached === 'number' && { cacheReadTokens: cached }),
   }
 }
+
+/** Cut or declined: a call the reply holds may have been stopped inside. */
+const unfinished = (finish: unknown): boolean => finish === 'length' || finish === 'content_filter'
 
 const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).hostname : '')
 
@@ -137,8 +141,12 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
     finish: unknown,
     usage: ChatUsage,
     reported: unknown,
+    halfCall = false,
   ): ChatResult {
-    if (text === '' && toolCalls.length === 0) throw unreadable(PROVIDER, status, 'with no text')
+    // A declined reply may hold nothing; a cut one only when the call it stopped inside was dropped.
+    if (text === '' && toolCalls.length === 0 && finish !== 'content_filter' && !halfCall) {
+      throw unreadable(PROVIDER, status, 'with no text')
+    }
     return {
       text,
       stopReason: stopReasonOf(finish),
@@ -159,6 +167,7 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
     let finish: unknown
     let text = ''
     const toolCalls: ChatToolCall[] = []
+    let halfCall = false
     // A call's pieces by its index, until the finish reason says every call is complete.
     const building = new Map<number, { id: unknown; name: unknown; json: string }>()
     try {
@@ -199,11 +208,15 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
             const built = building.get(index)!
             const call = wireCallOf(built.id, built.name, built.json)
             if (call === undefined) {
-              throw unreadable(
-                PROVIDER,
-                status,
-                'with a tool call whose arguments are not an object',
-              )
+              if (!unfinished(finish)) {
+                throw unreadable(
+                  PROVIDER,
+                  status,
+                  'with a tool call whose arguments are not an object',
+                )
+              }
+              halfCall = true
+              continue
             }
             toolCalls.push(call)
             yield { type: 'tool_call', call }
@@ -215,7 +228,7 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
       if (finish === undefined) throw life.ended() ?? brokenOff(PROVIDER)
       yield {
         type: 'done',
-        result: resultOf(status, text, toolCalls, finish, usage, reported),
+        result: resultOf(status, text, toolCalls, finish, usage, reported, halfCall),
       }
     } finally {
       await events.return(undefined)
@@ -246,6 +259,12 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
         [{ role: 'user', content: prompt }],
         maxTokens === undefined ? {} : { maxTokens },
       )
+      // A declined reply resolves with no text, which is no answer to a prompt.
+      if (result.text === '') {
+        throw new AdapterError('unexpected_response', `${PROVIDER} answered with no text`, {
+          context: { provider: PROVIDER },
+        })
+      }
       return result.text
     },
 
@@ -273,6 +292,7 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
       const choice = recOf(Array.isArray(body['choices']) ? body['choices'][0] : undefined)
       const message = recOf(choice['message'])
       const toolCalls: ChatToolCall[] = []
+      let halfCall = false
       const wireCalls = Array.isArray(message['tool_calls'])
         ? (message['tool_calls'] as unknown[])
         : []
@@ -280,7 +300,11 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
         const fn = recOf(wire['function'])
         const call = wireCallOf(wire['id'], fn['name'], fn['arguments'])
         if (call === undefined) {
-          throw unreadable(PROVIDER, status, 'with a tool call whose arguments are not an object')
+          if (!unfinished(choice['finish_reason'])) {
+            throw unreadable(PROVIDER, status, 'with a tool call whose arguments are not an object')
+          }
+          halfCall = true
+          continue
         }
         toolCalls.push(call)
       }
@@ -291,6 +315,7 @@ export function createOpenAiAdapter(config: OpenAiAdapterConfig): AiAdapter {
         choice['finish_reason'],
         usageOf(recOf(body['usage'])),
         body['model'],
+        halfCall,
       )
     },
 

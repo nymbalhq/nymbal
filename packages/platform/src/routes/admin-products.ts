@@ -1,4 +1,5 @@
 import {
+  AdapterError,
   NotFoundError,
   type HttpAdapter,
   type AiAdapter,
@@ -16,6 +17,10 @@ export interface RegisterAdminProductsRoutesDeps {
   ai: AiAdapter | null
   history: HistoryReader
 }
+
+/** The instruction every Enhance request carries: the reply is offered as it will be saved. */
+const ENHANCE_SYSTEM =
+  'Answer with the text alone, as it will be saved: no introduction, no quotation marks, no alternatives.'
 
 async function orNull<T>(found: Promise<T>): Promise<T | null> {
   try {
@@ -265,7 +270,20 @@ export function registerAdminProductsRoutes(
             return fail('admin.invalid', 'unknown field', 400)
         }
 
-        const suggestion = await deps.ai.complete(prompt, { maxTokens: 300 })
+        const reply = await deps.ai.chat([{ role: 'user', content: prompt }], {
+          system: ENHANCE_SYSTEM,
+          maxTokens: 1024,
+        })
+        if (reply.stopReason === 'refusal') {
+          return fail('admin.enhance_refused', 'The AI provider declined to write this text', 502)
+        }
+        if (reply.stopReason === 'max_tokens') {
+          return fail('admin.enhance_cut', 'The AI text was cut off before it ended', 502)
+        }
+        const suggestion = reply.text.trim()
+        if (suggestion === '') {
+          throw new AdapterError('unexpected_response', 'The AI provider answered with no text')
+        }
         return ok({ suggestion })
       } catch (err) {
         return renderError(err, ctx.logger)

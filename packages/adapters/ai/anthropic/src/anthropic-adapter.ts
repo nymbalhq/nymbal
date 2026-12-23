@@ -46,6 +46,7 @@ function stopReasonOf(wire: unknown): ChatStopReason {
   if (wire === 'end_turn' || wire === 'stop_sequence') return 'end'
   if (wire === 'max_tokens') return 'max_tokens'
   if (wire === 'tool_use') return 'tool_use'
+  if (wire === 'refusal') return 'refusal'
   return 'other'
 }
 
@@ -149,11 +150,20 @@ export function createAnthropicAiAdapter(config: AnthropicAiAdapterConfig): AiAd
     stop: unknown,
     usage: ChatUsage,
     reported: unknown,
+    halfCall = false,
   ): ChatResult {
-    if (text === '' && toolCalls.length === 0) throw unreadable(PROVIDER, status, 'with no text')
+    const stopReason = stopReasonOf(stop)
+    const unfinished = stopReason === 'max_tokens' || stopReason === 'refusal'
+    if (halfCall && !unfinished) {
+      throw unreadable(PROVIDER, status, 'with a tool call whose input is not an object')
+    }
+    // A declined reply may hold nothing; a cut one only when the call it stopped inside was dropped.
+    if (text === '' && toolCalls.length === 0 && stopReason !== 'refusal' && !halfCall) {
+      throw unreadable(PROVIDER, status, 'with no text')
+    }
     return {
       text,
-      stopReason: stopReasonOf(stop),
+      stopReason,
       usage,
       model: typeof reported === 'string' && reported !== '' ? reported : model,
       toolCalls,
@@ -173,6 +183,8 @@ export function createAnthropicAiAdapter(config: AnthropicAiAdapterConfig): AiAd
     let text = ''
     const toolCalls: ChatToolCall[] = []
     const building = new Map<unknown, { id: unknown; name: unknown; json: string }>()
+    // A call whose input is not an object: the model stopped inside it, if the stop reason says so.
+    let halfCall = false
     try {
       for (;;) {
         let next: IteratorResult<SseEvent>
@@ -212,11 +224,11 @@ export function createAnthropicAiAdapter(config: AnthropicAiAdapterConfig): AiAd
           if (built !== undefined) {
             building.delete(e['index'])
             const call = callOf(built.id, built.name, built.json === '' ? {} : jsonOf(built.json))
-            if (call === undefined) {
-              throw unreadable(PROVIDER, status, 'with a tool call whose input is not an object')
+            if (call === undefined) halfCall = true
+            else {
+              toolCalls.push(call)
+              yield { type: 'tool_call', call }
             }
-            toolCalls.push(call)
-            yield { type: 'tool_call', call }
           }
         } else if (e['type'] === 'message_delta') {
           stop = recOf(e['delta'])['stop_reason']
@@ -225,7 +237,15 @@ export function createAnthropicAiAdapter(config: AnthropicAiAdapterConfig): AiAd
         } else if (e['type'] === 'message_stop') {
           yield {
             type: 'done',
-            result: resultOf(status, text, toolCalls, stop, { ...input, outputTokens }, reported),
+            result: resultOf(
+              status,
+              text,
+              toolCalls,
+              stop,
+              { ...input, outputTokens },
+              reported,
+              halfCall,
+            ),
           }
           return
         }
@@ -262,6 +282,12 @@ export function createAnthropicAiAdapter(config: AnthropicAiAdapterConfig): AiAd
         [{ role: 'user', content: prompt }],
         maxTokens === undefined ? {} : { maxTokens },
       )
+      // A declined reply resolves with no text, which is no answer to a prompt.
+      if (result.text === '') {
+        throw new AdapterError('unexpected_response', `${PROVIDER} answered with no text`, {
+          context: { provider: PROVIDER },
+        })
+      }
       return result.text
     },
 

@@ -87,7 +87,7 @@ describe('AC-4: a saved secret never leaves the process', () => {
           bodies.push(JSON.stringify(answered.body))
 
           // An adapter error thrown in a route, carrying the key in its context.
-          second.app.adapters.ai!.complete = async () => {
+          second.app.adapters.ai!.chat = async () => {
             throw new AdapterError('provider_failed', 'Anthropic call failed', {
               context: { slot: 'ai', apiKey: secret, nested: { key: secret } },
             })
