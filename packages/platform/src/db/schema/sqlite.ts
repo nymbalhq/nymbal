@@ -397,6 +397,9 @@ export const reviews = sqliteTable(
   (t) => ({
     productIdx: index('reviews_product_idx').on(t.productId),
     statusIdx: index('reviews_status_idx').on(t.moderationStatus),
+    pairUnique: uniqueIndex('reviews_product_customer_unique')
+      .on(t.productId, t.customerId)
+      .where(sql`${t.customerId} IS NOT NULL`),
   }),
 )
 

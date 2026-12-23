@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "reviews_product_customer_unique" ON "reviews" USING btree ("product_id","customer_id") WHERE "reviews"."customer_id" IS NOT NULL;
