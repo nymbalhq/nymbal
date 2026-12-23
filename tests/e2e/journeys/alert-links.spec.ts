@@ -20,7 +20,7 @@ import { noScript } from '../support/server-rendered'
 // The links in an alert email open a page with one button, on both templates. Opening the link, as a mail scanner or a
 // link preview does (a plain fetch, or a browser that runs the page's scripts), leaves the subscription as it was; the
 // press, a plain form POST to the page itself, confirms or stops the alert, with JavaScript on or off, and one press is
-// one POST. Each journey reads GET /api/capabilities and asserts the branch it reports (@capabilities): the Mailpit
+// one POST. A journey tagged @capabilities reads GET /api/capabilities and asserts the branch it reports: the Mailpit
 // store mails, so its links carry real tokens; the native store mails nothing, so its pages are pressed with a token
 // the store never issued.
 
@@ -337,37 +337,17 @@ test.describe('alert links behind a button', () => {
     ).toEqual([1, 0])
   })
 
-  test('AC-4: a double-click on an alert page’s button, and Enter on it then a click, whose second input lands while the first POST is held, each send one POST and end on the result @capabilities', async ({
+  // Kept in the browser because this form and its guard are the template's own and no unit test reaches them: Astro's is
+  // an inline script on a form that navigates, Next's a server action's disabled button.
+  test('AC-4: a double-click on an alert page’s button, and Enter on it then a click, whose second input lands while the first POST is held, each send one POST and end on the result', async ({
     page,
-    request,
-  }, testInfo) => {
-    test.setTimeout(150_000)
-    const caps = await storeCapabilities(request)
-    const delivering = isCustomProject(testInfo.project.name)
-    expect(delivers(caps), JSON.stringify(caps)).toBe(delivering)
-
-    // On the Mailpit store a real subscription's links; on the native store, tokens it never issued.
-    let pages: Array<{ href: string; result: string }>
-    if (delivering) {
-      const token = await adminToken(request)
-      const product = await ownProduct(request, token, 0)
-      const links = await subscribed(
-        request,
-        await mailbox(),
-        storefrontOrigin(testInfo),
-        address('once', randomUUID().slice(0, 8)),
-        product,
-      )
-      pages = [
-        { href: links.confirm.href, result: 'alert-confirmed' },
-        { href: links.unsubscribe.href, result: 'alert-unsubscribed' },
-      ]
-    } else {
-      pages = [CONFIRM, UNSUBSCRIBE].map((path) => ({
-        href: unknownLink(path),
-        result: 'alert-link-invalid',
-      }))
-    }
+  }) => {
+    test.setTimeout(90_000)
+    // Tokens the store never issued: the press and its POST are the same for any token, so the native store is enough.
+    const pages = [CONFIRM, UNSUBSCRIBE].map((path) => ({
+      href: unknownLink(path),
+      result: 'alert-link-invalid',
+    }))
 
     const gestures = ['double-click', 'Enter then click'] as const
     const cases = pages.flatMap((p) => gestures.map((gesture) => ({ ...p, gesture })))

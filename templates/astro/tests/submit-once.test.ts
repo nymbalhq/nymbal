@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import fc from 'fast-check'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { submitOnce } from '../src/lib/submit-once'
 
 // AC-1: `submitOnce(form, handler)`. For any number and kind of extra submits while one call is in flight, the handler
@@ -190,6 +190,117 @@ describe('AC-3: submitOnce releases a leaving lock when the browser restores the
         },
       ),
       { numRuns: 60 },
+    )
+  })
+})
+
+// The order page's two forms, wired by its script: the expired key's email prompt and "send me my order link". The
+// script runs against the page's own ids and names, with the client's two calls held open.
+
+const api = vi.hoisted(() => ({
+  get: (..._args: unknown[]): Promise<unknown> => Promise.resolve(),
+  requestLink: (..._args: unknown[]): Promise<unknown> => Promise.resolve(),
+}))
+vi.mock('../src/lib/client', () => ({
+  client: {
+    orders: {
+      get: (...args: unknown[]) => api.get(...args),
+      requestLink: (...args: unknown[]) => api.requestLink(...args),
+    },
+  },
+}))
+
+const ORDER = {
+  orderNumber: 'NYM-1001',
+  status: 'confirmed',
+  lineItems: [],
+  timeline: [],
+  subtotalMinor: 1200,
+  totalMinor: 1200,
+  currency: 'GBP',
+  shippingAddress: {
+    addressLine1: '1 Row',
+    city: 'Leeds',
+    region: 'WY',
+    postalCode: 'LS1',
+    country: 'GB',
+  },
+}
+
+/** The expired page's three views, as the page renders them, and its script run on them. */
+async function mountOrderPage(): Promise<void> {
+  history.replaceState(null, '', '/order/NYM-1001?key=k-1')
+  document.body.innerHTML = `
+    <div id="order-email-prompt">
+      <form id="order-email-form" data-order-number="NYM-1001">
+        <input name="email" /><button type="submit">Open order</button>
+      </form>
+    </div>
+    <div id="order-opened" hidden><p data-order-field="subtitle"></p></div>
+    <div id="order-not-found" hidden>
+      <form id="order-link-form">
+        <input name="orderNumber" /><input name="email" />
+        <button type="submit">Send me my order link</button>
+      </form>
+      <p data-testid="order-link-sent" hidden></p>
+    </div>
+  `
+  vi.resetModules()
+  await import('../src/scripts/order-access')
+}
+
+describe('AC-9: each form of the order page sends once', () => {
+  // Kills: a form of the page not wired through submitOnce, so a double click reads the order, or mails its link,
+  // twice.
+  it('AC-9: property: k = 2-6 submits of the email prompt, and of the link form, while the first call is held send one call each carrying what was typed, and the page then shows the order, and the sent note', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(extraArb, { minLength: 1, maxLength: 5 }),
+        fc.stringMatching(/^[a-z]{1,8}$/),
+        async (extras, user) => {
+          const email = `${user}@e2e.test`
+          await mountOrderPage()
+          const sent: unknown[][] = []
+          const answers: Deferred[] = []
+          const hold =
+            (name: string, answer?: unknown) =>
+            (...args: unknown[]) => {
+              sent.push([name, ...args])
+              const held = deferred()
+              answers.push(held)
+              return held.promise.then(() => answer)
+            }
+          api.get = hold('get', ORDER)
+          api.requestLink = hold('requestLink')
+
+          for (const id of ['order-email-form', 'order-link-form']) {
+            const form = document.getElementById(id) as HTMLFormElement
+            const button = form.querySelector('button') as HTMLButtonElement
+            for (const input of form.querySelectorAll('input')) {
+              input.value = input.name === 'email' ? email : ORDER.orderNumber
+            }
+            button.click()
+            for (const kind of extras) {
+              fire(kind, form, button)
+              await drainMicrotasks()
+            }
+            for (const held of answers.splice(0)) held.resolve(undefined)
+            await drainMicrotasks()
+          }
+
+          expect(sent, `${extras.length + 1} submits of each`).toEqual([
+            ['get', ORDER.orderNumber, { key: 'k-1', email }],
+            ['requestLink', { orderNumber: ORDER.orderNumber, email }],
+          ])
+          const hidden = (selector: string) => document.querySelector<HTMLElement>(selector)!.hidden
+          expect({
+            opened: !hidden('#order-opened'),
+            number: document.querySelector('[data-testid="order-number"]')?.textContent,
+            linkSent: !hidden('[data-testid="order-link-sent"]'),
+          }).toEqual({ opened: true, number: ORDER.orderNumber, linkSent: true })
+        },
+      ),
+      { numRuns: 20 },
     )
   })
 })

@@ -1,10 +1,10 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { mailbox } from '../support/alerts'
 import { isCustomProject, storeCapabilities } from '../support/capabilities'
 import { API_URL, csrf } from '../support/csrf'
 import { expect, test } from '../support/fixtures'
-import { apiSignInStatus, newShopper, requestsTo, type Shopper } from '../support/passwords'
+import { apiSignInStatus, newShopper, type Shopper } from '../support/passwords'
 import { formReady, signIn } from '../support/sign-in'
 import {
   forgotThroughApi,
@@ -70,23 +70,6 @@ async function askResend(page: Page, email: string): Promise<string> {
   const sent = page.getByTestId('resend-sent')
   await expect(sent).toBeVisible({ timeout: 10_000 })
   return (await sent.innerText()).trim()
-}
-
-/** Double-clicks `submit` and answers how many `method path` requests the page sent once it has settled. */
-async function doubleClicked(
-  page: Page,
-  submit: string,
-  method: string,
-  path: string,
-): Promise<number> {
-  const sent = requestsTo(page, method, path)
-  try {
-    await page.getByTestId(submit).dblclick()
-    await page.waitForLoadState('networkidle')
-    return sent.count()
-  } finally {
-    sent.stop()
-  }
 }
 
 test.describe('Sign-up confirmation', () => {
@@ -208,39 +191,5 @@ test.describe('Sign-up confirmation', () => {
     await forgotThroughApi(pending.email)
     const mails = await (await mailbox()).waitFor(pending.email, 2)
     expect(mails.filter(isVerifyMail).length, 'confirmation mails to the pending address').toBe(1)
-  })
-
-  test('AC-20: a double click on verify-submit and on resend-submit sends one request each @capabilities', async ({
-    page,
-    request,
-  }, testInfo) => {
-    test.setTimeout(120_000)
-    const policy = await policyOf(request, testInfo.project.name)
-    // A pending account's mailed link where the store confirms; elsewhere a token the store never issued.
-    const token =
-      policy === 'required'
-        ? await registerPending(newShopper('verify-once'))
-        : randomBytes(32).toString('base64url')
-
-    await page.goto(`${VERIFY_PATH}#token=${token}`)
-    await formReady(page, 'nymbal-verify-email')
-    const verifies = await doubleClicked(page, 'verify-submit', 'POST', '/api/auth/verify-email')
-
-    expect(verifies, 'verify requests for two clicks').toBe(1)
-    if (policy === 'required') await page.waitForURL(onAccountHome, { timeout: 15_000 })
-    else await expect(page.getByTestId('verify-invalid')).toBeVisible({ timeout: 10_000 })
-
-    await page.goto(VERIFY_PATH)
-    await formReady(page, 'nymbal-verify-email')
-    await page.getByTestId('resend-email').fill(`once-${randomUUID().slice(0, 8)}@e2e.test`)
-    const resends = await doubleClicked(
-      page,
-      'resend-submit',
-      'POST',
-      '/api/auth/resend-verification',
-    )
-
-    expect(resends, 'resend requests for two clicks').toBe(1)
-    await expect(page.getByTestId('resend-sent')).toBeVisible()
   })
 })
