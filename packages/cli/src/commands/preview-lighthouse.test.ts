@@ -248,7 +248,13 @@ async function preview(
   const watcher = watch(tmp, (_, name) => {
     if (typeof name === 'string' && name.startsWith('nymbal-preview-')) seen.add(name)
   })
-  const port = args.includes('--port') ? [] : ['--port', String(await freePort())]
+  // Both ports free ones: the default, 4321, is another run's to take between the check and the start.
+  const port = [
+    ...(args.includes('--port') ? [] : ['--port', String(await freePort())]),
+    ...(args.includes('--storefront-port') || args.includes('--api-only')
+      ? []
+      : ['--storefront-port', String(await freePort())]),
+  ]
   const child = spawn(process.execPath, [CLI_BIN, 'preview', ...args, ...port], {
     cwd: opts.cwd,
     env: cliEnv({ TMPDIR: tmp, ...opts.env }),
@@ -322,7 +328,13 @@ async function previewInProcess(
   const watcher = watch(tmp, (_, name) => {
     if (typeof name === 'string' && name.startsWith('nymbal-preview-')) seen.add(name)
   })
-  const port = args.includes('--port') ? [] : ['--port', String(await freePort())]
+  // Both ports free ones: the default, 4321, is another run's to take between the check and the start.
+  const port = [
+    ...(args.includes('--port') ? [] : ['--port', String(await freePort())]),
+    ...(args.includes('--storefront-port') || args.includes('--api-only')
+      ? []
+      : ['--storefront-port', String(await freePort())]),
+  ]
   const run = await runInProcess(['preview', ...args, ...port], {
     cwd: opts.cwd,
     env: cliEnv({ TMPDIR: tmp, ...opts.env }),

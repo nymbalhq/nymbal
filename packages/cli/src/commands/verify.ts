@@ -25,7 +25,7 @@ import {
 } from '../utils/throwaway.js'
 import { getCliVersion } from '../utils/version.js'
 import { runJourney } from '../verify/journey.js'
-import { defaultStorefrontPort, storefrontEnv } from './dev.js'
+import { preferredStorefrontPort, storefrontEnv } from './dev.js'
 import { resolveMigrations } from './migrate.js'
 import { previewConfig } from './preview-config.js'
 import {
@@ -84,7 +84,11 @@ async function runVerify(): Promise<void> {
     if ('error' in storefront) throw new Error(storefront.error)
 
     const apiPort = await freePortFrom(config.http.port)
-    const storefrontPort = await freePortFrom(defaultStorefrontPort(config.template), [apiPort])
+    const storefrontPort = await freePortFrom(
+      preferredStorefrontPort(config.template, undefined, process.env),
+      [apiPort],
+      ': set a free one with NYMBAL_STOREFRONT_PORT',
+    )
     const apiUrl = `http://127.0.0.1:${apiPort}`
     const storefrontUrl = `http://127.0.0.1:${storefrontPort}`
 

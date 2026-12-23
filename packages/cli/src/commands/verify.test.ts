@@ -183,11 +183,13 @@ async function verify(
   cwd: string,
   env: Record<string, string | undefined>,
   opts: { signal?: NodeJS.Signals } = {},
-): Promise<VerifyRun & { tmp: string }> {
+): Promise<VerifyRun & { tmp: string; storefrontPort: number }> {
   const tmp = tempDir('verify-tmpdir-')
+  // A free storefront port: the default, 4321, is another run's to take between the check and the start.
+  const storefrontPort = await freePort()
   const child = spawn(process.execPath, [CLI_BIN, 'verify'], {
     cwd,
-    env: verifyEnv(tmp, env),
+    env: verifyEnv(tmp, { NYMBAL_STOREFRONT_PORT: String(storefrontPort), ...env }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -217,6 +219,7 @@ async function verify(
     dirsWhenSignalled,
     dirsAfter: verifyDirs(tmp),
     tmp,
+    storefrontPort,
   }
 }
 
@@ -259,7 +262,7 @@ function leftBehind(project: Project, run: VerifyRun) {
 
 describe('a store that works, adding 20 % GB tax on top of its prices', () => {
   let project: Project
-  let run: VerifyRun
+  let run: Awaited<ReturnType<typeof verify>>
   let stand: StandIn
 
   beforeAll(async () => {
@@ -290,6 +293,7 @@ describe('a store that works, adding 20 % GB tax on top of its prices', () => {
     const report = stand.report()
     expect(report, 'the storefront stand-in never started').not.toBeNull()
     expect(report!.apiUrl).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/)
+    expect(report!.port, 'the port NYMBAL_STOREFRONT_PORT names').toBe(run.storefrontPort)
     const apiPort = Number(new URL(report!.apiUrl!).port)
     expect([await refuses(apiPort), await refuses(report!.port)]).toEqual([true, true])
     expect(run.dirsAfter).toEqual([])

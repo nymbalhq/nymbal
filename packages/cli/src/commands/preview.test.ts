@@ -170,7 +170,13 @@ async function preview<T = undefined>(
   const tmp = mkdtempSync(join(tmpdir(), 'preview-tmpdir-'))
   scratch.push(tmp)
   // A port of its own unless the case names one: config's 3001 is shared by every CLI file running beside this one.
-  const port = args.includes('--port') ? [] : ['--port', String(await freePort())]
+  // Both ports free ones: the default, 4321, is another run's to take between the check and the start.
+  const port = [
+    ...(args.includes('--port') ? [] : ['--port', String(await freePort())]),
+    ...(args.includes('--storefront-port') || args.includes('--api-only')
+      ? []
+      : ['--storefront-port', String(await freePort())]),
+  ]
   const child = spawn(process.execPath, [CLI_BIN, 'preview', ...args, ...port], {
     cwd: opts.cwd,
     env: cliEnv({ TMPDIR: tmp, ...opts.env }),
