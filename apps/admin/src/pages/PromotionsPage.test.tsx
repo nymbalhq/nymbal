@@ -1046,3 +1046,155 @@ describe('a delete is reported as the server answered it', () => {
     expect(screen.queryByTestId(`admin-promotions-row-${TEN.id}`), 'the other row').not.toBeNull()
   })
 })
+
+const EXPIRY_REFUSAL =
+  'Enter the expiry as a full date and time with a four-digit year, or clear it.'
+
+/** Opens the Edit dialog of `p`, sets its cap to 7 (an edit that leaves the expiry alone), saves, and returns the
+ * PATCH body once sent. */
+async function saveCapOnlyEdit(p: AdminPromotion): Promise<{ expiresAt: unknown }> {
+  const api = fakeApi([p])
+  const user = userEvent.setup()
+  const { unmount } = renderPage()
+  try {
+    await rowOf(p.id)
+    await user.click(editOf(p.id))
+    await screen.findByTestId('admin-promotion-dialog')
+    await typeInto(user, 'cap', '7')
+    await user.click(field('save'))
+    await waitFor(() => expect(api.of('PATCH')).toHaveLength(1))
+    return api.of('PATCH')[0]!.body as { expiresAt: unknown }
+  } finally {
+    unmount()
+    vi.unstubAllGlobals()
+  }
+}
+
+const STORED = (id: string, expiresAt: string) =>
+  promotion({ id, code: 'KEEPEXPIRY', expiresAt, usageCap: 5 })
+
+describe('an expiry the merchant did not change is sent back as stored', () => {
+  // Kills: the stored expiry round-tripped through the minute-long input text, which drops its seconds and milliseconds.
+  it('AC-6: property: an edit that leaves the field alone sends expiresAt equal to the stored string, whatever its seconds and milliseconds', async () => {
+    const minute = 60_000
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({
+          min: Date.parse('2027-01-01T00:00:00.000Z') / minute,
+          max: Date.parse('2099-12-31T23:00:00.000Z') / minute,
+        }),
+        fc.integer({ min: 0, max: minute - 1 }),
+        async (minutes, withinMs) => {
+          const stored = new Date(minutes * minute + withinMs).toISOString()
+          const body = await saveCapOnlyEdit(STORED('promo-keep', stored))
+          expect(body.expiresAt, `stored ${stored}`).toBe(stored)
+        },
+      ),
+      {
+        numRuns: 6,
+        endOnFailure: true,
+        examples: [[Date.parse('2099-03-10T20:10:00.000Z') / minute, 37_123]],
+      },
+    )
+  }, 60_000)
+
+  // Kills: the field's local text parsed back as the first of the two 01:30s, which moves the expiry an hour earlier.
+  it('AC-6: in Europe/London, an untouched expiry in the repeated autumn hour is sent back as stored', async () => {
+    const stored = '2026-10-25T01:30:00.000Z'
+    process.env.TZ = 'Europe/London'
+    try {
+      const clockGoesBack = new Date('2026-10-25T00:30:00.000Z')
+      expect(localInput(clockGoesBack.toISOString()), 'the zone repeats 01:30 that night').toBe(
+        localInput(stored),
+      )
+      const body = await saveCapOnlyEdit(STORED('promo-autumn', stored))
+      expect(body.expiresAt).toBe(stored)
+    } finally {
+      process.env.TZ = ZONE
+    }
+  }, 20_000)
+
+  // Kills: an untouched expiry past year 9999 read back through `new Date(text)`, which throws before the save.
+  it('AC-6: an untouched expiry past year 9999 is sent back as stored', async () => {
+    const stored = new Date(Date.UTC(12026, 0, 1, 10, 0, 0)).toISOString()
+    expect(stored.startsWith('+012026-'), stored).toBe(true)
+    const body = await saveCapOnlyEdit(STORED('promo-far', stored))
+    expect(body.expiresAt).toBe(stored)
+  }, 20_000)
+
+  // Kills: the stored value sent over a change the merchant made.
+  it('AC-6: property: an edit of a four-digit-year expiry to another minute sends the new instant', async () => {
+    const minute = 60_000
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({
+          min: Date.parse('2027-01-01T00:00:00.000Z') / minute,
+          max: Date.parse('2099-01-01T00:00:00.000Z') / minute,
+        }),
+        fc.integer({ min: 0, max: minute - 1 }),
+        fc.integer({ min: 1, max: 60 * 24 * 365 }),
+        async (minutes, withinMs, laterMinutes) => {
+          const stored = new Date(minutes * minute + withinMs).toISOString()
+          const typed = localInput(new Date((minutes + laterMinutes) * minute).toISOString())
+          const p = STORED('promo-move', stored)
+          const api = fakeApi([p])
+          const user = userEvent.setup()
+          const { unmount } = renderPage()
+          try {
+            await rowOf(p.id)
+            await user.click(editOf(p.id))
+            await screen.findByTestId('admin-promotion-dialog')
+            setExpires(typed)
+            await user.click(field('save'))
+            await waitFor(() => expect(api.of('PATCH')).toHaveLength(1))
+            const body = api.of('PATCH')[0]!.body as { expiresAt: unknown }
+            expect(body.expiresAt, `stored ${stored}, typed ${typed}`).toBe(
+              new Date(typed).toISOString(),
+            )
+            expect(body.expiresAt).not.toBe(stored)
+          } finally {
+            unmount()
+            vi.unstubAllGlobals()
+          }
+        },
+      ),
+      { numRuns: 6, endOnFailure: true },
+    )
+  }, 60_000)
+})
+
+describe('an expiry the page cannot read is refused in the dialog', () => {
+  // Kills: `toISOString` throwing on a five-digit year, so Save does nothing and says nothing.
+  it('AC-7: an expiry of 12026-01-01T10:00 shows the expiry sentence and sends nothing; correcting the year then saves it', async () => {
+    const api = fakeApi([TEN])
+    const user = userEvent.setup()
+    renderPage()
+    await rowOf(TEN.id)
+    await openNew(user, api)
+    await fillForm(user, {
+      code: 'FARYEAR',
+      kind: 'Percent',
+      value: '10',
+      expires: '12026-01-01T10:00',
+    })
+    expect(field('expires').value, 'jsdom keeps the five-digit year').toBe('12026-01-01T10:00')
+    await user.click(field('save'))
+
+    await waitFor(() =>
+      expect(text(screen.queryByTestId('admin-promotion-error'))).toBe(EXPIRY_REFUSAL),
+    )
+    await aTurn()
+    expect(api.writes(), 'writes after the refusal').toEqual([])
+
+    const corrected = '2026-01-01T10:00'
+    setExpires(corrected)
+    await user.click(field('save'))
+    await waitFor(() => expect(api.of('POST')).toHaveLength(1))
+    expect((api.of('POST')[0]!.body as { expiresAt: unknown }).expiresAt).toBe(
+      new Date(corrected).toISOString(),
+    )
+    await waitFor(() =>
+      expect(text(screen.getByTestId('admin-promotions-result'))).toBe('Created FARYEAR'),
+    )
+  })
+})

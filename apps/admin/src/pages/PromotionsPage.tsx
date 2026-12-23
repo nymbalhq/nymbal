@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Plus, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -96,8 +96,33 @@ function formOf(p: AdminPromotion | null, currency: string): FormValues {
   }
 }
 
+const EXPIRY_REFUSAL =
+  'Enter the expiry as a full date and time with a four-digit year, or clear it.'
+
+interface ExpiryState {
+  /** The browser holds text it cannot read as a value, such as a date with no time; the value then reads ''. */
+  halfTyped: boolean
+  /** The field's text when the dialog opened. */
+  opened: string
+  /** The stored expiry, sent back as it is while the field is untouched: its text holds only whole local minutes. */
+  stored: string | null
+}
+
+function expiryOf(text: string, state: ExpiryState): string | null | undefined {
+  if (state.halfTyped) return undefined
+  if (text === state.opened) return state.stored
+  if (text === '') return null
+  if (!/^\d{4}-/.test(text)) return undefined
+  const at = new Date(text)
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString()
+}
+
 /** The fields the form's text spells, or the sentence for the first value it cannot read. */
-function fieldsOf(form: FormValues, currency: string): PromotionFields | string {
+function fieldsOf(
+  form: FormValues,
+  currency: string,
+  expiry: ExpiryState,
+): PromotionFields | string {
   const amountRefusal = `Enter an amount in ${currency}.`
   let percentBps: number | null = null
   let amountOffMinor: number | null = null
@@ -119,6 +144,8 @@ function fieldsOf(form: FormValues, currency: string): PromotionFields | string 
     if (!/^\d+$/.test(cap) || Number(cap) < 1) return 'Enter a whole number of uses, 1 or more.'
     usageCap = Number(cap)
   }
+  const expiresAt = expiryOf(form.expires, expiry)
+  if (expiresAt === undefined) return EXPIRY_REFUSAL
   return {
     code: form.code.trim(),
     kind: form.kind,
@@ -127,7 +154,7 @@ function fieldsOf(form: FormValues, currency: string): PromotionFields | string 
     // The server needs a currency for a fixed amount and for a minimum; it is always the store's.
     currency: form.kind === 'fixed' || minimumSubtotalMinor !== null ? currency : null,
     minimumSubtotalMinor,
-    expiresAt: form.expires === '' ? null : new Date(form.expires).toISOString(),
+    expiresAt,
     usageCap,
     active: form.active,
   }
@@ -151,14 +178,20 @@ function PromotionDialog({
   onSaved,
   onClose,
 }: PromotionDialogProps) {
-  const [form, setForm] = useState(() => formOf(editing, currency))
+  const [opened] = useState(() => formOf(editing, currency))
+  const [form, setForm] = useState(opened)
+  const expiresRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setForm((f) => ({ ...f, [key]: value }))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const fields = fieldsOf(form, currency)
+    const fields = fieldsOf(form, currency, {
+      halfTyped: expiresRef.current?.validity.badInput ?? false,
+      opened: opened.expires,
+      stored: editing?.expiresAt ?? null,
+    })
     if (typeof fields === 'string') {
       setError(fields)
       return
@@ -236,6 +269,7 @@ function PromotionDialog({
               <Label htmlFor="promotion-expires">Expires (optional)</Label>
               <Input
                 id="promotion-expires"
+                ref={expiresRef}
                 type="datetime-local"
                 value={form.expires}
                 onChange={(e) => set('expires', e.target.value)}

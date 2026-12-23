@@ -552,3 +552,118 @@ async function expectInside(
     )
     .toEqual({ dialogInViewport: true, buttonInViewport: true, buttonInCard: true })
 }
+
+test.describe('An expiry the browser holds half-typed', () => {
+  const REFUSAL = 'Enter the expiry as a full date and time with a four-digit year, or clear it.'
+  // Day and month match, so the date reads the same in either segment order; 10:30 in a 12 or a 24 hour clock.
+  const LOCAL = '2030-10-10T10:30'
+
+  interface ExpiringPromotion {
+    id: string
+    code: string
+    expiresAt: string | null
+  }
+
+  async function expiring(request: APIRequestContext, token: string): Promise<ExpiringPromotion[]> {
+    const res = await request.get(`${API_URL}/api/admin/promotions?limit=200`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(res.status(), `GET /api/admin/promotions: ${await res.text()}`).toBe(200)
+    return ((await res.json()) as { data: ExpiringPromotion[] }).data
+  }
+
+  /** The expiry field focused on its first segment, then `tabs` segments on: month or day, day or month, year, hour. */
+  async function toSegment(page: Page, tabs: number): Promise<void> {
+    await page.getByTestId('admin-promotion-expires').focus()
+    for (let i = 0; i < tabs; i += 1) await page.keyboard.press('Tab')
+  }
+
+  test('AC-4: a new code with a date and no time is refused with the expiry sentence and not created, the date kept; with the time added it is created once, expiring at that local instant', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    const token = await adminToken(request)
+    const code = `E2E-HALF-${randomUUID().slice(0, 8)}`.toUpperCase()
+
+    await signInAsAdmin(page)
+    await page.goto('promotions')
+    await page.getByTestId('admin-promotions-new').click({ timeout: 15_000 })
+    await expect(page.getByTestId('admin-promotion-dialog')).toBeVisible()
+    await page.getByTestId('admin-promotion-code').fill(code)
+    await chooseKind(page, 'Percent')
+    await page.getByTestId('admin-promotion-value').fill('10')
+    await toSegment(page, 0)
+    await page.keyboard.type('10102030')
+    const expires = page.getByTestId('admin-promotion-expires')
+    await expect(expires, 'a date with no time reads as no value').toHaveValue('')
+
+    const posts = watchWrites(page, 'POST')
+    await page.getByTestId('admin-promotion-save').click()
+    await expect(page.getByTestId('admin-promotion-error')).toHaveText(REFUSAL, { timeout: 10_000 })
+    await posts.settled()
+    expect(posts.sent(), 'POSTs after the refusal').toBe(0)
+    expect((await expiring(request, token)).filter((p) => p.code === code)).toEqual([])
+
+    await toSegment(page, 3)
+    await page.keyboard.type('1030AM')
+    await expect(expires, 'the kept date with the time added').toHaveValue(LOCAL)
+    await page.getByTestId('admin-promotion-save').click()
+    await expect(page.getByTestId('admin-promotions-result')).toHaveText(`Created ${code}`, {
+      timeout: 15_000,
+    })
+    await posts.settled()
+
+    const instant = await page.evaluate((local) => new Date(local).toISOString(), LOCAL)
+    expect(
+      (await expiring(request, token)).filter((p) => p.code === code).map((p) => p.expiresAt),
+    ).toEqual([instant])
+  })
+
+  test('AC-5: an edit with only the expiry’s hour deleted is refused with the expiry sentence and sends no PATCH, the stored expiry kept; the field cleared whole then saves no expiry', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    const token = await adminToken(request)
+    const code = `E2E-HOUR-${randomUUID().slice(0, 8)}`.toUpperCase()
+
+    await signInAsAdmin(page)
+    const stored = await page.evaluate((local) => new Date(local).toISOString(), LOCAL)
+    const res = await request.post(`${API_URL}/api/admin/promotions`, {
+      headers: { ...(await csrf(request)), authorization: `Bearer ${token}` },
+      data: { code, kind: 'percent', percentBps: 1000, expiresAt: stored },
+    })
+    expect(res.status(), `POST /api/admin/promotions: ${await res.text()}`).toBe(201)
+    const made = ((await res.json()) as { data: ExpiringPromotion }).data
+    const storedExpiry = made.expiresAt
+
+    await page.goto('promotions')
+    await page.getByTestId(`admin-promotions-edit-${made.id}`).click({ timeout: 15_000 })
+    const expires = page.getByTestId('admin-promotion-expires')
+    await expect(expires).toHaveValue(LOCAL)
+
+    await toSegment(page, 3)
+    await page.keyboard.press('Backspace')
+    await expect(expires, 'a field missing its hour reads as no value').toHaveValue('')
+    const patches = watchWrites(page, 'PATCH')
+    await page.getByTestId('admin-promotion-save').click()
+    await expect(page.getByTestId('admin-promotion-error')).toHaveText(REFUSAL, { timeout: 10_000 })
+    await patches.settled()
+    expect(patches.sent(), 'PATCHes after the refusal').toBe(0)
+    expect(
+      (await expiring(request, token)).filter((p) => p.id === made.id).map((p) => p.expiresAt),
+    ).toEqual([storedExpiry])
+
+    await expires.fill('')
+    await page.getByTestId('admin-promotion-save').click()
+    await expect(page.getByTestId('admin-promotions-result')).toHaveText(`Saved ${code}`, {
+      timeout: 15_000,
+    })
+    await patches.settled()
+    expect(patches.sent(), 'PATCHes of the cleared field').toBe(1)
+    expect(
+      (await expiring(request, token)).filter((p) => p.id === made.id).map((p) => p.expiresAt),
+    ).toEqual([null])
+  })
+})

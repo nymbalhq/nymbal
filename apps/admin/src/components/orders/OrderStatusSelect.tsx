@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Select,
@@ -56,6 +56,17 @@ function offeredStatuses(
   return fulfilmentMoves(currentStatus, payment).filter(
     (status) => status !== 'confirmed' && !(status === 'cancelled' && capturedMinor > 0),
   )
+}
+
+/**
+ * A printable key on the closed trigger would go to Radix typeahead, which picks the matching option and so posts a
+ * move. Its default is prevented so Radix skips it, and it still reaches the page shortcuts. Space opens the list;
+ * modified keys are the browser's.
+ */
+function blockTypeahead(e: KeyboardEvent<HTMLButtonElement>) {
+  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault()
+  }
 }
 
 export function OrderStatusSelect({
@@ -121,6 +132,7 @@ export function OrderStatusSelect({
           <SelectTrigger
             className={cn('w-44 h-8 text-xs', isPending && 'opacity-50')}
             aria-label="Order status"
+            onKeyDown={blockTypeahead}
             data-testid={tid('order', 'status-select')}
           >
             <SelectValue />
