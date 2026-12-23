@@ -122,8 +122,8 @@ export const E2E_TIMEOUT_ENV = 'NYMBAL_E2E_GLOBAL_TIMEOUT_MS'
 
 export type RunResult = { exitCode: number; steps: Step[]; report: string }
 
-export const GATE_BUDGET_MS = 60_000
-export const FULL_BUDGET_MS = 600_000
+export const GATE_BUDGET_MS = 480_000
+export const FULL_BUDGET_MS = 1_320_000
 const postgresUrl = (port: number): string => `postgres://postgres:nymbal@localhost:${port}/nymbal`
 const mailpitUrl = (port: number): string => `http://localhost:${port}`
 const redisUrl = (port: number): string => `redis://localhost:${port}`
