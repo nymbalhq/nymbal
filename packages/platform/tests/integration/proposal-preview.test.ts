@@ -159,8 +159,10 @@ function expectedProductChanges(now: AdminProduct, args: Record<string, unknown>
   }
   const entries = (args['variants'] ?? []) as Array<{
     id: string
-    priceMinor: number
+    priceMinor?: number
     compareAtPriceMinor?: number | null
+    gtin?: string | null
+    weightGrams?: number | null
   }>
   for (const entry of entries) {
     const variant = now.variants.find((v) => v.id === entry.id)
@@ -168,14 +170,17 @@ function expectedProductChanges(now: AdminProduct, args: Record<string, unknown>
       changes.push(expect.objectContaining({ label: `Variant ${entry.id}`, current: null }))
       continue
     }
-    changes.push(
-      expect.objectContaining({
-        label: `Price of ${variant.name}`,
-        kind: 'money',
-        current: variant.priceMinor,
-        proposed: entry.priceMinor,
-      }),
-    )
+    // An entry with no price leaves the price alone, so the preview has no row for it.
+    if ('priceMinor' in entry) {
+      changes.push(
+        expect.objectContaining({
+          label: `Price of ${variant.name}`,
+          kind: 'money',
+          current: variant.priceMinor,
+          proposed: entry.priceMinor,
+        }),
+      )
+    }
     if ('compareAtPriceMinor' in entry) {
       changes.push(
         expect.objectContaining({
@@ -186,12 +191,33 @@ function expectedProductChanges(now: AdminProduct, args: Record<string, unknown>
         }),
       )
     }
+    if ('gtin' in entry) {
+      changes.push(
+        expect.objectContaining({
+          label: `GTIN of ${variant.name}`,
+          kind: 'value',
+          current: variant.gtin ?? null,
+          proposed: entry.gtin,
+        }),
+      )
+    }
+    if ('weightGrams' in entry) {
+      changes.push(
+        expect.objectContaining({
+          label: `Weight of ${variant.name} (g)`,
+          kind: 'value',
+          current: variant.weightGrams,
+          proposed: entry.weightGrams,
+        }),
+      )
+    }
   }
   return changes
 }
 
 describe('AC-11: a pending proposal is read with what it would change, from the store as it is', () => {
-  it('AC-11: property: for any product update (any subset of the body, any variant prices and compare-at prices, a variant of another product among them), after another price may have been saved, the preview names the product and holds one change per field set, current as GET /api/admin/products/:id answers at that moment and proposed from the arguments, collections as counts with changed; the rest of the body equals the list’s item and the GET changes nothing', async () => {
+  // Kills: a price row for an entry with no price, which reads as the price becoming none.
+  it('AC-11, AC-14: property: for any product update (any subset of the body, any variant entries, each with or without its price, compare-at price, GTIN and weight, a variant of another product among them), after another price may have been saved, the preview names the product and holds one change per field set and none for a field left out, current as GET /api/admin/products/:id answers at that moment and proposed from the arguments, collections as counts with changed; the rest of the body equals the list’s item and the GET changes nothing', async () => {
     const start = await data<AdminProduct>(`/api/admin/products/${productId}`)
     const text = fc.string({ maxLength: 160 })
     const media = fc.array(
@@ -208,8 +234,10 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
           id: fc.constant(id),
           priceMinor: fc.nat(100_000),
           compareAtPriceMinor: fc.option(fc.nat(100_000), { nil: null }),
+          gtin: fc.constantFrom(null, '4006381333931', '036000291452'),
+          weightGrams: fc.option(fc.nat(100_000), { nil: null }),
         },
-        { requiredKeys: ['id', 'priceMinor'] },
+        { requiredKeys: ['id'] },
       )
     const body = fc.record(
       {
@@ -262,7 +290,21 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
           expect(await storeState(store.raw)).toEqual(stateBefore)
         },
       ),
-      { numRuns: 30 },
+      {
+        numRuns: 30,
+        // Whatever the runs reach: one entry with no price beside one with it.
+        examples: [
+          [
+            {
+              variants: [
+                { id: start.variants[0]!.id, gtin: '4006381333931', weightGrams: 250 },
+                { id: start.variants[1]!.id, priceMinor: 1900 },
+              ],
+            },
+            undefined,
+          ],
+        ],
+      },
     )
   }, 240_000)
 

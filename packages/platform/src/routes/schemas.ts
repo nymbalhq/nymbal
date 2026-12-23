@@ -226,11 +226,11 @@ const productVariant = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   gtin: gtin.nullable().optional(),
 })
-/** A variant's prices, GTIN and weight in a product update: an omitted compare-at price, GTIN or weight keeps the
- *  stored one, null clears it. */
+/** A variant's prices, GTIN and weight in a product update: each omitted keeps the stored one; null clears a
+ *  compare-at price, GTIN or weight, and a price is never null. */
 const variantPrices = z.object({
   id,
-  priceMinor: money.min(0),
+  priceMinor: money.min(0).optional(),
   compareAtPriceMinor: money.min(0).nullable().optional(),
   gtin: gtin.nullable().optional(),
   weightGrams,

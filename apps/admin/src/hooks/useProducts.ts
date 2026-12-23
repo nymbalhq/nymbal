@@ -40,11 +40,9 @@ export function useCreateProduct() {
   })
 }
 
-/** The update's body: a variant is its id, prices, GTIN and weight, the only fields the update writes. */
+/** The update's body: a variant is its id and the price, GTIN or weight to write; a field left out keeps its value. */
 export type ProductPatch = Omit<Partial<ProductSnapshot>, 'variants'> & {
-  variants?: Array<
-    Pick<Variant, 'id' | 'priceMinor' | 'compareAtPriceMinor' | 'gtin' | 'weightGrams'>
-  >
+  variants?: Array<Pick<Variant, 'id'> & Partial<Pick<Variant, 'priceMinor' | 'gtin' | 'weightGrams'>>>
 }
 
 export function useUpdateProduct() {

@@ -136,6 +136,8 @@ describe('the product editor’s price in the store currency', () => {
         fc.integer({ min: 0, max: 10_000_000 }),
         fc.integer({ min: 0, max: 10_000_000 }),
         async (currency, storedMinor, typedMinor) => {
+          // The price shown set again is no edit, and a Save with no edit sends nothing.
+          fc.pre(typedMinor !== storedMinor)
           const stored = product(storedMinor)
           const api = fakeApi({ currency }, stored)
           const view = renderEditor(stored.slug)

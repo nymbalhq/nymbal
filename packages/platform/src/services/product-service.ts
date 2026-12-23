@@ -42,11 +42,11 @@ export interface ProductCreateInput {
   >
 }
 
-/** A variant's prices, GTIN and weight: `compareAtPriceMinor`, `gtin` or `weightGrams` omitted keeps the stored one,
- *  null clears it (a GTIN of '' too). */
+/** A variant's prices, GTIN and weight: each omitted keeps the stored one; null clears a compare-at price, GTIN or
+ *  weight (a GTIN of '' too). */
 export interface VariantPriceInput {
   id: string
-  priceMinor: number
+  priceMinor?: number
   compareAtPriceMinor?: number | null
   gtin?: string | null
   weightGrams?: number | null
@@ -264,6 +264,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
         }
         for (const item of input.variants ?? []) {
           const before = current.get(item.id)!
+          const priceMinor = item.priceMinor ?? before.priceMinor
           const compareAtPriceMinor =
             item.compareAtPriceMinor === undefined
               ? before.compareAtPriceMinor
@@ -272,11 +273,11 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
           const gtin = item.gtin === undefined ? storedGtin : item.gtin || null
           const weightGrams = item.weightGrams === undefined ? before.weightGrams : item.weightGrams
           const repriced =
-            item.priceMinor !== before.priceMinor ||
+            priceMinor !== before.priceMinor ||
             compareAtPriceMinor !== before.compareAtPriceMinor
           if (!repriced && gtin === storedGtin && weightGrams === before.weightGrams) continue
           await repos.variant.update(tx, item.id, {
-            priceMinor: item.priceMinor,
+            priceMinor,
             compareAtPriceMinor,
             gtin,
             weightGrams,
@@ -284,7 +285,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
           })
           current.set(item.id, {
             ...before,
-            priceMinor: item.priceMinor,
+            priceMinor,
             compareAtPriceMinor,
             gtin,
             weightGrams,
@@ -294,7 +295,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
             productId: product.id,
             variantId: item.id,
             previousPriceMinor: before.priceMinor,
-            priceMinor: item.priceMinor,
+            priceMinor,
             previousCompareAtPriceMinor: before.compareAtPriceMinor,
             compareAtPriceMinor,
             currency,

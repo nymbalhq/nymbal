@@ -356,6 +356,13 @@ describe('previewOf: product.update of a brand and GTINs', () => {
     ])
     expect(withoutGtin).toEqual(withGtin.filter((c) => !c.label.startsWith('GTIN of ')))
   })
+
+  it('a variants entry with no price lists only the fields it holds, no price row', async () => {
+    const small = branded.variants[1]!
+    expect(await rows({ variants: [{ id: small.id, gtin: GTIN_B }] })).toEqual([
+      { label: `GTIN of ${small.name}`, kind: 'value', current: null, proposed: GTIN_B },
+    ])
+  })
 })
 
 describe('previewOf: inventory.adjust', () => {

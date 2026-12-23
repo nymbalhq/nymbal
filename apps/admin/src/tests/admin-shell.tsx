@@ -1,4 +1,4 @@
-import { render, type RenderResult } from '@testing-library/react'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
@@ -20,6 +20,7 @@ const AT = '2026-10-20T10:00:00.000Z'
 export interface ShellData {
   orders: Array<ReturnType<typeof orderIn>>
   products: unknown[]
+  categories: unknown[]
   customers: unknown[]
   inventory: unknown[]
 }
@@ -100,7 +101,7 @@ export interface ShellApi extends ShellData {
   requests: ShellRequest[]
 }
 
-/** The product fields the server's update writes (never the slug or the id); of the variants, only their prices. */
+/** The product fields the server's update writes: never the slug or the id. */
 const WRITTEN = [
   'name',
   'description',
@@ -111,9 +112,18 @@ const WRITTEN = [
   'seoDescription',
   'media',
   'metadata',
+  'brand',
+  'taxCode',
+  'categoryIds',
 ]
+/** The fields it writes of each variant the body names; one left out keeps the stored value. */
+const WRITTEN_OF_A_VARIANT = ['priceMinor', 'compareAtPriceMinor', 'gtin', 'weightGrams']
 
-type Seeded = { id: string; slug: string; name?: string; variants?: Array<{ id: string; priceMinor: number }> }
+type SeededVariant = { id: string } & Record<string, unknown>
+type Seeded = { id: string; slug: string; name?: string; variants?: SeededVariant[] }
+
+const only = (fields: readonly string[], sent: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(sent).filter(([field]) => fields.includes(field)))
 
 /**
  * Stubs fetch with the admin API the shell and the list pages read; the lists ignore filters. A product's detail is
@@ -124,6 +134,7 @@ export function fakeShellApi(seed: Partial<ShellData> = {}): ShellApi {
   const data: ShellApi = {
     orders: [],
     products: [],
+    categories: [],
     customers: [],
     inventory: [],
     ...seed,
@@ -151,14 +162,13 @@ export function fakeShellApi(seed: Partial<ShellData> = {}): ShellApi {
     if (one && method === 'PATCH') {
       const current = find(decodeURIComponent(one[1]!))
       if (!current) return json({ error: { code: 'product.not_found', message: 'Product not found' } }, 404)
-      const sent = body as Record<string, unknown> & { variants?: Array<{ id: string; priceMinor: number }> }
-      const written = Object.fromEntries(Object.entries(sent).filter(([field]) => WRITTEN.includes(field)))
+      const sent = body as Record<string, unknown> & { variants?: SeededVariant[] }
       const next: Seeded = {
         ...current,
-        ...written,
+        ...only(WRITTEN, sent),
         variants: (current.variants ?? []).map((v) => ({
           ...v,
-          priceMinor: sent.variants?.find((p) => p.id === v.id)?.priceMinor ?? v.priceMinor,
+          ...only(WRITTEN_OF_A_VARIANT, sent.variants?.find((entry) => entry.id === v.id) ?? {}),
         })),
       }
       data.products = products().map((p) => (p.id === current.id ? next : p))
@@ -179,6 +189,8 @@ export function fakeShellApi(seed: Partial<ShellData> = {}): ShellApi {
         return json({ data: data.orders, meta: { total: data.orders.length } })
       case '/api/admin/products':
         return json({ data: data.products, meta: { total: data.products.length } })
+      case '/api/admin/categories':
+        return json({ data: data.categories })
       case '/api/admin/customers':
         return json({ data: { customers: data.customers } })
       case '/api/admin/inventory':
@@ -209,6 +221,24 @@ export function fakeShellApi(seed: Partial<ShellData> = {}): ShellApi {
     }
   })
   return data
+}
+
+/** Holds every PATCH until `release`, as a slow server would; `waiting` counts those sent so far. */
+export function holdPatches() {
+  const answer = globalThis.fetch
+  let open!: () => void
+  const released = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  let waiting = 0
+  vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+    if ((init.method ?? 'GET').toUpperCase() === 'PATCH') {
+      waiting += 1
+      await released
+    }
+    return answer(input, init)
+  })
+  return { waiting: () => waiting, release: () => act(async () => open()) }
 }
 
 function Stand({ name }: { name: string }) {

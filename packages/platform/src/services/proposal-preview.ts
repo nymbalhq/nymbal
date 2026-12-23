@@ -89,12 +89,14 @@ function productChanges(product: ProductSnapshot, args: Rec): ProposalChange[] {
       })
       continue
     }
-    changes.push({
-      label: `Price of ${variant.name}`,
-      kind: 'money',
-      current: variant.priceMinor,
-      proposed: valueOf(entry['priceMinor']),
-    })
+    if ('priceMinor' in entry) {
+      changes.push({
+        label: `Price of ${variant.name}`,
+        kind: 'money',
+        current: variant.priceMinor,
+        proposed: valueOf(entry['priceMinor']),
+      })
+    }
     if ('compareAtPriceMinor' in entry) {
       changes.push({
         label: `Compare-at price of ${variant.name}`,

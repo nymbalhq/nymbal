@@ -21,7 +21,12 @@ import { SeoPreview } from '@/components/products/SeoPreview'
 import { AiEnrichButton } from '@/components/products/AiEnrichButton'
 import { HistoryTab } from '@/components/history/HistoryTab'
 import { UnsavedChangesGuard } from '@/components/common/UnsavedChangesGuard'
-import { useProduct, useCreateProduct, useUpdateProduct } from '@/hooks/useProducts'
+import {
+  useProduct,
+  useCreateProduct,
+  useUpdateProduct,
+  type ProductPatch,
+} from '@/hooks/useProducts'
 import { useIntentKey } from '@/hooks/useIntentKey'
 import { useStoreCurrency } from '@/hooks/useMe'
 import { useCategories } from '@/hooks/useCategories'
@@ -47,15 +52,76 @@ const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
   metadata: {},
 }
 
-/** The variant fields an existing product's save writes from the table. */
-type VariantEdit = Partial<Pick<Variant, 'priceMinor' | 'gtin' | 'weightGrams'>>
+/** The fields of an existing product the page edits; its save sends those edited and no other. */
+type EditedField =
+  | 'name'
+  | 'description'
+  | 'shortDescription'
+  | 'status'
+  | 'type'
+  | 'seoTitle'
+  | 'seoDescription'
+  | 'brand'
+  | 'taxCode'
+  | 'media'
+  | 'categoryIds'
+type VariantField = 'priceMinor' | 'gtin' | 'weightGrams'
 
-function editOf(fields: Partial<Variant>): VariantEdit {
-  const edit: VariantEdit = {}
-  if (fields.priceMinor !== undefined) edit.priceMinor = fields.priceMinor
-  if (fields.gtin !== undefined) edit.gtin = fields.gtin
-  if (fields.weightGrams !== undefined) edit.weightGrams = fields.weightGrams
+/** One edit of one field. Each is its own object, so a save's answer drops the edits it carried by identity and never
+ *  an equal value typed since, here or on another product. */
+interface Edit<T = unknown> {
+  value: T
+}
+
+interface Edits {
+  /** The product these edits belong to, by the slug the page shows. */
+  of: string | undefined
+  fields: { [K in EditedField]?: Edit<ProductSnapshot[K]> }
+  variants: Record<string, { [F in VariantField]?: Edit<Variant[F]> }>
+  /** Set when a price or weight was typed that cannot be read: nothing to send, but unsaved until a Save. */
+  unreadable: object | null
+}
+
+const noEdits = (of: string | undefined): Edits => ({ of, fields: {}, variants: {}, unreadable: null })
+
+const valuesOf = <T extends Record<string, Edit | undefined>>(edits: T) =>
+  Object.fromEntries(Object.entries(edits).map(([key, edit]) => [key, edit!.value])) as {
+    [K in keyof T]: NonNullable<T[K]>['value']
+  }
+
+/** The variant fields a table change sets, a cleared GTIN as null. */
+function variantEditsOf(fields: Partial<Variant>): { [F in VariantField]?: Edit<Variant[F]> } {
+  const edit: { [F in VariantField]?: Edit<Variant[F]> } = {}
+  if (fields.priceMinor !== undefined) edit.priceMinor = { value: fields.priceMinor }
+  if (fields.gtin !== undefined) edit.gtin = { value: fields.gtin || null }
+  if (fields.weightGrams !== undefined) edit.weightGrams = { value: fields.weightGrams }
   return edit
+}
+
+/** The update's body for `edits` on `product`, and the edits it carries. */
+function patchOf(product: ProductSnapshot, edits: Edits): { patch: ProductPatch; carried: Set<Edit> } {
+  const carried = new Set<Edit>(Object.values(edits.fields))
+  const patch: ProductPatch = valuesOf(edits.fields)
+  // A variant no longer in the product is not shown, so its edit is not sent either.
+  const entries = product.variants.flatMap(({ id }) => {
+    const fields = edits.variants[id] ?? {}
+    for (const edit of Object.values(fields)) carried.add(edit)
+    return Object.keys(fields).length > 0 ? [{ id, ...valuesOf(fields) }] : []
+  })
+  if (entries.length > 0) patch.variants = entries
+  return { patch, carried }
+}
+
+/** `edits` without those in `carried`. */
+function without(edits: Edits, carried: Set<Edit>): Edits {
+  const kept = <T extends Record<string, Edit | undefined>>(of: T) =>
+    Object.fromEntries(Object.entries(of).filter(([, edit]) => !carried.has(edit!))) as T
+  const variants = Object.fromEntries(
+    Object.entries(edits.variants)
+      .map(([id, fields]) => [id, kept(fields)] as const)
+      .filter(([, fields]) => Object.keys(fields).length > 0),
+  )
+  return { ...edits, fields: kept(edits.fields), variants }
 }
 
 export function ProductEditPage() {
@@ -68,43 +134,42 @@ export function ProductEditPage() {
   const updateProduct = useUpdateProduct()
   const currency = useStoreCurrency()
 
-  const [form, setForm] = useState<Partial<ProductSnapshot>>(DEFAULT_PRODUCT)
+  // A new product's form, posted whole by Create.
+  const [draft, setDraft] = useState<Partial<ProductSnapshot>>(DEFAULT_PRODUCT)
   const [isDirty, setIsDirty] = useState(false)
-  // What the merchant changed in an existing product's variants, by variant id.
-  const [variantEdits, setVariantEdits] = useState<Record<string, VariantEdit>>({})
+  // An existing product's edits; the form shows its newest copy under them.
+  const [edits, setEdits] = useState<Edits>(() => noEdits(slug))
   const [slugManual, setSlugManual] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   // One save is one intent: a double click on Save sends one key, the next save another.
   const [saveKey, renewSaveKey] = useIntentKey()
 
   // The router keeps this page across products (`products/new` and `products/:slug` share it, Cmd-K moves in place),
-  // so an unsaved edit is dropped when the slug changes rather than carried to another product.
+  // so an unsaved edit is dropped when the slug changes rather than carried to another product. The edits go in this
+  // render, so no frame shows one product's edits over another.
+  if (edits.of !== slug) setEdits(noEdits(slug))
   useEffect(() => {
-    setForm(DEFAULT_PRODUCT)
+    setDraft(DEFAULT_PRODUCT)
     setIsDirty(false)
-    setVariantEdits({})
     setSlugManual(false)
     setSaveError(null)
   }, [slug])
 
-  // A new copy (a stream frame refetches the detail) never replaces an unsaved edit; once a save makes the form
-  // clean, it takes the current copy again.
-  useEffect(() => {
-    if (existingProduct && !isDirty) {
-      setForm(existingProduct)
-    }
-  }, [existingProduct, isDirty])
+  const form: Partial<ProductSnapshot> = isNew
+    ? draft
+    : { ...existingProduct, ...valuesOf(edits.fields) }
 
-  const update = <K extends keyof ProductSnapshot>(field: K, value: ProductSnapshot[K]) => {
-    setIsDirty(true)
-    setForm((prev) => {
-      const next = { ...prev, [field]: value }
-      // Auto-slug from name
-      if (field === 'name' && !slugManual) {
-        next.slug = slugify(value as string)
-      }
-      return next
-    })
+  const update = <K extends EditedField>(field: K, value: ProductSnapshot[K]) => {
+    if (isNew) {
+      setIsDirty(true)
+      setDraft((prev) => ({
+        ...prev,
+        [field]: value,
+        ...(field === 'name' && !slugManual && { slug: slugify(value as string) }),
+      }))
+      return
+    }
+    setEdits((prev) => ({ ...prev, fields: { ...prev.fields, [field]: { value } } }))
   }
 
   // An existing product's variants are its newest copy under the merchant's own edits, so a price changed elsewhere is
@@ -112,56 +177,63 @@ export function ProductEditPage() {
   const variants = useMemo(
     () =>
       existingProduct
-        ? existingProduct.variants.map((v) => ({ ...v, ...variantEdits[v.id] }))
-        : (form.variants ?? []),
-    [existingProduct, variantEdits, form.variants],
+        ? existingProduct.variants.map((v) => ({ ...v, ...valuesOf(edits.variants[v.id] ?? {}) }))
+        : (draft.variants ?? []),
+    [existingProduct, edits.variants, draft.variants],
   )
 
   const updateVariants = (next: Variant[], changed?: { id: string; fields: Partial<Variant> }) => {
-    if (!existingProduct) return update('variants', next)
+    if (isNew) {
+      setIsDirty(true)
+      setDraft((prev) => ({ ...prev, variants: next }))
+      return
+    }
     if (!changed) return
-    setIsDirty(true)
-    const edit = editOf(changed.fields)
-    if (Object.keys(edit).length === 0) return
-    setVariantEdits((prev) => ({ ...prev, [changed.id]: { ...prev[changed.id], ...edit } }))
+    const edit = variantEditsOf(changed.fields)
+    setEdits((prev) =>
+      Object.keys(edit).length === 0
+        ? { ...prev, unreadable: {} }
+        : {
+            ...prev,
+            variants: { ...prev.variants, [changed.id]: { ...prev.variants[changed.id], ...edit } },
+          },
+    )
   }
 
-  // A variant edit stays unsaved until a save carries it.
-  const unsaved = isDirty || Object.keys(variantEdits).length > 0
+  const pending = existingProduct ? patchOf(existingProduct, edits) : null
+  const unsaved = isNew
+    ? isDirty
+    : Object.keys(pending?.patch ?? {}).length > 0 || edits.unreadable !== null
 
   const handleSave = async () => {
+    setSaveError(null)
+    if (!isNew && pending && Object.keys(pending.patch).length === 0) {
+      // Nothing readable to save: an unreadable price or weight is dropped, and the field shows the stored value.
+      const { unreadable } = edits
+      setEdits((prev) => (prev.unreadable === unreadable ? { ...prev, unreadable: null } : prev))
+      return
+    }
     const idempotencyKey = saveKey
     renewSaveKey()
-    setSaveError(null)
     try {
       if (isNew) {
-        const created = await createProduct.mutateAsync({ product: form, idempotencyKey })
+        const created = await createProduct.mutateAsync({ product: draft, idempotencyKey })
         // Rendered now, so the unsaved-changes guard already sees a clean form when the navigation reaches it.
         flushSync(() => setIsDirty(false))
         navigate(`/products/${created.slug}`)
-      } else if (existingProduct) {
-        // The update keeps each own variant's prices, GTIN and weight and nothing else of it; a cleared GTIN is sent as
-        // null.
-        const data = {
-          ...form,
-          variants: variants.map(({ id, priceMinor, compareAtPriceMinor, gtin, weightGrams }) => ({
-            id,
-            priceMinor,
-            compareAtPriceMinor,
-            gtin: gtin || null,
-            weightGrams,
-          })),
-        }
-        const sent = new Map(existingProduct.variants.map((v) => [v.id, variantEdits[v.id]]))
-        // The update writes its answer into the detail query before it resolves, so the clean form takes the saved
-        // copy, never the one it held off while the merchant typed.
-        await updateProduct.mutateAsync({ id: existingProduct.id, data, idempotencyKey })
-        setIsDirty(false)
+      } else if (existingProduct && pending) {
+        const { unreadable } = edits
+        await updateProduct.mutateAsync({
+          id: existingProduct.id,
+          data: pending.patch,
+          idempotencyKey,
+        })
         // Only the edits this save carried are cleared: one typed while it was in flight, here or on the product moved
         // to since, stays.
-        setVariantEdits((prev) =>
-          Object.fromEntries(Object.entries(prev).filter(([id, edit]) => sent.get(id) !== edit)),
-        )
+        setEdits((prev) => ({
+          ...without(prev, pending.carried),
+          unreadable: prev.unreadable === unreadable ? null : prev.unreadable,
+        }))
       }
     } catch (err) {
       // The form keeps what was typed, so the merchant can correct it and save again.
@@ -289,11 +361,15 @@ export function ProductEditPage() {
                   <Label>Slug</Label>
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-zinc-400 shrink-0">/products/</span>
+                    {/* An existing product's slug is not changed by its save, so it is shown, not edited. */}
                     <Input
                       value={form.slug ?? ''}
+                      readOnly={!isNew}
                       onChange={(e) => {
+                        if (!isNew) return
                         setSlugManual(true)
-                        update('slug', e.target.value)
+                        setIsDirty(true)
+                        setDraft((prev) => ({ ...prev, slug: e.target.value }))
                       }}
                       placeholder="classic-white-t-shirt"
                       className="font-mono text-sm"
@@ -388,7 +464,7 @@ export function ProductEditPage() {
               <div className="rounded-lg border border-zinc-200 bg-white p-5">
                 <h3 className="text-sm font-semibold text-zinc-900 mb-3">Media</h3>
                 <MediaUploader
-                  key={form.id ?? 'new'}
+                  key={existingProduct?.id ?? 'new'}
                   media={form.media ?? []}
                   onChange={(m: ProductMedia[]) => update('media', m)}
                 />

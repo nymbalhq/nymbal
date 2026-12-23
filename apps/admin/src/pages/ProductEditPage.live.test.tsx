@@ -55,7 +55,8 @@ function product(id: string, slug: string, name: string, description: string): P
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-type Patch = Partial<ProductSnapshot> & { variants?: Array<{ id: string; priceMinor: number }> }
+type VariantEntry = { id: string } & Partial<Pick<Variant, 'priceMinor' | 'gtin' | 'weightGrams'>>
+type Patch = Omit<Partial<ProductSnapshot>, 'variants'> & { variants?: VariantEntry[] }
 
 const WRITTEN = [
   'name',
@@ -67,11 +68,14 @@ const WRITTEN = [
   'seoDescription',
   'media',
   'metadata',
+  'brand',
+  'taxCode',
+  'categoryIds',
 ]
 
 /**
  * The admin products API over `products`, by id or slug. A PATCH writes the product fields the server's update writes,
- * and of its variants only the prices; a POST creates a product under a slug the server makes unique. `change` is an edit made elsewhere.
+ * and of each variant it names the price, GTIN and weight it gives; a POST creates a product under a slug the server makes unique. `change` is an edit made elsewhere.
  */
 function fakeApi(products: ProductSnapshot[]) {
   const byId = new Map(products.map((p) => [p.id, p]))
@@ -107,7 +111,6 @@ function fakeApi(products: ProductSnapshot[]) {
       const body = JSON.parse(String(init.body)) as Patch
       patches.push({ id, body })
       const current = byId.get(id)!
-      const prices = body.variants ?? []
       // The fields the update writes (services/product-service.ts): never the slug or the id.
       const written = Object.fromEntries(
         Object.entries(body).filter(([field]) => WRITTEN.includes(field)),
@@ -115,10 +118,15 @@ function fakeApi(products: ProductSnapshot[]) {
       const next: ProductSnapshot = {
         ...current,
         ...written,
-        variants: current.variants.map((v) => ({
-          ...v,
-          priceMinor: prices.find((sent) => sent.id === v.id)?.priceMinor ?? v.priceMinor,
-        })),
+        variants: current.variants.map((v) => {
+          const { priceMinor, gtin, weightGrams } = body.variants?.find((e) => e.id === v.id) ?? {}
+          return {
+            ...v,
+            ...(priceMinor !== undefined && { priceMinor }),
+            ...(gtin !== undefined && { gtin }),
+            ...(weightGrams !== undefined && { weightGrams }),
+          }
+        }),
       }
       byId.set(id, next)
       return json({ data: next })
@@ -176,8 +184,8 @@ const slugField = () => screen.getByPlaceholderText('classic-white-t-shirt')
 const priceField = (p: ProductSnapshot, i: number) =>
   screen.getByTestId(`admin-product-variant-price-${p.variants[i]!.id}`) as HTMLInputElement
 const pricesShown = (p: ProductSnapshot) => p.variants.map((_, i) => priceField(p, i).value)
-const pricesSent = (api: ReturnType<typeof fakeApi>) =>
-  api.patches.map(({ body }) => body.variants?.map((v) => v.priceMinor))
+/** Each PATCH's variant entries, whole: a variant left alone has none, and a field left alone is not in its entry. */
+const variantsSent = (api: ReturnType<typeof fakeApi>) => api.patches.map(({ body }) => body.variants)
 
 async function openVariants(user: ReturnType<typeof userEvent.setup>, p: ProductSnapshot) {
   await waitFor(() => expect(nameField()).toHaveValue(p.name))
@@ -221,7 +229,7 @@ afterEach(() => {
 })
 
 describe('AC-10: a new copy of the product never replaces an unsaved edit, and an edit belongs to one product', () => {
-  it('AC-10: a new copy shows while the form is clean; after typing, a new copy leaves every typed field as typed and Save sends them; after the save the form shows the PATCH answer and takes new copies again', async () => {
+  it('AC-10: a new copy shows while the form is clean; after typing, a new copy leaves every typed field as typed and Save sends them alone; after the save the form shows the PATCH answer and takes new copies again', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -257,12 +265,10 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
       api.patches.map((p) => p.id),
       'PATCHes sent',
     ).toEqual([linen.id])
-    const sent = api.patches[0]!.body
-    expect([sent.name, sent.description], 'the values Save sent').toEqual([
-      'Linen Shirt, typed here',
-      'Typed here too.',
-    ])
-    expect(sent.variants?.map((v) => v.id)).toEqual(linen.variants.map((v) => v.id))
+    expect(api.patches[0]!.body, 'what Save sent').toEqual({
+      name: 'Linen Shirt, typed here',
+      description: 'Typed here too.',
+    })
 
     const answered = api.current(linen.id)
     await waitFor(() => expect(nameField(), 'the name after the save').toHaveValue(answered.name))
@@ -280,8 +286,9 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
     await waitFor(() => expect(nameField()).toHaveValue('Renamed elsewhere after the save'))
   })
 
-  // Kills: a variant table that keeps the rows it opened with, so a price changed elsewhere is neither shown nor kept.
-  it('prices changed elsewhere show in the open variant table while the form is clean, and editing one variant sends the newest price of the other', async () => {
+  // Kills: a variant table that keeps the rows it opened with, so a price changed elsewhere is not shown; a price left
+  // alone written back.
+  it('prices changed elsewhere show in the open variant table while the form is clean, and editing one variant sends its price alone', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -298,7 +305,9 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
     await user.type(priceField(linen, 1), '21.50')
     await user.click(screen.getByTestId('admin-product-save'))
     await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(1))
-    expect(pricesSent(api), 'the prices Save sent').toEqual([[3100, 2150]])
+    expect(variantsSent(api), 'the variants Save sent').toEqual([
+      [{ id: linen.variants[1]!.id, priceMinor: 2150 }],
+    ])
 
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull())
     repriceElsewhere(api, linen.id, [4100, 4200])
@@ -308,7 +317,7 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
 
   // Kills: unsaved edits holding back the newest price of a variant left alone, an update elsewhere replacing a typed
   // price, and an emptied field refilled under the merchant's cursor.
-  it('with one price typed and another emptied, prices changed elsewhere leave both fields as they are, and Save sends the typed price and the newest one for the field left empty', async () => {
+  it('with one price typed and another emptied, prices changed elsewhere leave both fields as they are, and Save sends the typed price alone', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -323,12 +332,14 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
 
     await user.click(screen.getByTestId('admin-product-save'))
     await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(1))
-    expect(pricesSent(api), 'the prices Save sent').toEqual([[3100, 2150]])
+    expect(variantsSent(api), 'the variants Save sent').toEqual([
+      [{ id: linen.variants[1]!.id, priceMinor: 2150 }],
+    ])
     expect(pricesShown(linen), 'the fields after Save').toEqual(['31.00', '21.50'])
   })
 
   // Kills: a finished save clearing every variant edit, so a price typed while it was in flight is dropped.
-  it('a price typed while a save is in flight stays unsaved after the save answers, and the next Save sends it with the saved one', async () => {
+  it('a price typed while a save is in flight stays unsaved after the save answers, and the next Save sends it alone', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const held = holdPatches()
@@ -349,14 +360,14 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
 
     await user.click(saveButton())
     await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(2))
-    expect(pricesSent(api), 'the prices each Save sent').toEqual([
-      [2150, 2600],
-      [2150, 4400],
+    expect(variantsSent(api), 'the variants each Save sent').toEqual([
+      [{ id: linen.variants[0]!.id, priceMinor: 2150 }],
+      [{ id: linen.variants[1]!.id, priceMinor: 4400 }],
     ])
   })
 
   // Kills: an edit inferred by comparing values, which records no price typed at the stored one.
-  it('a price typed at its stored value is kept over a price changed elsewhere, and Save sends it', async () => {
+  it('a price typed at its stored value is kept over a price changed elsewhere, and Save sends it alone', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -368,11 +379,14 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
     await streamBringsNewCopy(queryClient, linen.slug)
     await user.click(saveButton())
     await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(1))
-    expect(pricesSent(api), 'the prices Save sent').toEqual([[2500, 3200]])
+    expect(variantsSent(api), 'the variants Save sent').toEqual([
+      [{ id: linen.variants[0]!.id, priceMinor: 2500 }],
+    ])
+    expect(api.current(linen.id).variants.map((v) => v.priceMinor)).toEqual([2500, 3200])
   })
 
   // Kills: an edit that holds a row's GTIN and weight as well as the price typed on it.
-  it('with a price typed on a row, its GTIN and weight changed elsewhere are what Save sends with the typed price', async () => {
+  it('with a price typed on a row, Save sends that price alone, and the stored row keeps its GTIN and weight changed elsewhere', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -389,11 +403,14 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
     await streamBringsNewCopy(queryClient, linen.slug)
     await user.click(saveButton())
     await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(1))
-    const [first] = api.patches[0]!.body.variants as Array<Partial<Variant>>
-    expect(
-      { priceMinor: first?.priceMinor, gtin: first?.gtin, weightGrams: first?.weightGrams },
-      'the first variant sent',
-    ).toEqual({ priceMinor: 2150, gtin: '5012345678900', weightGrams: 340 })
+    expect(variantsSent(api), 'the variants Save sent').toEqual([
+      [{ id: linen.variants[0]!.id, priceMinor: 2150 }],
+    ])
+    expect(api.current(linen.id).variants[0], 'the first variant as stored').toMatchObject({
+      priceMinor: 2150,
+      gtin: '5012345678900',
+      weightGrams: 340,
+    })
   })
 
   it('AC-10: on /products/new, Create then shows the created product as GET /api/admin/products/:slug answers it, with no unsaved mark', async () => {

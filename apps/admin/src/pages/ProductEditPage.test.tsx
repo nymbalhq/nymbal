@@ -8,7 +8,7 @@ import { ProductEditPage } from './ProductEditPage'
 
 // The product page on an existing product offers only what its save keeps: SKU, name, stock and status read as text
 // (stock a link to the variant in Inventory), price, GTIN and weight the inputs, no Add or Delete Variant; Save sends one
-// PATCH whose variants are the loaded product's prices, GTINs and weights alone. On a new product the table stays
+// PATCH holding only what was edited, a variant's entry included. On a new product the table stays
 // editable, and Create sends the rows it holds with their stock. The product's brand is an input of the form, saved with
 // it.
 
@@ -148,10 +148,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const SENT_KEYS = ['compareAtPriceMinor', 'gtin', 'id', 'priceMinor', 'weightGrams']
-
 describe('Product save', () => {
-  it('AC-7: on an existing product the Variants tab shows SKU, name, stock and status as text, the stock a link to /inventory?q=<sku>, price, GTIN and weight the inputs, no Add Variant and no delete; a price edit then Save sends one PATCH whose variants are exactly the loaded ids, each { id, priceMinor, compareAtPriceMinor, gtin, weightGrams }, the edited one at its new price', async () => {
+  it('AC-7: on an existing product the Variants tab shows SKU, name, stock and status as text, the stock a link to /inventory?q=<sku>, price, GTIN and weight the inputs, no Add Variant and no delete; a price edit then Save sends one PATCH whose one variant entry is the edited one, { id, priceMinor }', async () => {
     const api = fakeApi()
     const user = userEvent.setup()
     renderWithProviders(
@@ -167,7 +165,7 @@ describe('Product save', () => {
       target: { value: 'Loose, light and repriced.' },
     })
     await user.click(screen.getByTestId('admin-product-tab-variants'))
-    const [edited, untouched] = PRODUCT.variants as [Variant, Variant]
+    const [edited] = PRODUCT.variants as [Variant, Variant]
     const price = await screen.findByTestId(`admin-product-variant-price-${edited.id}`)
 
     expect(screen.queryAllByRole('button', { name: /Add Variant/ }), 'Add Variant').toEqual([])
@@ -205,31 +203,10 @@ describe('Product save', () => {
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull())
 
     expect(api.patches.length, 'PATCHes sent').toBe(1)
-    const sent = api.patches[0] as {
-      description: string
-      variants: Array<Record<string, unknown>>
-    }
-    expect(sent.variants.map((v) => v['id'])).toEqual(PRODUCT.variants.map((v) => v.id))
-    for (const v of sent.variants) {
-      expect(Object.keys(v).sort(), `${String(v['id'])}: the keys sent`).toEqual(SENT_KEYS)
-    }
-    expect(sent.variants).toEqual([
-      {
-        id: edited.id,
-        priceMinor: 2150,
-        compareAtPriceMinor: edited.compareAtPriceMinor,
-        gtin: edited.gtin,
-        weightGrams: edited.weightGrams,
-      },
-      {
-        id: untouched.id,
-        priceMinor: untouched.priceMinor,
-        compareAtPriceMinor: untouched.compareAtPriceMinor,
-        gtin: untouched.gtin,
-        weightGrams: untouched.weightGrams,
-      },
-    ])
-    expect(sent.description).toBe('Loose, light and repriced.')
+    expect(api.patches[0]).toEqual({
+      description: 'Loose, light and repriced.',
+      variants: [{ id: edited.id, priceMinor: 2150 }],
+    })
   })
 
   it('AC-7: on /products/new the table keeps Add Variant, the delete button and the stock input, and Create sends the rows added with the stock entered', async () => {
@@ -293,7 +270,7 @@ const existingPage = () =>
   )
 
 describe('Brand and GTIN on the product form', () => {
-  it("AC-10: an existing product shows its brand and each variant's GTIN; changing the brand, clearing one GTIN and setting another, then Save, sends one PATCH holding the brand, each own variant's entry holding gtin beside id, priceMinor and compareAtPriceMinor, the cleared one blank or null", async () => {
+  it("AC-10: an existing product shows its brand and each variant's GTIN; changing the brand, clearing one GTIN and setting another, then Save, sends one PATCH holding the brand and each variant's { id, gtin } alone, the cleared one null", async () => {
     const api = fakeApi()
     const user = userEvent.setup()
     existingPage()
@@ -315,19 +292,13 @@ describe('Brand and GTIN on the product form', () => {
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull())
 
     expect(api.patches.length, 'PATCHes sent').toBe(1)
-    const sent = api.patches[0] as { brand?: unknown; variants: Array<Record<string, unknown>> }
-    expect(sent.brand).toBe('Northwind')
-    for (const v of sent.variants) {
-      expect(Object.keys(v).sort(), `${String(v['id'])}: the keys sent`).toEqual(SENT_KEYS)
-    }
-    const byId = new Map(sent.variants.map((v) => [v['id'], v]))
-    expect([byId.get(large.id)?.['gtin'], byId.get(large.id)?.['priceMinor']]).toEqual([
-      GTIN_B,
-      large.priceMinor,
-    ])
-    expect(['', null], 'a cleared GTIN is sent blank or null, never left out').toContain(
-      byId.get(small.id)?.['gtin'],
-    )
+    expect(api.patches[0]).toEqual({
+      brand: 'Northwind',
+      variants: [
+        { id: small.id, gtin: null },
+        { id: large.id, gtin: GTIN_B },
+      ],
+    })
   })
 
   it("AC-10: a new product's Create sends its brand and each new variant's GTIN", async () => {
@@ -383,5 +354,57 @@ describe('Brand and GTIN on the product form', () => {
     expect(screen.getByTestId(`admin-product-variant-gtin-${large.id}`)).toHaveValue(NOT_A_GTIN)
     expect(await onSomeTab(user, 'admin-product-brand')).toHaveValue('Northwind')
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+})
+
+describe('The slug on the product form', () => {
+  const slugField = () => screen.getByPlaceholderText<HTMLInputElement>('classic-white-t-shirt')
+
+  // Kills: the slug of an existing product moving with its name, or taking text, though no save can store it.
+  it('AC-10: an existing product shows its stored slug, which neither typing in it nor a new name changes, and Save sends the name alone', async () => {
+    const api = fakeApi()
+    const user = userEvent.setup()
+    existingPage()
+    await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(PRODUCT.name))
+
+    await user.type(slugField(), '-typed')
+    const afterTyping = slugField().value
+    fireEvent.change(screen.getByTestId('admin-product-name'), { target: { value: 'Wool Scarf' } })
+
+    expect({ afterTyping, afterTheName: slugField().value }).toEqual({
+      afterTyping: PRODUCT.slug,
+      afterTheName: PRODUCT.slug,
+    })
+    expect(slugField()).toHaveAttribute('readonly')
+    await user.click(screen.getByTestId('admin-product-save'))
+    await waitFor(() => expect(api.patches).toEqual([{ name: 'Wool Scarf' }]))
+  })
+
+  // Kills: the new product's slug made read-only with the existing one's, or no longer following the name.
+  it('AC-10: on /products/new the slug follows the name until it is edited, and Create posts the edited one', async () => {
+    const api = fakeApi()
+    const user = userEvent.setup()
+    renderWithProviders(
+      <Routes>
+        <Route path="/products/:slug" element={<ProductEditPage />} />
+      </Routes>,
+      { initialPath: '/products/new', dataRouter: true },
+    )
+    const name = await screen.findByTestId('admin-product-name')
+    const shown: string[] = []
+    for (const typed of ['Wool', 'Wool Scarf']) {
+      fireEvent.change(name, { target: { value: typed } })
+      shown.push(slugField().value)
+    }
+    await user.type(slugField(), '-red')
+    fireEvent.change(name, { target: { value: 'Red Scarf' } })
+    shown.push(slugField().value)
+
+    await user.click(screen.getByTestId('admin-product-save'))
+    await waitFor(() => expect(api.posts.length, 'POSTs sent').toBe(1))
+    expect({ shown, posted: [api.posts[0]!['name'], api.posts[0]!['slug']] }).toEqual({
+      shown: ['wool', 'wool-scarf', 'wool-scarf-red'],
+      posted: ['Red Scarf', 'wool-scarf-red'],
+    })
   })
 })

@@ -8,6 +8,7 @@ import {
   HttpError,
   NotFoundError,
   ValidationError,
+  type ProductSnapshot,
   type Variant,
 } from '@nymbalhq/types'
 import { InMemoryDocumentStore } from '../document-store/in-memory.js'
@@ -17,7 +18,8 @@ import { runMigrations } from '../db/migrate.js'
 import { buildRepositories } from '../repositories/index.js'
 import { createEventPublisher, createRelay } from '../index.js'
 import { wirePublisher } from '../tests/publisher.js'
-import { createProductService } from './product-service.js'
+import { createProductService, type ProductUpdateInput } from './product-service.js'
+import { routeSchemas } from '../routes/schemas.js'
 import { createLogger } from '../logger.js'
 import { runAsActor } from '../audit/actor.js'
 import { auditedCommand } from '../audit/audit.js'
@@ -1025,5 +1027,201 @@ describe('ProductService: a product’s tax code', () => {
     expect([copy.taxCode, stored.taxCode]).toEqual([taxed.taxCode, taxed.taxCode])
     expect(plainCopy.taxCode ?? null).toBe(untaxed.taxCode ?? null)
     await commandStore.close()
+  })
+})
+
+// A product update as the admin and an agent send it: the body parsed by the PATCH route's schema, then the service.
+// What the body does not name keeps its stored value; the admin's save sends only what was edited, and relies on it.
+describe('ProductService.update: what the body leaves out is kept', () => {
+  const GTIN_A = '4006381333931'
+  const GTIN_B = '036000291452'
+  const PATCH_BODY = routeSchemas['PATCH /api/admin/products/:id']!.body!
+  const CREATE_BODY = routeSchemas['POST /api/admin/products']!.body!
+
+  async function withProduct() {
+    const ctx = await setup()
+    const categories = ['shirts', 'summer', 'sale'].map((slug) => ({ id: uuidv7(), slug }))
+    await ctx.commandStore.transaction(async (tx) => {
+      for (const { id, slug } of categories) {
+        const row = { id, slug, name: slug, description: '', parentId: null, createdAt: new Date() }
+        await ctx.repos.category.insert(tx, row)
+      }
+    })
+    const created = await ctx.service.create({
+      slug: 'kept',
+      name: 'Kept',
+      description: 'Loose and light.',
+      shortDescription: 'Loose.',
+      status: 'active',
+      type: 'variable',
+      seoTitle: 'Kept, titled',
+      seoDescription: 'Kept, described',
+      brand: 'Acme',
+      taxCode: 'reduced',
+      media: [{ url: 'https://example.com/front.jpg', altText: 'Front', position: 0 }],
+      metadata: { importedFrom: 'woocommerce' },
+      categoryIds: [categories[0]!.id],
+      variants: [0, 1].map((i) => ({
+        sku: `KEPT-${i}`,
+        name: `Size ${i}`,
+        priceMinor: 1000 + i,
+        compareAtPriceMinor: 1500 + i,
+        weightGrams: 300 + i,
+        gtin: i === 0 ? GTIN_A : GTIN_B,
+        stock: 3,
+        options: [],
+      })),
+    })
+    const priceEvents: Array<Record<string, unknown>> = []
+    await ctx.eventBus.subscribe(EVT_PRODUCT_VARIANT_PRICE_CHANGED, (event) => {
+      priceEvents.push(event.payload as Record<string, unknown>)
+    })
+    /** The price events a step published, once delivered; emptied for the next step. */
+    const repricings = async () => {
+      await ctx.relay.drain()
+      return priceEvents.splice(0)
+    }
+    const send = (body: unknown) =>
+      ctx.service.update(created.id, PATCH_BODY.parse(body) as ProductUpdateInput)
+    return { ...ctx, created, categoryIds: categories.map((c) => c.id), send, repricings }
+  }
+
+  /** What an update may change of a product: all of it but when it was written, its categories in no order. */
+  const comparable = (p: ProductSnapshot) => ({
+    ...p,
+    updatedAt: null,
+    categoryIds: [...p.categoryIds].sort(),
+    variants: p.variants.map((v) => ({ ...v, updatedAt: null })),
+  })
+
+  // Kills: a default added to the fields the create and update bodies share, or to the service's update, which writes
+  // over a field the body left out.
+  it('AC-11: property: an update naming any subset of the fields, empty values included, changes those fields and leaves every other one as stored', async () => {
+    const { service, commandStore, created, categoryIds, send } = await withProduct()
+    const text = fc.constantFrom('', 'One text', 'Another text')
+    const entry = (id: string) =>
+      fc.record(
+        {
+          id: fc.constant(id),
+          priceMinor: fc.nat(9000),
+          compareAtPriceMinor: fc.option(fc.nat(9000), { nil: null }),
+          gtin: fc.constantFrom(null, GTIN_A, GTIN_B),
+          weightGrams: fc.option(fc.nat(9000), { nil: null }),
+        },
+        { requiredKeys: ['id', 'priceMinor'] },
+      )
+    const image = fc.record({
+      url: fc.constantFrom('https://example.com/a.jpg', 'https://example.com/b.jpg'),
+      altText: text,
+      position: fc.constant(0),
+    })
+    const body = fc.record(
+      {
+        name: fc.constantFrom('Renamed', 'Renamed again'),
+        description: text,
+        shortDescription: text,
+        status: fc.constantFrom('draft', 'active', 'archived'),
+        type: fc.constantFrom('simple', 'variable'),
+        seoTitle: text,
+        seoDescription: text,
+        brand: text,
+        taxCode: fc.constantFrom(null, 'zero', 'reduced'),
+        media: fc.array(image, { maxLength: 2 }),
+        metadata: fc.constantFrom({}, { importedFrom: 'shopify' }),
+        categoryIds: fc.subarray(categoryIds),
+        variants: fc
+          .subarray(created.variants.map((v) => v.id))
+          .chain((ids) => fc.tuple(...ids.map(entry))),
+      },
+      { requiredKeys: [] },
+    )
+    await fc.assert(
+      fc.asyncProperty(body, async (sent) => {
+        const before = await service.getById(created.id)
+        await send(sent)
+        const { variants = [], ...fields } = sent
+        expect(comparable(await service.getById(created.id))).toEqual(
+          comparable({
+            ...before,
+            ...fields,
+            variants: before.variants.map((v) => ({ ...v, ...variants.find((e) => e.id === v.id) })),
+          } as ProductSnapshot),
+        )
+      }),
+      { numRuns: 60, examples: [[{}]] },
+    )
+    await commandStore.close()
+  })
+
+  // Kills: an entry with no price refused, or written as no price or 0; a price event for a GTIN or weight alone.
+  it('AC-13: property: an entry with no price keeps the stored one, beside any compare-at price, GTIN or weight, and a price event is published only when a price or compare-at price really changed', async () => {
+    const { service, commandStore, created, send, repricings } = await withProduct()
+    // Few values, so an entry often names the price already stored.
+    const amount = fc.constantFrom(900, 1000, 1500)
+    const entry = (id: string) =>
+      fc.record(
+        {
+          id: fc.constant(id),
+          priceMinor: amount,
+          compareAtPriceMinor: fc.option(amount, { nil: null }),
+          gtin: fc.constantFrom(null, GTIN_A, GTIN_B),
+          weightGrams: fc.option(fc.constantFrom(0, 250), { nil: null }),
+        },
+        { requiredKeys: ['id'] },
+      )
+    const [first, second] = created.variants.map((v) => v.id) as [string, string]
+    await fc.assert(
+      fc.asyncProperty(entry(first), fc.option(entry(second), { nil: undefined }), async (a, b) => {
+        const variants = b === undefined ? [a] : [a, b]
+        const before = (await service.getById(created.id)).variants
+        await send({ variants })
+        const after = (await service.getById(created.id)).variants
+
+        const strip = (v: Variant) => ({ ...v, updatedAt: null })
+        const expected = before.map((v) => ({ ...v, ...variants.find((e) => e.id === v.id) }))
+        expect(after.map(strip)).toEqual(expected.map(strip))
+        const repriced = expected.flatMap((v, i) => {
+          const was = before[i]!
+          const same =
+            v.priceMinor === was.priceMinor && v.compareAtPriceMinor === was.compareAtPriceMinor
+          return same ? [] : [[v.id, was.priceMinor, v.priceMinor]]
+        })
+        expect(
+          (await repricings()).map((e) => [e['variantId'], e['previousPriceMinor'], e['priceMinor']]),
+        ).toEqual(repriced)
+      }),
+      {
+        numRuns: 60,
+        examples: [
+          [{ id: first, gtin: GTIN_B }, undefined],
+          [{ id: first, weightGrams: 250 }, { id: second, compareAtPriceMinor: 900 }],
+        ],
+      },
+    )
+    await commandStore.close()
+  })
+
+  // Kills: a price made nullable with the optional one; the create's own variants loosened with the update's.
+  it('AC-13: an update’s variant with a null price is refused where one with none is not, and a create’s variant with no price is refused', () => {
+    const issues = (schema: typeof PATCH_BODY, body: unknown) =>
+      schema.safeParse(body).error?.issues.map((i) => i.path.join('.')) ?? []
+    const update = (entry: object) => issues(PATCH_BODY, { variants: [{ id: 'v-1', ...entry }] })
+    const create = (entry: object) =>
+      issues(CREATE_BODY, {
+        slug: 'made',
+        name: 'Made',
+        variants: [{ sku: 'M-1', name: 'One', stock: 1, options: [], ...entry }],
+      })
+    expect({
+      updateNone: update({ gtin: GTIN_A }),
+      updateNull: update({ priceMinor: null }),
+      createNone: create({}),
+      createPriced: create({ priceMinor: 500 }),
+    }).toEqual({
+      updateNone: [],
+      updateNull: ['variants.0.priceMinor'],
+      createNone: ['variants.0.priceMinor'],
+      createPriced: [],
+    })
   })
 })

@@ -6,8 +6,8 @@ import type { ProductSnapshot, Variant } from '@nymbalhq/types'
 import { renderWithProviders } from '@/tests/render'
 import { ProductEditPage } from './ProductEditPage'
 
-// A weight typed on the product page is part of what Save sends: on an existing product the one PATCH carries every own
-// variant's weight beside its prices and GTIN, and on a new product the create carries each row's weight. A page that
+// A weight typed on the product page is part of what Save sends: on an existing product the one PATCH carries the weight
+// of each variant whose weight was typed, and on a new product the create carries each row's weight. A page that
 // shows the field and saves only the prices is a green Save that stores no weight.
 
 const AT = '2026-10-20T10:00:00.000Z'
@@ -103,9 +103,8 @@ afterEach(() => {
 })
 
 describe('a variant’s weight saved from the product page', () => {
-  // Kills: handleSave mapping a row to its prices and GTIN alone, so the typed weight never leaves the page; or a
-  // weight sent for the edited variant only, clearing the other's.
-  it('AC-6: on an existing product a weight typed marks Unsaved changes, and Save’s one PATCH carries every own variant as { id, priceMinor, compareAtPriceMinor, gtin, weightGrams }, the typed one at its grams and the other at its stored weight', async () => {
+  // Kills: a save that leaves a typed weight out, or that sends a variant or a price nobody edited.
+  it('AC-6: on an existing product a weight typed marks Unsaved changes, and Save’s one PATCH carries that variant alone, as { id, weightGrams } at the grams typed', async () => {
     const api = fakeApi()
     const user = userEvent.setup()
     renderWithProviders(
@@ -116,7 +115,7 @@ describe('a variant’s weight saved from the product page', () => {
     )
     await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue(PRODUCT.name))
     await user.click(screen.getByTestId('admin-product-tab-variants'))
-    const [small, large] = PRODUCT.variants as [Variant, Variant]
+    const large = PRODUCT.variants[1]!
     const weight = await screen.findByTestId(`admin-product-variant-weight-${large.id}`)
     const dirtyBefore = screen.queryByText('Unsaved changes') !== null
 
@@ -130,25 +129,7 @@ describe('a variant’s weight saved from the product page', () => {
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).toBeNull())
 
     expect(api.patches.length, 'PATCHes sent').toBe(1)
-    const sent = api.patches[0]!.variants
-    expect(sent.map((v) => Object.keys(v).sort())).toEqual(
-      PRODUCT.variants.map(() => [
-        'compareAtPriceMinor',
-        'gtin',
-        'id',
-        'priceMinor',
-        'weightGrams',
-      ]),
-    )
-    expect(sent).toEqual(
-      [small, large].map((v) => ({
-        id: v.id,
-        priceMinor: v.priceMinor,
-        compareAtPriceMinor: v.compareAtPriceMinor,
-        gtin: v.gtin,
-        weightGrams: v.id === large.id ? 750 : v.weightGrams,
-      })),
-    )
+    expect(api.patches[0]).toEqual({ variants: [{ id: large.id, weightGrams: 750 }] })
   })
 
   // Kills: the new row's weight input not wired to the form, so create sends the empty row's null for every row.
