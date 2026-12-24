@@ -223,6 +223,9 @@ export default defineConfig({
         test: {
           name: 'platform-integration',
           environment: 'node',
+          // Files share a worker's process and its loaded kernel: loading it anew for each file was over half of this
+          // project's CPU time. A file that sets the environment, a clock or a global puts it back.
+          isolate: false,
           include: ['packages/platform/tests/integration/**/*.test.ts'],
           exclude: [...configDefaults.exclude, PERF],
           // Every transaction a test commits is checked for its event (tests/support/write-audit.ts).
@@ -278,6 +281,7 @@ export default defineConfig({
         test: {
           name: 'contracts-native',
           environment: 'node',
+          isolate: false,
           include: ['tests/contracts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, ...NESTED_VITEST_RUNS],
         },
