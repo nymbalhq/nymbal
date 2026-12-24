@@ -41,7 +41,7 @@ export class NymbalLoginForm extends NymbalFormElement {
   protected override render() {
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="login-form" @submit=${this.onSubmit}>
+      <form part="form" method="post" data-testid="login-form" @submit=${this.onSubmit}>
         ${renderField({
           id: 'login-email',
           name: 'email',

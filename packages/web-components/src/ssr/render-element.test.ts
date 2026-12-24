@@ -471,3 +471,19 @@ describe('AC-1: renderElement renders every element', () => {
     expect(() => renderElement(PAYMENT)).toThrow(/nymbal-payment-element .*client-mounted/)
   })
 })
+
+describe('a form with a password never puts it in the address', () => {
+  // A browser submits a form no script handles itself, and a form without a method puts its fields in the URL: the
+  // history and the server's log. The elements are enumerated, so a new form is held to it.
+  it('every password field the server renders is in a form that posts', () => {
+    const fields = SERVER_RENDERED.flatMap(({ tag }) => {
+      const shadow = serverTemplate(parse(renderElement(tag)).firstElementChild!)!.content
+      return [...shadow.querySelectorAll('input[type="password"]')].map((input) => ({
+        field: `${tag} ${input.getAttribute('name')}`,
+        method: input.closest('form')?.getAttribute('method') ?? 'get',
+      }))
+    })
+    expect(new Set(fields.map((f) => f.field.split(' ')[0])).size).toBeGreaterThanOrEqual(4)
+    expect(fields.filter((f) => f.method !== 'post')).toEqual([])
+  })
+})
