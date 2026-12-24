@@ -10,8 +10,9 @@ export function signedInTarget(redirect: string | null, origin: string): string 
   return /^\/(?![/\\])/.test(target) && url.origin === new URL(origin).origin ? target : '/account'
 }
 
-// Signed in or registered: on to the page that sent the shopper here (`?redirect`), or the account.
+// Signed in or registered: on to the page that sent the shopper here (`?redirect`), or the account. `replace`, so Back
+// never shows this form again with the password typed in.
 document.addEventListener('nymbal:auth:signed-in', () => {
   const redirect = new URLSearchParams(window.location.search).get('redirect')
-  window.location.href = signedInTarget(redirect, window.location.origin)
+  window.location.replace(signedInTarget(redirect, window.location.origin))
 })

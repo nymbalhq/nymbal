@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { LoginForm } from '@nymbalhq/react'
 import styles from '@/styles/pages/account.module.css'
@@ -19,10 +18,11 @@ export function LoginView({
   target: string
   confirmsSignUps: boolean
 }) {
-  const router = useRouter()
+  // A full load, so the badge shows the account's cart joined with this browser's; `replace`, so Back never shows this
+  // form again with the password typed in.
   const onSignedIn = useCallback(() => {
-    router.push(target)
-  }, [router, target])
+    window.location.replace(target)
+  }, [target])
 
   return (
     <div className={styles.authPage}>

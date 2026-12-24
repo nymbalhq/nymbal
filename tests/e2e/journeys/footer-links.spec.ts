@@ -26,6 +26,9 @@ test.describe('Site footer links', () => {
     const opened: Array<{ href: string; status: number | null; notFound: boolean }> = []
     for (const href of hrefs) {
       const response = await page.goto(href)
+      // Signed out, an account page loads the sign-in page once it has read the session: the next link waits for that.
+      if (/^\/account(\/(?!login|register)|$)/.test(href))
+        await page.waitForURL((url) => url.pathname.startsWith('/account/login'))
       const notFound = await page
         .getByRole('heading', { level: 1, name: NOT_FOUND_HEADING })
         .isVisible()

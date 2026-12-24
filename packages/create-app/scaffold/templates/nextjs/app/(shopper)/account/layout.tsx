@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useAuth } from '@nymbalhq/react'
 import { AuthGuard, PUBLIC_AUTH_PATHS } from '@/components/client/AuthGuard'
 import styles from '@/styles/pages/account.module.css'
@@ -16,7 +16,6 @@ const NAV_LINKS = [
 
 export default function AccountLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  const router = useRouter()
   const { logout } = useAuth()
 
   if (PUBLIC_AUTH_PATHS.includes(pathname)) {
@@ -25,7 +24,9 @@ export default function AccountLayout({ children }: { children: ReactNode }) {
 
   async function signOut() {
     await logout()
-    router.push('/account/login')
+    // A full load, so the cart store is read again and the badge drops the signed-out cart; `replace`, so Back does not
+    // bring the signed-in page back.
+    window.location.replace('/account/login')
   }
 
   return (

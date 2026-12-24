@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { useRouter, usePathname } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { useAuth } from '@nymbalhq/react'
 import { restoreSession } from '@/lib/client'
 
@@ -15,7 +15,6 @@ export const PUBLIC_AUTH_PATHS = [
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const { isAuthenticated, loading } = useAuth()
-  const router = useRouter()
   const pathname = usePathname()
   // The shopper is only known to be signed out once the page load's session restore has settled; redirecting before
   // that would sign a reloading shopper out.
@@ -35,9 +34,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (restored && !loading && !isAuthenticated && !isPublicAuthPath) {
-      router.replace(`/account/login?redirect=${encodeURIComponent(pathname)}`)
+      // A full load, as the Astro guard makes: a session that ends on this page leaves the cart store holding its cart
+      // until the store is read again.
+      window.location.replace(`/account/login?redirect=${encodeURIComponent(pathname)}`)
     }
-  }, [restored, loading, isAuthenticated, isPublicAuthPath, pathname, router])
+  }, [restored, loading, isAuthenticated, isPublicAuthPath, pathname])
 
   if (isPublicAuthPath) {
     return <>{children}</>

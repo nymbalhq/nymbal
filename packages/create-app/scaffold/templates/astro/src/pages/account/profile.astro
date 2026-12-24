@@ -33,6 +33,6 @@ import AccountLayout from '../../layouts/AccountLayout.astro'
 
   // This browser's session ended: as the layout's sign-out does, go to the sign-in page.
   document.querySelector('nymbal-session-list')?.addEventListener('nymbal:sessions:signed-out', () => {
-    window.location.href = '/account/login'
+    window.location.replace('/account/login')
   })
 </script>
