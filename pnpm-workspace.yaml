@@ -43,3 +43,8 @@ overrides:
   # Vitest 3 asks for tinypool 1, which has no fix for two prototype-pollution advisories; tinypool 2 drops
   # Node 18 (pinned to 26) and defaults its thread count differently, which Vitest overrides with explicit counts.
   tinypool: "^2.1.2"
+  # Patched releases for tooling whose parents ask for an older line: tmp and basic-ftp under Lighthouse CI
+  # (tmp.fileSync/tmpNameSync and get-uri's client calls are unchanged), qs under Stryker's pinned client.
+  tmp: "^0.2.7"
+  basic-ftp: "^6.2.6"
+  "typed-rest-client>qs": "^6.16.1"
