@@ -9,6 +9,7 @@ import {
   validTrue,
   type FakeOldPlatform,
 } from '../../src/tests/old-platform.js'
+import { timersDuring } from '../../src/tests/timers.js'
 import { login, me, openPasswordStore, type PasswordStore } from '../support/password-reset.js'
 import {
   dateIn,
@@ -67,13 +68,8 @@ async function storeWithOldPlatform(): Promise<{ s: PasswordStore; fake: FakeOld
   return { s, fake }
 }
 
-const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
-
-async function timed<T>(call: () => Promise<T>): Promise<[number, T]> {
-  const started = performance.now()
-  const answer = await call()
-  return [performance.now() - started, answer]
-}
+/** Far over what a refusal costs without the wait, and over the 200 ms a store waits before it has a sample. */
+const OLD_PLATFORM_MS = 800
 
 describe('AC-14: a first sign-in over HTTP', () => {
   it('AC-14: an unknown shopper signs in at POST /api/auth/login with the password the old platform accepts and gets 200, the customer, an access token and the refresh cookie; /api/customers/me answers their email and the old platform’s first name; with the old platform down the same request answers 401 in the envelope a wrong password gets', async () => {
@@ -119,38 +115,53 @@ describe('AC-14: a first sign-in over HTTP', () => {
 })
 
 describe('AC-11: a refusal that asked nobody waits as long as one that asked', () => {
-  it('AC-11: with the old platform answering valid: false after 300 ms and five sign-ins seeding the samples, the median refusal over HTTP for a native wrong password is within 150 ms of the median for unknown addresses, and the old platform received all ten requests', async () => {
+  // Defect: the store's own service answers a native wrong password without the wait, or waits the default, twice the
+  // sample or some time of its own beside it. The time itself is held only to a lower bound, and each wait to the
+  // delay it asked for and the time the seeds took: a busy machine only makes both easier to meet.
+  it('AC-11: with the old platform answering valid: false after 800 ms and five sign-ins seeding the samples, each of three refusals over HTTP for a native wrong password takes at least those 800 ms, waits once and no longer than the seeds took, sends the old platform nothing, and answers as an unknown address’s does', async () => {
     const { s, fake } = await storeWithOldPlatform()
     fake.reply = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await new Promise((resolve) => setTimeout(resolve, OLD_PLATFORM_MS))
       return VALID_FALSE
-    }
-    const seeds: string[] = []
-    for (let i = 0; i < 5; i += 1) {
-      seeds.push(
-        await refusalOf(s.k.app.services.auth.login(`seed-${i}-${tag()}@old.test`, 'old-or-wrong')),
-      )
     }
     const native = await s.k.services.auth.register({
       email: `native-${tag()}@old.test`,
       password: 'native-correct-horse',
     })
-    const nativeMs: number[] = []
-    const unknownMs: number[] = []
-    const statuses: number[] = []
-    for (let i = 0; i < 5; i += 1) {
-      const [n, a] = await timed(() => login(s, native.customer.email, 'wrong-password'))
-      const [u, b] = await timed(() => login(s, `unknown-${i}-${tag()}@old.test`, 'old-or-wrong'))
-      nativeMs.push(n)
-      unknownMs.push(u)
-      statuses.push(a.status, b.status)
-    }
+    const seeding = performance.now()
+    const seeds = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        refusalOf(s.k.app.services.auth.login(`seed-${i}-${tag()}@old.test`, 'old-or-wrong')),
+      ),
+    )
+    // No sample is longer than the batch; 1 ms more for a sample's whole-millisecond clock.
+    const longest = Math.ceil(performance.now() - seeding) + 1
+
+    const { result: refusals, delays } = await timersDuring(async () => {
+      const out: Array<{ ms: number; status: number; body: unknown }> = []
+      for (let i = 0; i < 3; i += 1) {
+        const started = performance.now()
+        const { status, body } = await login(s, native.customer.email, 'wrong-password')
+        out.push({ ms: performance.now() - started, status, body })
+      }
+      return out
+    })
+    const asked = fake.requests.length
+    // Asked last, so its check is no sample of the refusals above.
+    const unknown = await login(s, `unknown-${tag()}@old.test`, 'old-or-wrong')
+
     expect(seeds).toEqual(Array<string>(5).fill(REFUSED))
-    expect(statuses).toEqual(Array<number>(10).fill(401))
-    expect(fake.requests).toHaveLength(10)
+    expect([unknown.status, unknown.body.error?.code]).toEqual([401, 'auth.invalid_credentials'])
+    expect(refusals.map((r) => [r.status, r.body])).toEqual(
+      refusals.map(() => [unknown.status, unknown.body]),
+    )
+    expect([asked, fake.requests.length]).toEqual([5, 6])
     expect(
-      Math.abs(median(nativeMs) - median(unknownMs)),
-      `native ${nativeMs.map(Math.round).join(', ')} ms; unknown ${unknownMs.map(Math.round).join(', ')} ms`,
-    ).toBeLessThanOrEqual(150)
+      Math.min(...refusals.map((r) => r.ms)),
+      `native refusals: ${refusals.map((r) => Math.round(r.ms)).join(', ')} ms`,
+    ).toBeGreaterThanOrEqual(OLD_PLATFORM_MS)
+    const waits = delays.filter((ms) => ms >= 100 && ms <= 20_000)
+    expect(waits, 'the waits of three native refusals').toHaveLength(3)
+    expect(Math.max(...waits), `waits: ${waits.join(', ')} ms`).toBeLessThanOrEqual(longest)
   }, 60_000)
 })
