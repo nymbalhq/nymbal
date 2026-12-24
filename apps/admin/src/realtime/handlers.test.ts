@@ -269,7 +269,11 @@ describe('AC-3: a placed order goes only into the lists whose filter admits it',
 /** A cached query's data and freshness, to compare before and after an event. */
 function stateOf(qc: QueryClient, queryKey: QueryKey) {
   const state = qc.getQueryState(queryKey)!
-  return { data: state.data, isInvalidated: state.isInvalidated, dataUpdatedAt: state.dataUpdatedAt }
+  return {
+    data: state.data,
+    isInvalidated: state.isInvalidated,
+    dataUpdatedAt: state.dataUpdatedAt,
+  }
 }
 
 describe('AC-1: an order moved elsewhere refreshes every open order view', () => {
@@ -321,9 +325,7 @@ describe('AC-1: an order moved elsewhere refreshes every open order view', () =>
             expect(qc.getQueryState(key)?.isInvalidated, `${label}: stale`).toBe(true)
           }
           for (const key of UNRELATED) {
-            expect(stateOf(qc, key), `untouched ${hashKey(key)}`).toEqual(
-              before.get(hashKey(key)),
-            )
+            expect(stateOf(qc, key), `untouched ${hashKey(key)}`).toEqual(before.get(hashKey(key)))
           }
         },
       ),
@@ -378,9 +380,15 @@ describe('AC-3: a product or stock change elsewhere refreshes the products and i
   // The event carries a copy that differs from every cached one, so a handler that wrote it in would be seen.
   const elsewhere = product('prod-1', 'Renamed elsewhere', 99)
   const EVENTS: Array<[string, (handle: Handle) => void]> = [
-    ['product.created.v1', (h) => h('product.created.v1', { product: product('prod-new', 'New', 5) })],
+    [
+      'product.created.v1',
+      (h) => h('product.created.v1', { product: product('prod-new', 'New', 5) }),
+    ],
     ['product.updated.v1', (h) => h('product.updated.v1', { product: elsewhere })],
-    ['product.deleted.v1', (h) => h('product.deleted.v1', { productId: 'prod-1', slug: 'prod-1-slug' })],
+    [
+      'product.deleted.v1',
+      (h) => h('product.deleted.v1', { productId: 'prod-1', slug: 'prod-1-slug' }),
+    ],
     [
       'product.published.v1',
       (h) => h('product.published.v1', { productId: 'prod-1', slug: 'prod-1-slug' }),
@@ -762,16 +770,25 @@ describe('AC-7: the pending order count follows every order event', () => {
   const COUNT_KEY: QueryKey = ['orders', 'count', 'pending']
   type Handle = ReturnType<typeof createEventHandlers>
   const orderEvents: Array<[string, (handle: Handle, status: OrderStatus, n: number) => void]> = [
-    ['order.placed.v1', (h, status, n) => h('order.placed.v1', { order: order(`o-${n}`, status, n) })],
+    [
+      'order.placed.v1',
+      (h, status, n) => h('order.placed.v1', { order: order(`o-${n}`, status, n) }),
+    ],
     [
       'order.paid.v1',
       (h, _s, n) =>
-        h('order.paid.v1', { orderId: `o-${n}`, paymentIntentId: 'pi_1', amountMinor: 1000, currency: 'GBP' }),
+        h('order.paid.v1', {
+          orderId: `o-${n}`,
+          paymentIntentId: 'pi_1',
+          amountMinor: 1000,
+          currency: 'GBP',
+        }),
     ],
     ['order.fulfilled.v1', (h, _s, n) => h('order.fulfilled.v1', { orderId: `o-${n}` })],
     [
       'order.shipped.v1',
-      (h, _s, n) => h('order.shipped.v1', { orderId: `o-${n}`, trackingNumber: 'TRK-1', carrier: 'DHL' }),
+      (h, _s, n) =>
+        h('order.shipped.v1', { orderId: `o-${n}`, trackingNumber: 'TRK-1', carrier: 'DHL' }),
     ],
     ['order.delivered.v1', (h, _s, n) => h('order.delivered.v1', { orderId: `o-${n}` })],
     [
@@ -781,7 +798,13 @@ describe('AC-7: the pending order count follows every order event', () => {
     [
       'order.refunded.v1',
       (h, _s, n) => {
-        const payload = { orderId: `o-${n}`, refundId: 'refund-1', amountMinor: 1000, currency: 'GBP', reason: 'returned' }
+        const payload = {
+          orderId: `o-${n}`,
+          refundId: 'refund-1',
+          amountMinor: 1000,
+          currency: 'GBP',
+          reason: 'returned',
+        }
         h('order.refunded.v1', payload)
       },
     ],
@@ -801,7 +824,8 @@ describe('AC-7: the pending order count follows every order event', () => {
     ],
     [
       'order.status_changed.v1',
-      (h, status, n) => h('order.status_changed.v1', { orderId: `o-${n}`, from: 'pending', to: status }),
+      (h, status, n) =>
+        h('order.status_changed.v1', { orderId: `o-${n}`, from: 'pending', to: status }),
     ],
   ]
 
@@ -918,7 +942,12 @@ describe('AC-4: a placed order is not lost to a list fetch already in flight', (
         async (status, anyStatus, sort, offset, k, existing) => {
           const qc = freshClient()
           // A first page the burst never pushes an order off, so every placed order belongs in it.
-          const filters: Filters = { status: anyStatus ? undefined : status, sort, offset, limit: 50 }
+          const filters: Filters = {
+            status: anyStatus ? undefined : status,
+            sort,
+            offset,
+            limit: 50,
+          }
           const key = listKey(filters)
           let committed = existing.map((n) => order(`o-${n}`, status, n))
 
@@ -957,10 +986,9 @@ describe('AC-4: a placed order is not lost to a list fetch already in flight', (
             const now = qc.getQueryData<Order[]>(key) ?? []
             expect(now[0]?.id, `order ${i}: heads the list right after its event`).toBe(next.id)
             for (const p of placed) {
-              expect(
-                now.filter((o) => o.id === p.id).length,
-                `order ${i}: copies of ${p.id}`,
-              ).toBe(1)
+              expect(now.filter((o) => o.id === p.id).length, `order ${i}: copies of ${p.id}`).toBe(
+                1,
+              )
             }
             // The refetch the event issues once its cancel settles is the GET the next order arrives during.
             await vi.waitFor(() => expect(qc.getQueryState(key)?.fetchStatus).toBe('fetching'), {
@@ -984,6 +1012,91 @@ describe('AC-4: a placed order is not lost to a list fetch already in flight', (
       ),
       { numRuns: 50 },
     )
+  })
+})
+
+describe('AC-16: copy an import proposed arrives without a notification', () => {
+  const KEYS = [
+    ['proposals', 'list', 'pending'],
+    ['proposals', 'count'],
+  ]
+
+  it('AC-16: property: proposal.created.v1 from role:import marks the lists and the count stale and notifies no one, whatever number arrive; from any other proposer, one that calls itself nymbal-import included, each notifies once', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('role:import', 'role:content', 'role:importer', 'admin-1', null),
+        fc.constantFrom('nymbal-import', 'nymbal-assistant'),
+        fc.integer({ min: 1, max: 5 }),
+        (proposerId, agentName, arriving) => {
+          useNotifications.getState().clearAll()
+          const qc = freshClient()
+          for (const key of KEYS) qc.setQueryData(key, { items: [] })
+          const handle = createEventHandlers(qc)
+
+          for (let i = 0; i < arriving; i += 1) {
+            handle('proposal.created.v1', {
+              proposalId: `p-${i}`,
+              tool: 'admin_products_update',
+              command: 'product.update',
+              proposerId,
+              agentName,
+            })
+          }
+
+          expect(KEYS.map((key) => qc.getQueryState(key)?.isInvalidated)).toEqual([true, true])
+          expect(useNotifications.getState().notifications.length).toBe(
+            proposerId === 'role:import' ? 0 : arriving,
+          )
+        },
+      ),
+      { numRuns: 60, examples: [['role:import', 'nymbal-import', 3]] },
+    )
+  })
+
+  // Defect: each approval of a run of hundreds refetches the open list twice, so the run slows the store it writes to.
+  it('AC-14: while a run decides many proposals its events read nothing and leave the list stale; before and after a run the same event reads the open list', async () => {
+    const qc = freshClient()
+    let reads = 0
+    const observer = new QueryObserver(qc, {
+      queryKey: KEYS[0]!,
+      queryFn: async () => {
+        reads += 1
+        return { items: [] }
+      },
+      staleTime: Infinity,
+    })
+    const leave = observer.subscribe(() => undefined)
+    await fetchesSettled(qc)
+    const handle = createEventHandlers(qc)
+    const readsAfter = async (type: 'proposal.approved.v1' | 'proposal.applied.v1') => {
+      const before = reads
+      handle(type, {
+        proposalId: 'p-1',
+        tool: 'admin_products_update',
+        command: 'product.update',
+        proposerId: 'role:import',
+        agentName: 'nymbal-import',
+        outcome: { status: 200 },
+      })
+      await fetchesSettled(qc)
+      return reads - before
+    }
+
+    expect(await readsAfter('proposal.applied.v1'), 'before the run').toBe(1)
+    const { opened, open } = deferred()
+    const run = qc
+      .getMutationCache()
+      .build(qc, { mutationKey: ['proposals', 'bulk'], mutationFn: () => opened })
+      .execute(undefined)
+    expect(
+      [await readsAfter('proposal.approved.v1'), await readsAfter('proposal.applied.v1')],
+      'during the run',
+    ).toEqual([0, 0])
+    expect(qc.getQueryState(KEYS[0]!)?.isInvalidated).toBe(true)
+    open()
+    await run
+    expect(await readsAfter('proposal.applied.v1'), 'after the run').toBe(1)
+    leave()
   })
 })
 

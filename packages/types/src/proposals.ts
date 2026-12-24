@@ -11,8 +11,15 @@ export type ProposalDecider =
   | { kind: 'admin'; id: string }
   | { kind: 'policy'; rule: ProposalPolicyRule }
 
-/** The config rules that decide a proposal without an admin; `agents.roles.content` only ever rejects its own. */
-export type ProposalPolicyRule = 'agents.mcp.writes' | 'agents.autoApprove' | 'agents.roles.content'
+/**
+ * The rules that decide a proposal without an admin; `agents.roles.content` only ever rejects its own, and
+ * `import.rollback` rejects the import's copy for a product the rollback removes.
+ */
+export type ProposalPolicyRule =
+  | 'agents.mcp.writes'
+  | 'agents.autoApprove'
+  | 'agents.roles.content'
+  | 'import.rollback'
 
 /** One proposal as the admin reads it. A handle's value (a cart id) is never served: only its argument's name. */
 export interface ProposalView {
@@ -68,4 +75,6 @@ export interface ProposalPage {
   nextCursor: string | null
   /** Every proposal still waiting for a decision, whatever the page holds. */
   pending: number
+  /** On the list that leaves an import's copy out: how many of those rows wait, when any do. */
+  importCopy?: number
 }

@@ -101,6 +101,8 @@ export interface ImportState {
 export interface ImportReport {
   imported: Record<ImportEntity, number>
   enriched: EnrichmentStats
+  /** The import's AI copy waiting for approval when the run ended, whichever run proposed it. */
+  copyWaiting: number
   errors: ImportState['errors']
   warnings: ImportWarning[]
   /** Imported products a delta wrote WooCommerce's changes to. */

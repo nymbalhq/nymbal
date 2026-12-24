@@ -33,7 +33,11 @@ export function useOrderBulkAction() {
           outcome.failed.push({
             orderId: order.id,
             orderNumber: order.orderNumber,
-            message: err instanceof ApiError ? err.message : 'The order could not be changed.',
+            // An answer that is not the API's own, a proxy's page of HTML, has no message for the merchant.
+            message:
+              err instanceof ApiError && err.code !== 'UNKNOWN_ERROR'
+                ? err.message
+                : 'The order could not be changed.',
           })
         }
         setProgress({ done: index + 1, total })

@@ -19,12 +19,15 @@ export interface OwnProduct {
  * would place, or find emptied, the cart of whichever test checked out on it last. The caller's jar still gets its
  * CSRF cookie here, so the writes it then sends at once (`ownProduct` in parallel) carry one token, not a race of them.
  */
-export async function adminToken(caller: APIRequestContext): Promise<string> {
-  await csrf(caller)
+export async function adminToken(
+  caller: APIRequestContext,
+  apiUrl: string = API_URL,
+): Promise<string> {
+  await csrf(caller, apiUrl)
   const admin = await playwrightRequest.newContext()
   try {
-    const res = await admin.post(`${API_URL}/api/auth/login`, {
-      headers: await csrf(admin),
+    const res = await admin.post(`${apiUrl}/api/auth/login`, {
+      headers: await csrf(admin, apiUrl),
       data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
     })
     expect(res.ok(), `admin API login: ${await res.text()}`).toBe(true)

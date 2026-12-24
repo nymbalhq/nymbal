@@ -160,7 +160,8 @@ token cap and a provider failure appear in the morning's insights.
 A run makes one request per product, at most 512 tokens out each, and stops at the first request after
 `maxTokensPerRun` (about 2,000 tokens a product). Once approved, `seoTitle` is the product page's whole `<title>` and
 `seoDescription` its meta description; a blank field keeps the default. A WooCommerce delta import rewrites `seoTitle`
-and `seoDescription` on every product not marked enriched, so an approved title there lasts until the next delta.
+and `seoDescription` on every product but those whose import copy was approved, so a title the role proposed lasts
+until the next delta. The role does not ask about a product whose import copy is still waiting.
 
 After the products, the same night, it reviews up to `maxCategories` categories, blank ones first, then by position. A
 category is asked only for those of `categoryFields` that need it: an SEO title or description as a product's would, a

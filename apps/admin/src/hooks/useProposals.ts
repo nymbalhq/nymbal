@@ -6,17 +6,59 @@ import { urlPath } from '@/lib/url-path'
 
 export type ProposalTab = 'pending' | 'decided'
 
-const PAGE = 50
+/** Agents' proposals, or the copy an import wrote, which waits in a tab of its own. */
+export type ProposalSource = 'agents' | 'import'
 
-/** Agent proposals newest first, a page at a time: the pending ones, or the decided ones. */
-export function useProposals(status: ProposalTab) {
+/** The proposer of the copy an import wrote. */
+export const IMPORT_PROPOSER = 'role:import'
+
+/** The key of a run deciding many proposals: while it is pending the live events read no proposal. */
+export const PROPOSAL_BULK_KEY = ['proposals', 'bulk']
+
+const PAGE = 50
+/** The most the server answers in one page. */
+const ID_PAGE = 200
+
+const IMPORT_COPY_PATH = '/api/admin/import-copy'
+
+/** Proposals newest first, a page at a time: the pending ones, or the decided ones. */
+export function useProposals(status: ProposalTab, source: ProposalSource = 'agents') {
   return useInfiniteQuery({
-    queryKey: ['proposals', 'list', status],
+    queryKey: source === 'agents' ? ['proposals', 'list', status] : ['proposals', 'import', status],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      api.get<ProposalPage>('/api/admin/proposals', { status, limit: PAGE, cursor: pageParam }),
+      api.get<ProposalPage>(source === 'agents' ? '/api/admin/proposals' : IMPORT_COPY_PATH, {
+        status,
+        limit: PAGE,
+        cursor: pageParam,
+      }),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   })
+}
+
+/** How many of an import's copies wait for a decision. */
+export function useImportCopyCount() {
+  return useQuery({
+    queryKey: ['proposals', 'import', 'count'],
+    queryFn: async () =>
+      (await api.get<ProposalPage>(IMPORT_COPY_PATH, { status: 'pending', limit: 1 })).pending,
+  })
+}
+
+/** The ids of every import copy waiting now, read through every page. */
+export async function pendingImportCopyIds(): Promise<string[]> {
+  const ids: string[] = []
+  let cursor: string | undefined
+  do {
+    const page = await api.get<ProposalPage>(IMPORT_COPY_PATH, {
+      status: 'pending',
+      limit: ID_PAGE,
+      cursor,
+    })
+    ids.push(...page.items.map((item) => item.id))
+    cursor = page.nextCursor ?? undefined
+  } while (cursor !== undefined)
+  return ids
 }
 
 /** One proposal as its own read answers it: a pending write of a previewed command with what it would change. */

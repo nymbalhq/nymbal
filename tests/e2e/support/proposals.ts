@@ -18,9 +18,10 @@ export async function agentCall(
   token: string,
   name: string,
   args: Record<string, unknown>,
+  apiUrl: string = API_URL,
 ): Promise<{ structured: Record<string, unknown>; isError: boolean }> {
   rpcId += 1
-  const res = await request.post(`${API_URL}/api/mcp`, {
+  const res = await request.post(`${apiUrl}/api/mcp`, {
     headers: {
       authorization: `Bearer ${token}`,
       accept: 'application/json, text/event-stream',
@@ -66,6 +67,7 @@ export async function proposeProduct(
   request: APIRequestContext,
   token: string,
   description = 'Proposed by an agent in a journey.',
+  apiUrl: string = API_URL,
 ): Promise<ProposedProduct> {
   const tag = randomUUID().slice(0, 8)
   const args = {
@@ -75,7 +77,7 @@ export async function proposeProduct(
     status: 'active',
     variants: [{ sku: `INBOX-${tag}`, name: 'Default', priceMinor: 2400, stock: 3, options: [] }],
   }
-  const answer = await agentCall(request, token, 'admin_products_create', args)
+  const answer = await agentCall(request, token, 'admin_products_create', args, apiUrl)
   expect(answer.structured['status'], JSON.stringify(answer.structured)).toBe('proposed')
   const id = answer.structured['id']
   expect(
@@ -98,8 +100,9 @@ export async function readProposal(
   request: APIRequestContext,
   token: string,
   id: string,
+  apiUrl: string = API_URL,
 ): Promise<ProposalRead> {
-  const res = await request.get(`${API_URL}/api/admin/proposals/${id}`, {
+  const res = await request.get(`${apiUrl}/api/admin/proposals/${id}`, {
     headers: { authorization: `Bearer ${token}` },
   })
   expect(res.status(), `GET /api/admin/proposals/${id}: ${await res.text()}`).toBe(200)

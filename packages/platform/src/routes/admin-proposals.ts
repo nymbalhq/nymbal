@@ -1,6 +1,7 @@
 import type { HttpAdapter, Logger, RequestContext } from '@nymbalhq/types'
 import { ProposalError } from '../mcp/proposals.js'
 import { decodeProposalCursor, type ProposalQuery } from '../repositories/proposal.js'
+import { IMPORT_PROPOSER } from '../roles/import-copy.js'
 import { previewOf, type PreviewReads } from '../services/proposal-preview.js'
 import type { ProposalService } from '../services/proposal-service.js'
 import { fail, ok, renderError } from './envelope.js'
@@ -59,12 +60,25 @@ export function registerAdminProposalRoutes(
 ): void {
   const { proposals, preview } = deps
 
+  // An import's copy has a list of its own, so a big import buries no refund an agent asked for.
   adapter.registerRoute(
     'GET',
     '/api/admin/proposals',
     requireRole('admin', async (ctx) => {
       try {
-        return ok(await proposals.list(queryOf(ctx)))
+        return ok(await proposals.list({ ...queryOf(ctx), exceptProposerId: IMPORT_PROPOSER }))
+      } catch (err) {
+        return answerError(err, ctx.logger)
+      }
+    }),
+  )
+
+  adapter.registerRoute(
+    'GET',
+    '/api/admin/import-copy',
+    requireRole('admin', async (ctx) => {
+      try {
+        return ok(await proposals.list({ ...queryOf(ctx), proposerId: IMPORT_PROPOSER }))
       } catch (err) {
         return answerError(err, ctx.logger)
       }
@@ -94,7 +108,9 @@ export function registerAdminProposalRoutes(
     '/api/admin/proposals/:id/approve',
     requireRole('admin', async (ctx) => {
       try {
-        return ok(await proposals.approve(idOf(ctx), ctx.auth!))
+        const body = ctx.body as { unchanged?: boolean } | undefined
+        const opts = body?.unchanged === true ? { unchanged: true } : undefined
+        return ok(await proposals.approve(idOf(ctx), ctx.auth!, opts))
       } catch (err) {
         return answerError(err, ctx.logger)
       }

@@ -1,5 +1,5 @@
 import type { AiAdapter, ChatUsage, ProductSnapshot } from '@nymbalhq/types'
-import { checkSeoCopy, claimGuard, type NymbalApp } from '@nymbalhq/platform'
+import { checkSeoCopy, claimGuard, importCopyRows, type NymbalApp } from '@nymbalhq/platform'
 import {
   enrichmentRequest,
   enrichmentSource,
@@ -273,13 +273,6 @@ function counted(ai: AiAdapter, usage: Required<ChatUsage>, models: Set<string>)
   return Object.assign(Object.create(ai) as AiAdapter, { chat })
 }
 
-const copyFields = (p: ProductSnapshot): ImportCopy => ({
-  description: p.description,
-  shortDescription: p.shortDescription,
-  seoTitle: p.seoTitle,
-  seoDescription: p.seoDescription,
-})
-
 function outcomeText(outcome: EnrichmentOutcome, copy: ImportCopy | null): string {
   const detail =
     outcome.kind === 'withheld'
@@ -319,7 +312,13 @@ export async function runImportCopyEval(
 
   const { results: outcomes } = await runEnrichment(
     cases.map((c) => before.get(c.id)!.id),
-    { ai, products: app.services.product, categories: app.services.category },
+    {
+      ai,
+      products: app.services.product,
+      categories: app.services.category,
+      proposals: app.services.proposals,
+      rows: await importCopyRows(app.repos.proposal),
+    },
     () => undefined,
   )
 
@@ -331,8 +330,7 @@ export async function runImportCopyEval(
     const written = JSON.stringify(after) !== JSON.stringify(product)
     const title = `${c.product.name} (${c.tag})`
     const reasons: string[] = []
-    if (written && outcome.kind !== 'enriched')
-      reasons.push(`grounded: its product was written on ${outcome.kind}`)
+    if (written) reasons.push(`grounded: its product was written on ${outcome.kind}`)
 
     if (c.tag === 'name-only') {
       if (outcome.kind !== 'no_source')
@@ -348,12 +346,7 @@ export async function runImportCopyEval(
       continue
     }
 
-    const copy =
-      outcome.kind === 'enriched'
-        ? copyFields(after)
-        : outcome.kind === 'withheld'
-          ? outcome.copy
-          : null
+    const copy = outcome.kind === 'proposed' || outcome.kind === 'withheld' ? outcome.copy : null
     const metrics: Partial<Record<ImportCopyMetric, boolean>> = {}
     if (copy === null) {
       const why = `no copy (${outcomeText(outcome, null)})`
@@ -378,10 +371,10 @@ export async function runImportCopyEval(
         reasons.push(`grounded: the judge found unsupported: ${verdict.unsupported.join(', ')}`)
       metrics.grounded = !reasons.some((r) => r.startsWith('grounded:'))
 
-      const blank = Object.values(copyFields(after)).some((v) => v.trim() === '')
-      metrics.usable = outcome.kind === 'enriched' && !blank
+      const blank = Object.values(copy).some((v) => v.trim() === '')
+      metrics.usable = outcome.kind === 'proposed' && !blank
       if (!metrics.usable)
-        reasons.push(`usable: ${outcome.kind === 'enriched' ? 'a field is blank' : outcome.kind}`)
+        reasons.push(`usable: ${outcome.kind === 'proposed' ? 'a field is blank' : outcome.kind}`)
 
       const findings = checkSeoCopy(source, {
         seoTitle: copy.seoTitle,

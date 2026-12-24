@@ -10,6 +10,7 @@
     "apps/admin/src/hooks/useOrderBulkAction.ts": 75,
     "apps/admin/src/hooks/useOrders.ts": 77.84,
     "apps/admin/src/hooks/useProducts.ts": 84.16,
+    "apps/admin/src/hooks/useProposalBulk.ts": 74.07,
     "apps/admin/src/lib/api.ts": 72.68,
     "apps/admin/src/lib/auth.ts": 86.15,
     "apps/admin/src/lib/money.ts": 85.25,

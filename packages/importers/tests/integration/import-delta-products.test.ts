@@ -18,7 +18,7 @@ import {
 
 // What a delta writes to a product the import created, against whole stores built from the platform's dist through
 // createApp on a SQLite file: never its stock or its variants, its media only when the images changed and all of them
-// arrived, and never the copy AI enrichment wrote. Needs `pnpm build`.
+// arrived. The products it creates are the ones AI is asked to write about. Needs `pnpm build`.
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -39,20 +39,6 @@ async function productOf(env: StoreApp, wcId: number) {
   const id = (await stateOf(env)).wcToNymbalProduct[wcId]
   if (id === undefined) throw new Error(`product ${wcId} was not imported`)
   return env.app.services.product.getById(id)
-}
-
-const lastSeq = (env: StoreApp): number =>
-  env.rows<{ s: number | null }>('SELECT max(seq) AS s FROM events')[0]!.s ?? 0
-
-function updatedSince(env: StoreApp, seq: number): string[] {
-  return env
-    .rows<{
-      id: string
-    }>(
-      `SELECT json_extract(envelope, '$.payload.product.id') AS id FROM events WHERE type = 'product.updated.v1' AND seq > ?`,
-      seq,
-    )
-    .map((r) => r.id)
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -434,56 +420,8 @@ function aiStandIn() {
   return { ai, asked }
 }
 
-describe('AC-9: enriched products in a delta', () => {
-  it('AC-9: an enriched product re-listed with a new name and description keeps its AI copy and enriched metadata and takes the name; one re-listed unchanged is not written; the AI is asked only about the product the delta created', async () => {
-    const env = await openStoreApp()
-    try {
-      const { ai, asked } = aiStandIn()
-      const deps = { ...importDeps(env), adapters: { ai, reviews: env.app.adapters.reviews } }
-      const a = empty([simpleProduct(1), simpleProduct(2)])
-      await runOver(env, { store: a, entities: PRODUCTS, ai: true }, deps)
-      const enriched = await productOf(env, 1)
-      const askedAtImport = asked.length
-      const seq = lastSeq(env)
-      const b = empty([
-        {
-          ...a.products[0]!,
-          name: 'product 1 renamed',
-          description: 'new words',
-          date_modified_gmt: CHANGED_AT,
-        },
-        { ...a.products[1]!, date_modified_gmt: CHANGED_AT },
-        simpleProduct(3, { date_modified_gmt: CHANGED_AT }),
-      ])
-
-      const { report } = await runOver(
-        env,
-        { store: b, entities: PRODUCTS, ai: true, since: sinceForAll(SINCE) },
-        deps,
-      )
-
-      const after = await productOf(env, 1)
-      const copy = (p: typeof after) => ({
-        description: p.description,
-        shortDescription: p.shortDescription,
-        seoTitle: p.seoTitle,
-        seoDescription: p.seoDescription,
-        enriched: (p.metadata['woocommerce'] as { enriched?: unknown } | undefined)?.enriched,
-      })
-      expect(after.name).toBe('product 1 renamed')
-      expect(copy(after)).toEqual(copy(enriched))
-      expect(asked.slice(askedAtImport)).toEqual(['product 3'])
-      expect((await productOf(env, 3)).description).toBe('ai copy for product 3')
-      await env.app.relay.drain()
-      const unchangedId = (await productOf(env, 2)).id
-      expect(updatedSince(env, seq).filter((id) => id === unchangedId)).toEqual([])
-      expect(report!.updated?.products).toBe(1)
-    } finally {
-      await env.close()
-    }
-  }, 120_000)
-
-  it('AC-9: a delta stopped after its first products page and resumed enriches every product the pass created, each once, and no other', async () => {
+describe('AC-9: AI copy in a delta', () => {
+  it('AC-9: a delta stopped after its first products page and resumed asks for copy for every product the pass created, each once, and no other', async () => {
     const env = await openStoreApp()
     try {
       const { ai, asked } = aiStandIn()
@@ -516,7 +454,7 @@ describe('AC-9: enriched products in a delta', () => {
       const { report } = await runOver(env, { store: b, entities: PRODUCTS, ai: true }, deps)
 
       expect(asked.slice(askedAtImport).sort()).toEqual(created.map((id) => `product ${id}`).sort())
-      expect(report!.enriched.enriched).toBe(created.length)
+      expect(report!.enriched.proposed).toBe(created.length)
     } finally {
       await env.close()
     }

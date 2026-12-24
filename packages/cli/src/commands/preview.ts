@@ -10,6 +10,7 @@ import {
   createCommandStore,
   createLocalFsMediaStorage,
   createLogger,
+  importCopyRows,
   newCorrelationId,
   runAsActor,
   runMigrations,
@@ -82,6 +83,8 @@ const DEFAULT_ENTITIES: ImportEntity[] = ['categories', 'products', 'customers',
 const NEXT_DIST_DIR = '.next-preview'
 const PORT_HINT = ': pass a free one with --port or --storefront-port'
 const MEDIA_PATH = '/preview-media'
+/** Who approves the preview's own AI copy, on a store no one else sees. */
+const PREVIEWER = { userId: 'nymbal-preview', roles: ['admin'] }
 
 const MIME = new Map([
   ['.png', 'image/png'],
@@ -575,6 +578,14 @@ async function runPreview(args: PreviewArgs): Promise<void> {
       network: app.network,
     })
     await app.attachHttp(http.adapter, { adminRoot: null })
+    // The store is thrown away, so the preview approves the AI copy it asked for and shows it on the pages.
+    if (args.ai) {
+      for (const row of (await importCopyRows(app.repos.proposal)).values()) {
+        if (row.status === 'pending')
+          await app.services.proposals.approve(row.proposalId, PREVIEWER)
+      }
+      await app.relay.drain()
+    }
     const media = mediaRoute(mediaRoot)
     http.registerRoute('GET', `${MEDIA_PATH}/*`, (ctx) => media(ctx.params['*'] ?? ''))
     running.http = http

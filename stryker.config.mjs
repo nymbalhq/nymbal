@@ -49,6 +49,7 @@ export default {
     'apps/admin/src/hooks/useOrderBulkAction.ts',
     'apps/admin/src/hooks/useOrders.ts',
     'apps/admin/src/hooks/useProducts.ts',
+    'apps/admin/src/hooks/useProposalBulk.ts',
     'apps/admin/src/lib/api.ts',
     'apps/admin/src/lib/auth.ts',
     'apps/admin/src/lib/money.ts',

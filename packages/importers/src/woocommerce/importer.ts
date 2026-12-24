@@ -1,5 +1,10 @@
 import type { AiAdapter, MediaStorage, Order, ProductSnapshot } from '@nymbalhq/types'
-import type { ProductCreateInput, ServiceRegistry, Repositories } from '@nymbalhq/platform'
+import {
+  importCopyRows,
+  type ProductCreateInput,
+  type ServiceRegistry,
+  type Repositories,
+} from '@nymbalhq/platform'
 import type {
   WooCommerceImportOptions,
   ImportEntity,
@@ -202,7 +207,7 @@ export async function runWooCommerceImport(
   }
   checkConcurrency(opts.concurrency)
   const startMs = Date.now()
-  const { services, adapters, media, onProgress } = deps
+  const { services, repos, adapters, media, onProgress } = deps
   const emit = onProgress ?? (() => undefined)
 
   const client = new WooCommerceClient(opts.credentials)
@@ -376,6 +381,8 @@ export async function runWooCommerceImport(
   if (runs('products')) {
     emit({ kind: 'phase', phase: 'products' })
     state.phase = 'products'
+    // A delta keeps the copy a person approved on a product, as it keeps copy an earlier version saved.
+    const copyRows = state.delta === undefined ? null : await importCopyRows(repos.proposal)
 
     const startPage = state.cursors['products']?.page ?? 1
     const progress = progressOf('products', startPage, emit)
@@ -431,6 +438,7 @@ export async function runWooCommerceImport(
                 media,
                 imagePolicy,
                 store,
+                copyApproved: copyRows?.get(stored.id)?.status === 'applied',
               })
               for (const warning of changes.warnings) warn(warning)
               if (changes.mediaError !== null) {
@@ -704,13 +712,13 @@ export async function runWooCommerceImport(
 
   // ── 7. AI Enrichment ─────────────────────────────────────────────────────────
   const enrichStats: EnrichmentStats = {
-    enriched: 0,
+    proposed: 0,
     skipped: 0,
     noSource: 0,
     withheld: 0,
     failed: 0,
   }
-  // This run's report only, not the state file: a later run that saves the copy does not repeat the warning.
+  // This run's report only, not the state file: a later run that proposes the copy does not repeat the warning.
   const withheld: ImportWarning[] = []
   // A delta enriches only what it created: an imported product's copy may be the AI's already, reviewed or paid for.
   const toEnrich =
@@ -719,11 +727,17 @@ export async function runWooCommerceImport(
     emit({ kind: 'phase', phase: 'enrich' })
     const { stats, results } = await runEnrichment(
       toEnrich,
-      { ai: adapters.ai, products: services.product, categories: services.category },
+      {
+        ai: adapters.ai,
+        products: services.product,
+        categories: services.category,
+        proposals: services.proposals,
+        rows: await importCopyRows(repos.proposal),
+      },
       (done, total) => emit({ kind: 'progress', entity: 'enrichment', done, total }),
     )
     Object.assign(enrichStats, stats)
-    state.eventsEmitted += enrichStats.enriched
+    state.eventsEmitted += enrichStats.proposed
     const wcIdOf = new Map(Object.entries(state.wcToNymbalProduct).map(([wc, id]) => [id, wc]))
     for (const { productId, outcome } of results) {
       if (outcome.kind !== 'withheld') continue
@@ -755,6 +769,9 @@ export async function runWooCommerceImport(
 
   const report = buildReport(state, startMs)
   report.enriched = enrichStats
+  report.copyWaiting = [...(await importCopyRows(repos.proposal)).values()].filter(
+    (row) => row.status === 'pending',
+  ).length
   report.warnings = [...report.warnings, ...withheld]
   if (delta !== undefined) {
     report.updated = { ...delta.updated }

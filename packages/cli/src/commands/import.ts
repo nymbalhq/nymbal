@@ -387,8 +387,14 @@ export const importCommand = defineCommand({
               ]
             : []),
           aiEnabled && app.adapters.ai !== null
-            ? `  AI enriched: ${report.enriched.enriched} products`
+            ? `  AI copy proposed: ${report.enriched.proposed} products`
             : `  AI enrichment: off (${aiEnabled ? 'the ai provider is none' : '--no-ai'})`,
+          // Every run's copy still waiting, so a merchant who imported with AI before is told after any later run.
+          ...(report.copyWaiting > 0
+            ? [
+                `  AI copy: ${report.copyWaiting} ${report.copyWaiting === 1 ? 'product' : 'products'} waiting for approval in the admin's Inbox`,
+              ]
+            : []),
           ...(report.errors.length > 0 || report.warnings.length > 0
             ? [
                 p.yellow(

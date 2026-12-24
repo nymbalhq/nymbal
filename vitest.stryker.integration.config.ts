@@ -32,6 +32,7 @@ export default defineConfig({
       'packages/platform/tests/integration/event-retention*.test.ts',
       'packages/platform/tests/integration/review*.test.ts',
       'packages/platform/tests/integration/product-ratings*.test.ts',
+      'packages/platform/tests/integration/import-copy*.test.ts',
       'packages/platform/tests/integration/proposals*.test.ts',
       'packages/platform/tests/integration/stuck-proposals*.test.ts',
       'packages/platform/tests/integration/import-removal-*.test.ts',

@@ -22,6 +22,7 @@ import type { ProductService } from '../services/product-service.js'
 import type { ProposalService } from '../services/proposal-service.js'
 import { categoryDrafts, runCategoryReview } from './category-content.js'
 import { claimGuard, type ContentSource } from './claims.js'
+import { IMPORT_PROPOSER } from './import-copy.js'
 import { enrichmentRequest, enrichmentSource, hasSource } from './product-facts.js'
 import {
   checkSeoCopy,
@@ -281,7 +282,11 @@ export async function runContentRole(
     .filter((p) => (only === null || only.has(p.id)) && needsReview(p, fields))
     .map((product) => ({ product, source: enrichmentSource(product, []) }))
     .filter(({ source }) => hasSource(source))
-  const pending = await deps.pendingProductIds(CONTENT_PROPOSER, UPDATE_TOOL)
+  // An import's copy waiting for a product already proposes its SEO fields.
+  const pending = new Set([
+    ...(await deps.pendingProductIds(CONTENT_PROPOSER, UPDATE_TOOL)),
+    ...(await deps.pendingProductIds(IMPORT_PROPOSER, UPDATE_TOOL)),
+  ])
   const candidates: typeof failing = []
   for (const entry of failing) {
     const { product } = entry

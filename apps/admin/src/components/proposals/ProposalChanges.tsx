@@ -1,24 +1,29 @@
 import { PREVIEWED_COMMANDS, type ProposalChange, type ProposalView } from '@nymbalhq/types'
-import { useProposal } from '@/hooks/useProposals'
+import { IMPORT_PROPOSER, useProposal } from '@/hooks/useProposals'
 import { formatMoney } from '@/lib/money'
 import { tid } from '@/lib/testid'
 
 /** A text value is cut here on the card; the arguments below still hold it whole. */
 const TEXT_LIMIT = 120
 
-function shown(value: string | number | null, kind: ProposalChange['kind'], currency: string) {
+function shown(
+  value: string | number | null,
+  kind: ProposalChange['kind'],
+  currency: string,
+  whole: boolean,
+) {
   if (value === null) return 'none'
   if (kind === 'money' && typeof value === 'number') return formatMoney(value, currency)
   const text = String(value)
-  return text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}…` : text
+  return !whole && text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}…` : text
 }
 
-function changeText(change: ProposalChange, currency: string): string {
+function changeText(change: ProposalChange, currency: string, whole: boolean): string {
   const { label, kind, current, proposed } = change
   if (kind === 'collection') {
     return `${label}: ${current ?? 0} → ${proposed ?? 0} items${change.changed === true ? ', changed' : ''}`
   }
-  return `${label}: ${shown(current, kind, currency)} → ${shown(proposed, kind, currency)}`
+  return `${label}: ${shown(current, kind, currency, whole)} → ${shown(proposed, kind, currency, whole)}`
 }
 
 /** The record a write's arguments name: a stock adjustment names a variant, the rest a product, order or category. */
@@ -41,6 +46,8 @@ export function ProposalChanges({
   const preview = previewed ? data?.preview : undefined
   if (preview === undefined) return null
   const { target, changes, currency } = preview
+  // Approving an import's copy replaces the product's text: the merchant reads both whole.
+  const whole = proposal.proposer.userId === IMPORT_PROPOSER
   return (
     <div className="space-y-1 text-xs">
       <p
@@ -53,7 +60,7 @@ export function ProposalChanges({
         <ul className="space-y-0.5 break-words text-zinc-700">
           {changes.map((change, i) => (
             <li key={i} data-testid={tid(scope, 'change', proposal.id)}>
-              {changeText(change, currency)}
+              {changeText(change, currency, whole)}
             </li>
           ))}
         </ul>

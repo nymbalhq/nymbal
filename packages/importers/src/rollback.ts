@@ -1,5 +1,10 @@
 import { NotFoundError } from '@nymbalhq/types'
-import type { RemovalOutcome, Repositories, ServiceRegistry } from '@nymbalhq/platform'
+import {
+  importCopyRows,
+  type RemovalOutcome,
+  type Repositories,
+  type ServiceRegistry,
+} from '@nymbalhq/platform'
 import { appendRemoval, compactState, deleteState, loadState, saveState } from './state.js'
 import type {
   ImportEntity,
@@ -131,11 +136,19 @@ export async function rollbackImport(
   }
 
   await compactState(opts.statePath, state)
+  const copyRows = await importCopyRows(repos.proposal)
   const remove: Record<ImportEntity, (id: string) => Promise<RemovalOutcome>> = {
     reviews: (id) => services.importRemoval.removeReview(id),
     orders: (id) => services.importRemoval.removeOrder(id),
     customers: (id) => services.importRemoval.removeCustomer(id),
-    products: (id) => removal(() => services.product.delete(id)),
+    products: async (id) => {
+      // Copy waiting for a product that is gone would be a card no one can act on.
+      const row = copyRows.get(id)
+      if (row?.status === 'pending') {
+        await services.proposals.withdraw(row.proposalId, 'the import was rolled back')
+      }
+      return removal(() => services.product.delete(id))
+    },
     categories: (id) => removal(() => services.category.delete(id)),
   }
   const removed = zero()

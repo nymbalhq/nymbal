@@ -1252,6 +1252,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
     tool: false,
     description: 'Approve a pending proposal and run its command as the approving admin.',
     params: idParams,
+    // `unchanged`: only an import's copy whose product still has the text the copy was written to replace.
+    body: z.object({ unchanged: z.boolean().optional() }).optional(),
   },
   'POST /api/admin/proposals/:id/reject': {
     name: 'admin.proposals.reject',
@@ -1260,6 +1262,14 @@ export const routeSchemas: Record<string, RouteSchema> = {
     description: 'Reject a pending proposal, with an optional reason.',
     params: idParams,
     body: z.object({ reason: z.string().max(500).optional() }),
+  },
+
+  'GET /api/admin/import-copy': {
+    name: 'admin.importCopy.list',
+    tool: false,
+    description:
+      "List the copy an import's AI wrote, waiting for approval or decided, newest first, a page at a time.",
+    query: z.object({ status: queryValue, cursor: queryValue, limit: queryValue }),
   },
 
   // Admin: the night shift's insights. Agents read the open list; only a person dismisses one.

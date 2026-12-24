@@ -350,7 +350,7 @@ describe('WooCommerce importer integration', () => {
 
     expect(report.imported.products).toBe(2)
     expect(report.enriched).toEqual({
-      enriched: 0,
+      proposed: 0,
       skipped: 0,
       noSource: 0,
       withheld: 0,

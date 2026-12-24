@@ -155,6 +155,14 @@ export {
   type ContentRunReport,
 } from './roles/content.js'
 export {
+  IMPORT_AGENT,
+  IMPORT_PROPOSER,
+  importCopyKeyOf,
+  importCopyProposal,
+  importCopyRows,
+  type ImportCopyFields,
+} from './roles/import-copy.js'
+export {
   CONTENT_CASES,
   contentStore,
   runContentEval,

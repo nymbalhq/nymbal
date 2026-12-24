@@ -100,6 +100,9 @@ function fakeApi(
     if (method === 'GET' && url.pathname === '/api/admin/proposals') {
       return json({ data: { items: proposals, nextCursor: null, pending: 0 } })
     }
+    if (method === 'GET' && url.pathname === '/api/admin/import-copy') {
+      return json({ data: { items: [], nextCursor: null, pending: 0 } })
+    }
     return json({ error: { code: 'not_mocked', message: url.pathname } }, 404)
   })
   return {

@@ -41,21 +41,26 @@ export interface Executed {
 /** Who approves a command at the call, or null when an admin must. */
 export type Policy = (command: string) => ProposalDecider | null
 
-/** A proposal that does not exist (404), or one already decided (409, with its status). */
+const PROPOSAL_REFUSALS = {
+  'proposal.not_found': (id: string) => `No proposal ${id}`,
+  'proposal.decided': (id: string, status?: ProposalStatus) =>
+    `Proposal ${id} is already ${status}`,
+  'proposal.text_changed': (id: string) =>
+    `Proposal ${id}'s product no longer has the text its copy was written to replace`,
+}
+
+/**
+ * A proposal that does not exist (404), one already decided (409, with its status), or import copy whose product's
+ * text changed since it was written (409).
+ */
 export class ProposalError extends NymbalError {
   readonly status: 404 | 409
 
-  constructor(
-    code: 'proposal.not_found' | 'proposal.decided',
-    id: string,
-    status?: ProposalStatus,
-  ) {
-    super(
-      code,
-      status === undefined ? `No proposal ${id}` : `Proposal ${id} is already ${status}`,
-      { context: status === undefined ? { id } : { id, status } },
-    )
-    this.status = status === undefined ? 404 : 409
+  constructor(code: keyof typeof PROPOSAL_REFUSALS, id: string, status?: ProposalStatus) {
+    super(code, PROPOSAL_REFUSALS[code](id, status), {
+      context: status === undefined ? { id } : { id, status },
+    })
+    this.status = code === 'proposal.not_found' ? 404 : 409
   }
 }
 

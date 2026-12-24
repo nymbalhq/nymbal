@@ -176,7 +176,8 @@ export interface ProductChanges {
  * Brings an imported product to what WooCommerce lists for it now, writing it only when something differs: its copy,
  * status, SEO, categories, media and the prices of variants matched by SKU. The slug, the type, the variants themselves
  * and their stock stay as imported; a variant or type that no longer matches is a warning, as is each of the product's
- * own warnings bar those about stock. An enriched product keeps the AI's copy.
+ * own warnings bar those about stock. A product whose import copy a person approved, or that an earlier version
+ * marked enriched, keeps its four texts.
  */
 export async function applyProductChanges(
   wc: WcProduct,
@@ -188,6 +189,8 @@ export async function applyProductChanges(
     media: MediaStorage
     imagePolicy: ImagePolicy
     store: StoreContext
+    /** The import's copy for this product was approved and applied. */
+    copyApproved: boolean
   },
 ): Promise<ProductChanges> {
   const id = String(wc.id)
@@ -275,8 +278,8 @@ export async function applyProductChanges(
   }
 
   const storedWoo = (stored.metadata['woocommerce'] ?? {}) as Record<string, unknown>
-  const enriched = storedWoo['enriched'] === true
-  const copy = enriched
+  const keepsCopy = deps.copyApproved || storedWoo['enriched'] === true
+  const copy = keepsCopy
     ? {}
     : {
         description: mapped.description ?? '',

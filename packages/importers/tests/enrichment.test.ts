@@ -8,15 +8,25 @@ import {
   checkSeoCopy,
   claimGuard,
   contactGuard,
+  importCopyKeyOf,
   type ContentSource,
   type ProductService,
+  type Proposal,
 } from '@nymbalhq/platform'
-import type { AiAdapter, Category, ChatStopReason, ProductSnapshot, Variant } from '@nymbalhq/types'
+import type {
+  AiAdapter,
+  Category,
+  ChatStopReason,
+  ProductSnapshot,
+  ProposalView,
+  Variant,
+} from '@nymbalhq/types'
 import { enrichmentSource, hasSource, runEnrichment } from '../src/woocommerce/enrichment.js'
 
 // AI copy for an imported product, against an in-memory product store and a scripted model: the request carries the
-// facts the import holds and nothing of WooCommerce's bookkeeping, and the four fields are saved together only when
-// every claim in them is in those facts and the SEO fields meet the store's copy rules. No provider is called.
+// facts the import holds and nothing of WooCommerce's bookkeeping, and the four fields are proposed together only when
+// every claim in them is in those facts and the SEO fields meet the store's copy rules. The product itself is never
+// written: its copy waits for a person. No provider is called.
 
 const NOW = '2026-01-02T03:04:05.000Z'
 
@@ -97,13 +107,31 @@ function product(id: string, shape: ProductShape): ProductSnapshot {
 
 type UpdateInput = Parameters<ProductService['update']>[1]
 
-/** The product and category services enrichment is given, over products held in memory. */
+type CopyRows = ReadonlyMap<string, { proposalId: string; status: ProposalView['status'] }>
+
+/**
+ * The product, category and proposal services enrichment is given, over products held in memory. The product service
+ * still has its `update`, which enrichment is not offered, so a write would be seen.
+ */
 function store(products: ProductSnapshot[], categories: Array<[id: string, name: string]> = []) {
   const held = new Map(products.map((p) => [p.id, structuredClone(p)]))
   const writes: string[] = []
+  const proposed: Array<Proposal & { proposalId: string }> = []
+  const write = (id: string, input: UpdateInput) => {
+    const p = held.get(id)
+    if (p === undefined) throw new Error(`no product ${id}`)
+    const set = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))
+    const next = { ...p, ...set, updatedAt: 'written' } as ProductSnapshot
+    held.set(id, next)
+    return structuredClone(next)
+  }
   return {
     writes,
-    read: (id: string): ProductSnapshot => structuredClone(held.get(id)!),
+    proposed,
+    /** The merchant's own edit, which is no write of the import's. */
+    edit: write,
+    /** What was proposed for a product, without its key, its time and who asks. */
+    copyFor: (id: string) => proposed.filter((p) => p.args['id'] === id).map((p) => p.args),
     products: {
       async getById(id: string): Promise<ProductSnapshot> {
         const p = held.get(id)
@@ -111,13 +139,27 @@ function store(products: ProductSnapshot[], categories: Array<[id: string, name:
         return structuredClone(p)
       },
       async update(id: string, input: UpdateInput): Promise<ProductSnapshot> {
-        const p = held.get(id)
-        if (p === undefined) throw new Error(`no product ${id}`)
         writes.push(id)
-        const set = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))
-        const next = { ...p, ...set, updatedAt: 'written' } as ProductSnapshot
-        held.set(id, next)
-        return structuredClone(next)
+        return write(id, input)
+      },
+    },
+    proposals: {
+      async propose(p: Proposal): Promise<ProposalView> {
+        const proposalId = `row-${proposed.length + 1}`
+        proposed.push({ ...structuredClone(p), proposalId })
+        return {
+          id: proposalId,
+          tool: p.tool,
+          title: p.tool,
+          command: p.command,
+          args: p.args,
+          handles: [],
+          idempotencyKey: p.idempotencyKey ?? null,
+          status: 'pending',
+          proposer: { userId: p.caller.auth?.userId ?? null, agent: p.caller.agent },
+          correlationId: p.correlationId,
+          createdAt: p.at,
+        }
       },
     },
     categories: {
@@ -196,27 +238,30 @@ async function enrich(
   products: ProductSnapshot[],
   answer: (req: Request) => Answer,
   categories: Array<[string, string]> = [],
+  opts: { rows?: CopyRows; during?: (s: ReturnType<typeof store>) => void } = {},
 ) {
   const s = store(products, categories)
-  const { ai, requests } = scriptedAi(answer)
+  const { ai, requests } = scriptedAi((req) => {
+    opts.during?.(s)
+    return answer(req)
+  })
   const progress: Array<[number, number]> = []
   const run = await runEnrichment(
     products.map((p) => p.id),
-    { ai, products: s.products, categories: s.categories },
+    {
+      ai,
+      products: s.products,
+      categories: s.categories,
+      proposals: s.proposals,
+      rows: opts.rows ?? new Map(),
+    },
     (done: number, total: number) => progress.push([done, total]),
   )
   return { ...run, store: s, requests, progress }
 }
 
-const woo = (p: ProductSnapshot) => p.metadata['woocommerce'] as Record<string, unknown>
-const copyOf = (p: ProductSnapshot): Copy => ({
-  description: p.description,
-  shortDescription: p.shortDescription,
-  seoTitle: p.seoTitle,
-  seoDescription: p.seoDescription,
-})
-const without = (o: Record<string, unknown>, keys: string[]) =>
-  Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
+/** The outcome of a product whose copy was proposed and kept as this row. */
+const proposedAs = (copy: Copy, proposalId: string) => ({ kind: 'proposed', copy, proposalId })
 const claimsIn = (reasons: readonly string[]) =>
   reasons
     .filter((r) => r.startsWith('unsupported claim'))
@@ -255,7 +300,7 @@ const lampSource = (name: string): ContentSource => ({
   metadata: { attributes: [], categories: [] },
 })
 
-describe('AC-1: copy is saved only when every check passes', () => {
+describe('AC-1: copy is proposed only when every check passes', () => {
   // The T-shirt the property writes for, and the facts the spec says are sent and checked for it: its text, the
   // variants that have options, its attributes as "name: values" and its category names. Its id (30), tag, SKU and
   // custom fields (Portugal, 4471) are not among them.
@@ -381,11 +426,16 @@ describe('AC-1: copy is saved only when every check passes', () => {
     ),
   })
 
-  it('AC-1: property: for any four strings the model answers, the product takes all four (trimmed) with the enriched marker exactly when none is blank, claimGuard, contactGuard and checkSeoCopy find nothing against the facts sent and neither description holds markup; otherwise it stays exactly as imported and the outcome names why', async () => {
-    const seen = { enriched: 0, withheld: 0, failed: 0 }
+  it('AC-1: property: for any four strings the model answers, one proposal is kept (the update of the four trimmed fields, by role:import as nymbal-import, under the key of the text read before the request) exactly when none is blank, claimGuard, contactGuard and checkSeoCopy find nothing against the facts sent and neither description holds markup; otherwise none is and the outcome names why; the product is never written', async () => {
+    const seen = { proposed: 0, withheld: 0, failed: 0 }
     await fc.assert(
-      fc.asyncProperty(answer, async (fields) => {
-        const run = await enrich([TEE], () => JSON.stringify(fields), [['c-tees', 'T-shirts']])
+      fc.asyncProperty(answer, fc.boolean(), async (fields, editedMeanwhile) => {
+        const run = await enrich([TEE], () => JSON.stringify(fields), [['c-tees', 'T-shirts']], {
+          // The merchant edits the product while the model writes: the copy replaces the text as it was read.
+          ...(editedMeanwhile && {
+            during: (s) => void s.edit('tee', { description: 'A crew neck, edited meanwhile.' }),
+          }),
+        })
         const trimmed = Object.fromEntries(FIELDS.map((f) => [f, fields[f].trim()])) as Copy
         const anyBlank = FIELDS.some((f) => trimmed[f] === '')
         const unsupported = anyBlank
@@ -406,20 +456,18 @@ describe('AC-1: copy is saved only when every check passes', () => {
         const passes =
           !anyBlank && unsupported.length + contacts.length + marked.length + findings.length === 0
         const outcome = run.results[0]!.outcome
-        const after = run.store.read('tee')
 
-        const kind = anyBlank ? 'failed' : passes ? 'enriched' : 'withheld'
+        const kind = anyBlank ? 'failed' : passes ? 'proposed' : 'withheld'
         const reasons = 'reasons' in outcome ? (outcome.reasons as string[]) : []
         expect(
           {
             kind: outcome.kind,
-            product: passes ? copyOf(after) : after,
-            enriched: woo(after)['enriched'],
-            rest: without(woo(after), ['enriched', 'enrichedAt']),
-            original: (after.metadata['original'] as { description?: unknown } | undefined)
-              ?.description,
-            writes: run.store.writes.length,
-            withheld: 'copy' in outcome ? outcome.copy : null,
+            writes: run.store.writes,
+            proposed: run.store.proposed.map(
+              ({ correlationId: _c, at: _at, proposalId: _id, ...p }) => p,
+            ),
+            copy: 'copy' in outcome ? outcome.copy : null,
+            row: 'proposalId' in outcome ? outcome.proposalId : null,
             claims: claimsIn(reasons),
             unnamed: [
               ...findings.map((f) => `${f.field} ${f.rule}`),
@@ -432,12 +480,20 @@ describe('AC-1: copy is saved only when every check passes', () => {
           JSON.stringify(fields),
         ).toEqual({
           kind,
-          product: passes ? trimmed : TEE,
-          enriched: passes ? true : undefined,
-          rest: woo(TEE),
-          original: passes ? TEE.description : undefined,
-          writes: passes ? 1 : 0,
-          withheld: kind === 'withheld' ? trimmed : null,
+          writes: [],
+          proposed: passes
+            ? [
+                {
+                  tool: 'admin_products_update',
+                  command: 'product.update',
+                  args: { id: 'tee', ...trimmed },
+                  idempotencyKey: importCopyKeyOf(TEE),
+                  caller: { auth: { userId: 'role:import' }, agent: { name: 'nymbal-import' } },
+                },
+              ]
+            : [],
+          copy: kind === 'failed' ? null : trimmed,
+          row: passes ? 'row-1' : null,
           claims: unsupported.length === 0 ? [] : [[...unsupported].sort()],
           unnamed: [],
         })
@@ -445,8 +501,8 @@ describe('AC-1: copy is saved only when every check passes', () => {
       }),
       { numRuns: 150 },
     )
-    // Every branch of the property ran: good copy was saved, and both kinds of refusal occurred.
-    expect(Math.min(seen.enriched, seen.withheld, seen.failed)).toBeGreaterThanOrEqual(1)
+    // Every branch of the property ran: good copy was proposed, and both kinds of refusal occurred.
+    expect(Math.min(seen.proposed, seen.withheld, seen.failed)).toBeGreaterThanOrEqual(1)
   })
 })
 
@@ -460,12 +516,12 @@ describe('AC-3: an attribute is a fact', () => {
     const withoutIt = await enrich([lamp('lamp', 'Desk Lamp')], () => JSON.stringify(copy))
 
     expect(withIt.requests[0]!.user).toMatch(/^- Warranty: 2 years$/m)
-    expect(withIt.results[0]!.outcome).toEqual({ kind: 'enriched' })
-    expect(withIt.store.read('lamp').description).toBe(copy.description)
+    expect(withIt.results[0]!.outcome).toEqual(proposedAs(copy, 'row-1'))
+    expect(withIt.store.copyFor('lamp')).toEqual([{ id: 'lamp', ...copy }])
     const refused = withoutIt.results[0]!.outcome as { kind: string; reasons?: string[] }
     expect(refused.kind).toBe('withheld')
     expect(claimsIn(refused.reasons ?? [])).toEqual([['2', 'warranty']])
-    expect(withoutIt.store.read('lamp').description).toBe(LAMP_TEXT)
+    expect(withoutIt.store.copyFor('lamp')).toEqual([])
   })
 })
 
@@ -477,7 +533,7 @@ describe('an attribute the shop hides is no fact', () => {
   ) => lamp('lamp', 'Desk Lamp', { ...shape, woocommerce: { attributes: [attribute] } })
   const MATERIAL = { name: 'Material', options: ['Organic cotton'] }
 
-  it('AC-1: with "Material: Organic cotton" hidden, it is not sent and copy saying "organic cotton" is withheld naming both words; shown on the shop, the same copy is saved', async () => {
+  it('AC-1: with "Material: Organic cotton" hidden, it is not sent and copy saying "organic cotton" is withheld naming both words; shown on the shop, the same copy is proposed', async () => {
     const copy = {
       ...lampCopy('Desk Lamp'),
       description: 'A plain lamp, its shade organic cotton.',
@@ -500,12 +556,12 @@ describe('an attribute the shop hides is no fact', () => {
     const refused = hidden.results[0]!.outcome as { kind: string; reasons?: string[] }
     expect(refused.kind).toBe('withheld')
     expect(claimsIn(refused.reasons ?? [])).toEqual([['cotton', 'organic']])
-    expect(hidden.store.read('lamp').description).toBe(LAMP_TEXT)
-    expect(shown.results[0]!.outcome).toEqual({ kind: 'enriched' })
-    expect(shown.store.read('lamp').description).toBe(copy.description)
+    expect(hidden.store.copyFor('lamp')).toEqual([])
+    expect(shown.results[0]!.outcome).toEqual(proposedAs(copy, 'row-1'))
+    expect(shown.store.copyFor('lamp')).toEqual([{ id: 'lamp', ...copy }])
   })
 
-  it('AC-2: a product with a name, a category and hidden attributes only gets no request and no write and counts in noSource', async () => {
+  it('AC-2: a product with a name, a category and hidden attributes only gets no request and no proposal and counts in noSource', async () => {
     for (const flags of [{ visible: false, variation: false }, {}]) {
       const p = withFlags({ description: '', categoryIds: ['c-home'] }, { ...MATERIAL, ...flags })
 
@@ -514,15 +570,14 @@ describe('an attribute the shop hides is no fact', () => {
       ])
 
       const label = JSON.stringify(flags)
-      expect([run.requests.length, run.store.writes.length], label).toEqual([0, 0])
+      expect([run.requests.length, run.store.proposed.length], label).toEqual([0, 0])
       expect(run.stats, label).toEqual({
-        enriched: 0,
+        proposed: 0,
         skipped: 0,
         noSource: 1,
         withheld: 0,
         failed: 0,
       })
-      expect(run.store.read('lamp'), label).toEqual(p)
     }
   })
 })
@@ -562,7 +617,7 @@ describe('AC-4: WooCommerce bookkeeping is neither sent nor support', () => {
       const outcome = run.results[0]!.outcome as { kind: string; reasons?: string[] }
       expect(outcome.kind, n).toBe('withheld')
       expect(claimsIn(outcome.reasons ?? []), n).toEqual([[n]])
-      expect(run.store.read('lamp').description, n).toBe(LAMP_TEXT)
+      expect(run.store.copyFor('lamp'), n).toEqual([])
     }
   })
 })
@@ -616,7 +671,7 @@ describe('AC-5: nothing to write from', () => {
     })
   }
 
-  it('AC-5: property: a product is asked about exactly when it has a description, a short description, an option or an attribute value; otherwise it counts in noSource with no request and no write, whatever category, tag, markup or option-less variant it has', async () => {
+  it('AC-5: property: a product is asked about exactly when it has a description, a short description, an option or an attribute value; otherwise it counts in noSource with no request and no proposal, whatever category, tag, markup or option-less variant it has', async () => {
     await fc.assert(
       fc.asyncProperty(flags, async (f) => {
         const p = hook(f)
@@ -627,7 +682,7 @@ describe('AC-5: nothing to write from', () => {
         expect(run.requests.length).toBe(eligible ? 1 : 0)
         expect(run.results[0]!.outcome.kind).toBe(eligible ? 'failed' : 'no_source')
         expect(run.stats.noSource).toBe(eligible ? 0 : 1)
-        expect(run.store.read('hook')).toEqual(p)
+        expect(run.store.proposed).toEqual([])
       }),
       {
         numRuns: 120,
@@ -645,7 +700,7 @@ describe('AC-5: nothing to write from', () => {
 })
 
 describe('AC-6: the SEO description bounds', () => {
-  it('AC-6: a seoDescription of 70 and of 155 code points is saved; 69 and 156 are withheld naming the field, the rule and the length, and nothing is written', async () => {
+  it('AC-6: a seoDescription of 70 and of 155 code points is proposed; 69 and 156 are withheld naming the field, the rule and the length, and nothing is proposed', async () => {
     const cases = [
       [SEO_DESCRIPTION_MIN, null],
       [SEO_DESCRIPTION_MAX, null],
@@ -660,20 +715,18 @@ describe('AC-6: the SEO description bounds', () => {
       expect([...copy.seoDescription].length).toBe(n)
       const run = await enrich([lamp('lamp', 'Desk Lamp')], () => JSON.stringify(copy))
       const outcome = run.results[0]!.outcome as { kind: string; reasons?: string[] }
-      const after = run.store.read('lamp')
       expect(
         {
           kind: outcome.kind,
           // The copy breaks no other rule, so the length is its only reason.
           reasons: outcome.reasons ?? [],
-          seoDescription: after.seoDescription,
-          writes: run.store.writes.length,
+          seoDescription: run.store.copyFor('lamp').map((args) => args['seoDescription']),
         },
         String(n),
       ).toEqual(
         reason === null
-          ? { kind: 'enriched', reasons: [], seoDescription: copy.seoDescription, writes: 1 }
-          : { kind: 'withheld', reasons: [reason], seoDescription: '', writes: 0 },
+          ? { kind: 'proposed', reasons: [], seoDescription: [copy.seoDescription] }
+          : { kind: 'withheld', reasons: [reason], seoDescription: [] },
       )
     }
   })
@@ -699,7 +752,7 @@ describe('AC-6: the SEO description bounds', () => {
 })
 
 describe('AC-7: an unusable answer', () => {
-  it('AC-7: a provider error, text without JSON, a missing field, a blank field and a field that is not a string each count as failed and write nothing, and the pass goes on to the next product', async () => {
+  it('AC-7: a provider error, text without JSON, a missing field, a blank field and a field that is not a string each count as failed and propose nothing, and the pass goes on to the next product', async () => {
     const names = [
       'Desk Lamp',
       'Floor Lamp',
@@ -732,21 +785,22 @@ describe('AC-7: an unusable answer', () => {
       'failed',
       'failed',
       'failed',
-      'enriched',
+      'proposed',
     ])
-    expect(run.stats).toEqual({ enriched: 1, skipped: 0, noSource: 0, withheld: 0, failed: 5 })
-    products.slice(0, 5).forEach((p) => expect(run.store.read(p.id), p.name).toEqual(p))
-    expect(copyOf(run.store.read('p5'))).toEqual(lampCopy('Reading Lamp'))
+    expect(run.stats).toEqual({ proposed: 1, skipped: 0, noSource: 0, withheld: 0, failed: 5 })
+    expect(run.store.proposed.map((p) => p.args)).toEqual([
+      { id: 'p5', ...lampCopy('Reading Lamp') },
+    ])
   })
 })
 
-describe('AC-4: a declined or cut reply saves nothing', () => {
+describe('AC-4: a declined or cut reply proposes nothing', () => {
   const DECLINED = 'the AI provider declined to answer'
   const CUT = 'the answer was cut off before it ended'
   const REASON: Partial<Record<ChatStopReason, string>> = { refusal: DECLINED, max_tokens: CUT }
   const NAMES = ['Desk Lamp', 'Floor Lamp', 'Wall Lamp', 'Table Lamp', 'Clip Lamp', 'Reading Lamp']
 
-  it('AC-4: property: whatever the text, a reply that stopped on refusal or max_tokens counts as failed naming which and leaves the product exactly as imported, while a whole passing copy object that stopped on end or other is saved; the pass goes on to the next product either way', async () => {
+  it('AC-4: property: whatever the text, a reply that stopped on refusal or max_tokens counts as failed naming which and proposes nothing, while a whole passing copy object that stopped on end or other is proposed; the pass goes on to the next product either way', async () => {
     const texts = {
       whole: (name: string) => JSON.stringify(lampCopy(name)),
       cut: (name: string) => {
@@ -775,29 +829,27 @@ describe('AC-4: a declined or cut reply saves nothing', () => {
 
           const label = `${stopReason}/${textKind}`
           const reason = REASON[stopReason]
-          const saved = reason === undefined
-          // Saved: the copy is the answer's. Not saved: the whole product is as imported, with no write.
+          const kept = reason === undefined
           expect(
-            {
-              outcome: run.results[0]!.outcome,
-              product: saved ? copyOf(run.store.read('p0')) : run.store.read('p0'),
-              writes: run.store.writes.filter((id) => id === 'p0').length,
-            },
+            { outcome: run.results[0]!.outcome, proposed: run.store.copyFor('p0') },
             label,
           ).toEqual({
-            outcome: saved ? { kind: 'enriched' } : { kind: 'failed', reason },
-            product: saved ? lampCopy(name) : first,
-            writes: saved ? 1 : 0,
+            outcome: kept ? proposedAs(lampCopy(name), 'row-1') : { kind: 'failed', reason },
+            proposed: kept ? [{ id: 'p0', ...lampCopy(name) }] : [],
           })
-          expect(run.results[1]!.outcome, label).toEqual({ kind: 'enriched' })
-          expect(copyOf(run.store.read('p1')), label).toEqual(lampCopy('Pendant Lamp'))
+          expect(run.results[1]!.outcome, label).toEqual(
+            proposedAs(lampCopy('Pendant Lamp'), kept ? 'row-2' : 'row-1'),
+          )
+          expect(run.store.copyFor('p1'), label).toEqual([
+            { id: 'p1', ...lampCopy('Pendant Lamp') },
+          ])
         },
       ),
       { numRuns: 40 },
     )
   })
 
-  it('AC-4: a text cut off part way (max_tokens) and a refusal in prose fail with the stop reason, not as an unreadable answer, and write nothing', async () => {
+  it('AC-4: a text cut off part way (max_tokens) and a refusal in prose fail with the stop reason, not as an unreadable answer, and propose nothing', async () => {
     const products = [lamp('p0', 'Desk Lamp'), lamp('p1', 'Floor Lamp')]
     const whole = JSON.stringify(lampCopy('Desk Lamp'))
     const answers: Record<string, Answer> = {
@@ -811,9 +863,8 @@ describe('AC-4: a declined or cut reply saves nothing', () => {
       { kind: 'failed', reason: CUT },
       { kind: 'failed', reason: DECLINED },
     ])
-    expect(run.stats).toEqual({ enriched: 0, skipped: 0, noSource: 0, withheld: 0, failed: 2 })
-    expect(run.store.writes).toEqual([])
-    products.forEach((p) => expect(run.store.read(p.id), p.name).toEqual(p))
+    expect(run.stats).toEqual({ proposed: 0, skipped: 0, noSource: 0, withheld: 0, failed: 2 })
+    expect(run.store.proposed).toEqual([])
   })
 })
 
@@ -821,7 +872,7 @@ describe('products not asked about', () => {
   const words = (n: number) =>
     Array.from({ length: n }, (_, i) => `word${String.fromCharCode(97 + (i % 26))}`).join(' ')
 
-  it('AC-5: a description of 50 words or more is skipped with no request and no write, one of 49 is asked', async () => {
+  it('AC-5: a description of 50 words or more is skipped with no request and no proposal, one of 49 is asked', async () => {
     const products = [49, 50, 60].map((n) =>
       lamp(`w${n}`, `Lamp of ${n} words`, { description: words(n) }),
     )
@@ -830,15 +881,35 @@ describe('products not asked about', () => {
 
     expect(run.requests.map(nameIn)).toEqual(['Lamp of 49 words'])
     expect(run.results.map((r: Result) => r.outcome.kind)).toEqual([
-      'enriched',
+      'proposed',
       'skipped',
       'skipped',
     ])
     expect(run.stats.skipped).toBe(2)
-    expect(run.store.writes).toEqual(['w49'])
+    expect(run.store.proposed.map((p) => p.args['id'])).toEqual(['w49'])
   })
 
-  it('AC-8: a product already holding AI copy (metadata.woocommerce.enriched) is skipped and not asked, so its copy is never the source of another check', async () => {
+  it('AC-4: a product the import has a row for, whatever became of the row, is skipped with no request and no second proposal; one with none is asked', async () => {
+    const statuses = ['pending', 'approved', 'rejected', 'applied', 'failed'] as const
+    const products = [...statuses, 'none'].map((status) => lamp(status, `${status} lamp`))
+    const rows: CopyRows = new Map(
+      statuses.map((status) => [status, { proposalId: `kept-${status}`, status }]),
+    )
+
+    const run = await enrich(products, (req) => JSON.stringify(lampCopy(nameIn(req))), [], { rows })
+
+    expect(run.requests.map(nameIn)).toEqual(['none lamp'])
+    expect(run.store.proposed.map((p) => p.args['id'])).toEqual(['none'])
+    expect(run.stats).toEqual({
+      proposed: 1,
+      skipped: statuses.length,
+      noSource: 0,
+      withheld: 0,
+      failed: 0,
+    })
+  })
+
+  it('AC-8: a product an earlier version saved AI copy to (metadata.woocommerce.enriched) is skipped and not asked, so its copy is never the source of another check', async () => {
     const saved = lamp('done', 'Desk Lamp', {
       description: 'Desk Lamp: a plain lamp for any room.',
       woocommerce: { enriched: true, enrichedAt: NOW },
@@ -850,9 +921,9 @@ describe('products not asked about', () => {
     expect(run.requests.map(nameIn)).toEqual(['Floor Lamp'])
     expect(run.results.map((r: Result) => [r.productId, r.outcome.kind])).toEqual([
       ['done', 'skipped'],
-      ['new', 'enriched'],
+      ['new', 'proposed'],
     ])
-    expect(run.store.read('done')).toEqual(saved)
+    expect(run.store.copyFor('done')).toEqual([])
   })
 
   it('onProgress reports each product once, in order, whatever its outcome, and results follow the ids given', async () => {
@@ -870,11 +941,11 @@ describe('products not asked about', () => {
       [3, 3],
     ])
     expect(run.results.map((r: Result) => [r.productId, r.outcome.kind])).toEqual([
-      ['a', 'enriched'],
+      ['a', 'proposed'],
       ['b', 'no_source'],
       ['c', 'skipped'],
     ])
-    expect(run.stats).toEqual({ enriched: 1, skipped: 1, noSource: 1, withheld: 0, failed: 0 })
+    expect(run.stats).toEqual({ proposed: 1, skipped: 1, noSource: 1, withheld: 0, failed: 0 })
   })
 })
 

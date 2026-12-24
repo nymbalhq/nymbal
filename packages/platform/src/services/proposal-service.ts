@@ -8,9 +8,10 @@ import {
   type ProposalPage,
   type ProposalView,
   type RequestAuth,
+  ValidationError,
 } from '@nymbalhq/types'
 import { audit } from '../audit/audit.js'
-import type { CommandStore, Tx } from '../db/command-store.js'
+import type { CommandStore, ReadTx, Tx } from '../db/command-store.js'
 import type { EventPublisher } from '../events/publisher.js'
 import {
   aboutProposal as about,
@@ -20,6 +21,7 @@ import {
   type Executed,
   type Proposal,
 } from '../mcp/proposals.js'
+import { createProductRepository } from '../repositories/product.js'
 import {
   encodeProposalCursor,
   proposalView,
@@ -28,6 +30,7 @@ import {
   type ProposalRecord,
   type ProposalRepository,
 } from '../repositories/proposal.js'
+import { IMPORT_PROPOSER, importCopyKeyOf } from '../roles/import-copy.js'
 
 export interface ProposalServiceDeps {
   store: CommandStore
@@ -46,9 +49,14 @@ export interface ProposalService {
    * is never pending; a proposer's repeat under one idempotency key answers the row it already has.
    */
   withhold(p: Proposal, reason: string): Promise<ProposalView>
-  /** Approves a pending proposal and runs it as the approving admin; answers the settled row. */
-  approve(id: string, by: RequestAuth): Promise<ProposalView>
+  /**
+   * Approves a pending proposal and runs it as the approving admin; answers the settled row. With `unchanged`, only an
+   * import's copy whose product still has the text its key names, or whose product is gone; any other row is left.
+   */
+  approve(id: string, by: RequestAuth, opts?: { unchanged?: boolean }): Promise<ProposalView>
   reject(id: string, by: RequestAuth, reason?: string): Promise<ProposalView>
+  /** Rejects a pending row of the import's by the rollback's rule; false when it was already decided. */
+  withdraw(id: string, reason: string): Promise<boolean>
   /**
    * Keeps an agent's call: pending when `by` is null; else approved as it is inserted, in one transaction, and run as
    * `executor`. A repeat under one key answers the row it already has and runs nothing: `executed` is then absent.
@@ -59,6 +67,10 @@ export interface ProposalService {
     executor: RequestAuth | undefined,
   ): Promise<{ view: ProposalView; executed?: Executed }>
   get(id: string): Promise<ProposalView | null>
+  /**
+   * Newest first; `pending` counts `q.proposerId`'s rows, or every row. With `q.exceptProposerId` (the Inbox leaving
+   * an import's copy out) the page also says how many of the rows it leaves out wait, as `importCopy`.
+   */
   list(q: ProposalQuery): Promise<ProposalPage>
 }
 
@@ -71,6 +83,7 @@ const adminOf = (auth: RequestAuth): ProposalDecider => ({ kind: 'admin', id: au
  */
 export function createProposalService(deps: ProposalServiceDeps): ProposalService {
   const { store, proposals, publisher, logger, execute } = deps
+  const products = createProductRepository(store)
 
   /** Moves a pending row to the decision's status and publishes it; `command` names the audited command, if any. */
   function decide(id: string, decision: ProposalDecision, command?: string) {
@@ -111,6 +124,25 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       ))!
     }
     return created((await proposals.findById(tx, id))!)
+  }
+
+  /** Refuses, leaving the row as it is, what an approval of many may not run. */
+  async function checkUnchanged(id: string): Promise<void> {
+    await store.read(async (tx) => {
+      const row = await proposals.findById(tx, id)
+      if (row === null) throw new ProposalError('proposal.not_found', id)
+      if (row.status !== 'pending') throw new ProposalError('proposal.decided', id, row.status)
+      if (row.proposerId !== IMPORT_PROPOSER) {
+        throw new ValidationError('only copy an import proposed is approved unchanged', {
+          context: { id },
+        })
+      }
+      // A product that is gone runs, and its row settles failed.
+      const product = await products.findById(tx, String(row.args['id']))
+      if (product !== null && importCopyKeyOf(product) !== row.idempotencyKey) {
+        throw new ProposalError('proposal.text_changed', id)
+      }
+    })
   }
 
   async function approveAndRun(
@@ -178,7 +210,8 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       return proposalView(row)
     },
 
-    async approve(id, by) {
+    async approve(id, by, opts) {
+      if (opts?.unchanged === true) await checkUnchanged(id)
       return (await approveAndRun(id, adminOf(by), by, 'proposal.approve')).view
     },
 
@@ -187,6 +220,17 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       return proposalView(
         await decide(id, { status: 'rejected', by: adminOf(by), at, reason }, 'proposal.reject'),
       )
+    },
+
+    async withdraw(id, reason) {
+      const by: ProposalDecider = { kind: 'policy', rule: 'import.rollback' }
+      try {
+        await decide(id, { status: 'rejected', by, at: new Date(), reason })
+        return true
+      } catch (err) {
+        if (err instanceof ProposalError && err.code === 'proposal.decided') return false
+        throw err
+      }
     },
 
     async submit(p, by, executor) {
@@ -217,13 +261,18 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     },
 
     async list(q) {
+      const excluded = async (tx: ReadTx, proposerId: string) => {
+        const waiting = await proposals.countPending(tx, proposerId)
+        return waiting > 0 ? { importCopy: waiting } : {}
+      }
       return store.read(async (tx) => {
         const rows = await proposals.list(tx, { ...q, limit: q.limit + 1 })
         const items = rows.slice(0, q.limit)
         return {
           items: items.map(proposalView),
           nextCursor: rows.length > q.limit ? encodeProposalCursor(items.at(-1)!) : null,
-          pending: await proposals.countPending(tx),
+          pending: await proposals.countPending(tx, q.proposerId),
+          ...(q.exceptProposerId !== undefined && (await excluded(tx, q.exceptProposerId))),
         }
       })
     },

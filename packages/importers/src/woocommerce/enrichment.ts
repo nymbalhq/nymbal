@@ -1,4 +1,4 @@
-import type { AiAdapter, ProductSnapshot } from '@nymbalhq/types'
+import type { AiAdapter, ProductSnapshot, ProposalStatus } from '@nymbalhq/types'
 import {
   FILLER_PHRASES,
   SEO_DESCRIPTION_MAX,
@@ -7,34 +7,39 @@ import {
   checkSeoCopy,
   claimGuard,
   contactGuard,
+  currentCorrelationId,
   enrichmentRequest,
   enrichmentSource,
   hasSource,
+  importCopyProposal,
+  newCorrelationId,
   type CategoryService,
   type ContentSource,
+  type ImportCopyFields,
   type ProductService,
+  type ProposalService,
 } from '@nymbalhq/platform'
 import { isThinContent } from './mappers/product.js'
 
 export { enrichmentRequest, enrichmentSource, hasSource }
 
+/** A model's copy is only ever proposed: nothing here writes a product. */
 export interface EnrichmentDeps {
   ai: AiAdapter
-  products: Pick<ProductService, 'getById' | 'update'>
+  products: Pick<ProductService, 'getById'>
   /** Read once per run, for the names of each product's categories. */
   categories: Pick<CategoryService, 'list'>
+  proposals: Pick<ProposalService, 'propose'>
+  /** The products the import has proposed copy for, whatever became of the row: none is asked again. */
+  rows: ReadonlyMap<string, { proposalId: string; status: ProposalStatus }>
 }
 
-export interface ImportCopy {
-  description: string
-  shortDescription: string
-  seoTitle: string
-  seoDescription: string
-}
+export type ImportCopy = ImportCopyFields
 
 export type EnrichmentOutcome =
-  | { kind: 'enriched' }
-  /** 50 words or more, or AI copy saved already. */
+  /** The copy waits for a person as proposal `proposalId`. */
+  | { kind: 'proposed'; copy: ImportCopy; proposalId: string }
+  /** 50 words or more, AI copy saved by an earlier version, or copy proposed already. */
   | { kind: 'skipped' }
   /** No description, short description, option value or shown attribute value. */
   | { kind: 'no_source' }
@@ -43,7 +48,7 @@ export type EnrichmentOutcome =
   | { kind: 'failed'; reason: string }
 
 export interface EnrichmentStats {
-  enriched: number
+  proposed: number
   skipped: number
   noSource: number
   withheld: number
@@ -100,7 +105,7 @@ function copyOf(text: string): ImportCopy | string {
 const MARKUP = /[<>]|&#?\w+;/
 
 /**
- * Why `copy` may not be saved for `source`: its unsupported claims, the web and email addresses the source does not
+ * Why `copy` may not be proposed for `source`: its unsupported claims, the web and email addresses the source does not
  * state, a description's markup, then each broken SEO rule; [] when it may.
  */
 export function copyRefusals(copy: ImportCopy, source: ContentSource): string[] {
@@ -123,11 +128,16 @@ export function copyRefusals(copy: ImportCopy, source: ContentSource): string[] 
 async function enrichProduct(
   product: ProductSnapshot,
   categoryNames: ReadonlyMap<string, string>,
-  ai: AiAdapter,
-  products: EnrichmentDeps['products'],
+  deps: EnrichmentDeps,
 ): Promise<EnrichmentOutcome> {
   const woo = (product.metadata['woocommerce'] ?? {}) as Record<string, unknown>
-  if (woo['enriched'] === true || !isThinContent(product.description)) return { kind: 'skipped' }
+  if (
+    deps.rows.has(product.id) ||
+    woo['enriched'] === true ||
+    !isThinContent(product.description)
+  ) {
+    return { kind: 'skipped' }
+  }
   const source = enrichmentSource(
     product,
     product.categoryIds.flatMap((id) => categoryNames.get(id) ?? []),
@@ -136,7 +146,7 @@ async function enrichProduct(
 
   let text: string
   try {
-    const result = await ai.chat([{ role: 'user', content: enrichmentRequest(source) }], {
+    const result = await deps.ai.chat([{ role: 'user', content: enrichmentRequest(source) }], {
       system: SYSTEM_PROMPT,
       maxTokens: MAX_TOKENS,
     })
@@ -154,27 +164,21 @@ async function enrichProduct(
   const reasons = copyRefusals(copy, source)
   if (reasons.length > 0) return { kind: 'withheld', reasons, copy }
 
-  // The update replaces the metadata column, so what the import kept is carried over.
-  await products.update(product.id, {
-    ...copy,
-    metadata: {
-      ...product.metadata,
-      woocommerce: { ...woo, enriched: true, enrichedAt: new Date().toISOString() },
-      original: { description: product.description },
-    },
-  })
-  return { kind: 'enriched' }
+  // Keyed by the text as it was read before the model was asked: the text the copy was written to replace.
+  const correlationId = currentCorrelationId() ?? newCorrelationId('import:woocommerce')
+  const row = await deps.proposals.propose(importCopyProposal(product, copy, correlationId))
+  return { kind: 'proposed', copy, proposalId: row.id }
 }
 
 const STAT: Record<EnrichmentOutcome['kind'], keyof EnrichmentStats> = {
-  enriched: 'enriched',
+  proposed: 'proposed',
   skipped: 'skipped',
   no_source: 'noSource',
   withheld: 'withheld',
   failed: 'failed',
 }
 
-/** Writes AI copy for each product in turn; results follow `productIds`. */
+/** Asks for AI copy for each product in turn and proposes what passes; results follow `productIds`. */
 export async function runEnrichment(
   productIds: readonly string[],
   deps: EnrichmentDeps,
@@ -183,7 +187,7 @@ export async function runEnrichment(
   stats: EnrichmentStats
   results: Array<{ productId: string; outcome: EnrichmentOutcome }>
 }> {
-  const stats: EnrichmentStats = { enriched: 0, skipped: 0, noSource: 0, withheld: 0, failed: 0 }
+  const stats: EnrichmentStats = { proposed: 0, skipped: 0, noSource: 0, withheld: 0, failed: 0 }
   const results: Array<{ productId: string; outcome: EnrichmentOutcome }> = []
   const categoryNames = new Map((await deps.categories.list()).map((c) => [c.id, c.name]))
 
@@ -191,7 +195,7 @@ export async function runEnrichment(
     let outcome: EnrichmentOutcome
     try {
       const product = await deps.products.getById(productId)
-      outcome = await enrichProduct(product, categoryNames, deps.ai, deps.products)
+      outcome = await enrichProduct(product, categoryNames, deps)
     } catch (error) {
       outcome = { kind: 'failed', reason: error instanceof Error ? error.message : String(error) }
     }
