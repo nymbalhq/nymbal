@@ -316,8 +316,8 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
   })
 
   // Kills: unsaved edits holding back the newest price of a variant left alone, an update elsewhere replacing a typed
-  // price, and an emptied field refilled under the merchant's cursor.
-  it('with one price typed and another emptied, prices changed elsewhere leave both fields as they are, and Save sends the typed price alone', async () => {
+  // price, an emptied field refilled under the merchant's cursor, and the 2.00 read on the way to empty sent.
+  it('with one price typed and another emptied with Backspace, prices changed elsewhere leave both fields as they are, and Save sends the typed price alone', async () => {
     const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
     const api = fakeApi([linen])
     const user = userEvent.setup()
@@ -325,7 +325,8 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
     await openVariants(user, linen)
 
     fireEvent.change(priceField(linen, 1), { target: { value: '21.50' } })
-    await user.clear(priceField(linen, 0))
+    await user.click(priceField(linen, 0))
+    await user.keyboard('{Backspace>5/}')
     repriceElsewhere(api, linen.id, [3100, 3200])
     await streamBringsNewCopy(queryClient, linen.slug)
     expect(pricesShown(linen), 'the fields as the merchant left them').toEqual(['', '21.50'])

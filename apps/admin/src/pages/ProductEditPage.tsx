@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { VariantTable } from '@/components/products/VariantTable'
+import { VariantTable, type VariantEdit } from '@/components/products/VariantTable'
 import { MediaUploader } from '@/components/products/MediaUploader'
 import { SeoPreview } from '@/components/products/SeoPreview'
 import { AiEnrichButton } from '@/components/products/AiEnrichButton'
@@ -73,16 +73,32 @@ interface Edit<T = unknown> {
   value: T
 }
 
+type VariantEdits = { [F in VariantField]?: Edit<Variant[F]> }
+
 interface Edits {
   /** The product these edits belong to, by the slug the page shows. */
   of: string | undefined
   fields: { [K in EditedField]?: Edit<ProductSnapshot[K]> }
-  variants: Record<string, { [F in VariantField]?: Edit<Variant[F]> }>
-  /** Set when a price or weight was typed that cannot be read: nothing to send, but unsaved until a Save. */
-  unreadable: object | null
+  variants: Record<string, VariantEdits>
+  /**
+   * The price or weight being typed, over the edits above: empty while its text cannot be read, so the value under it,
+   * an unsaved edit or the newest copy's, is the one shown after it and saved.
+   */
+  typing: { id: string; edits: VariantEdits } | null
 }
 
-const noEdits = (of: string | undefined): Edits => ({ of, fields: {}, variants: {}, unreadable: null })
+const noEdits = (of: string | undefined): Edits => ({ of, fields: {}, variants: {}, typing: null })
+
+const withVariantEdits = (edits: Edits, id: string, of: VariantEdits): Edits => ({
+  ...edits,
+  variants: { ...edits.variants, [id]: { ...edits.variants[id], ...of } },
+})
+
+/** `edits` with the typing ended: what it last read is an edit like any other. */
+const settled = (edits: Edits): Edits =>
+  edits.typing
+    ? { ...withVariantEdits(edits, edits.typing.id, edits.typing.edits), typing: null }
+    : edits
 
 const valuesOf = <T extends Record<string, Edit | undefined>>(edits: T) =>
   Object.fromEntries(Object.entries(edits).map(([key, edit]) => [key, edit!.value])) as {
@@ -90,8 +106,8 @@ const valuesOf = <T extends Record<string, Edit | undefined>>(edits: T) =>
   }
 
 /** The variant fields a table change sets, a cleared GTIN as null. */
-function variantEditsOf(fields: Partial<Variant>): { [F in VariantField]?: Edit<Variant[F]> } {
-  const edit: { [F in VariantField]?: Edit<Variant[F]> } = {}
+function variantEditsOf(fields: Partial<Variant>): VariantEdits {
+  const edit: VariantEdits = {}
   if (fields.priceMinor !== undefined) edit.priceMinor = { value: fields.priceMinor }
   if (fields.gtin !== undefined) edit.gtin = { value: fields.gtin || null }
   if (fields.weightGrams !== undefined) edit.weightGrams = { value: fields.weightGrams }
@@ -99,7 +115,10 @@ function variantEditsOf(fields: Partial<Variant>): { [F in VariantField]?: Edit<
 }
 
 /** The update's body for `edits` on `product`, and the edits it carries. */
-function patchOf(product: ProductSnapshot, edits: Edits): { patch: ProductPatch; carried: Set<Edit> } {
+function patchOf(
+  product: ProductSnapshot,
+  edits: Edits,
+): { patch: ProductPatch; carried: Set<Edit> } {
   const carried = new Set<Edit>(Object.values(edits.fields))
   const patch: ProductPatch = valuesOf(edits.fields)
   // A variant no longer in the product is not shown, so its edit is not sent either.
@@ -172,47 +191,45 @@ export function ProductEditPage() {
     setEdits((prev) => ({ ...prev, fields: { ...prev.fields, [field]: { value } } }))
   }
 
+  // The edits as Save would send them now.
+  const current = useMemo(() => settled(edits), [edits])
   // An existing product's variants are its newest copy under the merchant's own edits, so a price changed elsewhere is
   // shown, and never written back by a save that did not touch it.
   const variants = useMemo(
     () =>
       existingProduct
-        ? existingProduct.variants.map((v) => ({ ...v, ...valuesOf(edits.variants[v.id] ?? {}) }))
+        ? existingProduct.variants.map((v) => ({ ...v, ...valuesOf(current.variants[v.id] ?? {}) }))
         : (draft.variants ?? []),
-    [existingProduct, edits.variants, draft.variants],
+    [existingProduct, current.variants, draft.variants],
   )
 
-  const updateVariants = (next: Variant[], changed?: { id: string; fields: Partial<Variant> }) => {
+  const updateVariants = (next: Variant[], changed?: VariantEdit) => {
     if (isNew) {
       setIsDirty(true)
       setDraft((prev) => ({ ...prev, variants: next }))
       return
     }
     if (!changed) return
+    const { id, typing } = changed
     const edit = variantEditsOf(changed.fields)
     setEdits((prev) =>
-      Object.keys(edit).length === 0
-        ? { ...prev, unreadable: {} }
-        : {
-            ...prev,
-            variants: { ...prev.variants, [changed.id]: { ...prev.variants[changed.id], ...edit } },
-          },
+      typing ? { ...prev, typing: { id, edits: edit } } : withVariantEdits(prev, id, edit),
     )
   }
 
-  const pending = existingProduct ? patchOf(existingProduct, edits) : null
+  const pending = existingProduct ? patchOf(existingProduct, current) : null
+  // Text in a price or weight box that cannot be read is nothing to send, but leaving the page would lose it.
   const unsaved = isNew
     ? isDirty
-    : Object.keys(pending?.patch ?? {}).length > 0 || edits.unreadable !== null
+    : Object.keys(pending?.patch ?? {}).length > 0 || edits.typing !== null
 
   const handleSave = async () => {
     setSaveError(null)
-    if (!isNew && pending && Object.keys(pending.patch).length === 0) {
-      // Nothing readable to save: an unreadable price or weight is dropped, and the field shows the stored value.
-      const { unreadable } = edits
-      setEdits((prev) => (prev.unreadable === unreadable ? { ...prev, unreadable: null } : prev))
-      return
-    }
+    // A touch screen can press Save with the cursor still in a price or weight box: the box is left, so it shows the
+    // value saved and not text that was not.
+    if (edits.typing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setEdits(settled)
+    if (!isNew && pending && Object.keys(pending.patch).length === 0) return
     const idempotencyKey = saveKey
     renewSaveKey()
     try {
@@ -222,7 +239,6 @@ export function ProductEditPage() {
         flushSync(() => setIsDirty(false))
         navigate(`/products/${created.slug}`)
       } else if (existingProduct && pending) {
-        const { unreadable } = edits
         await updateProduct.mutateAsync({
           id: existingProduct.id,
           data: pending.patch,
@@ -230,10 +246,7 @@ export function ProductEditPage() {
         })
         // Only the edits this save carried are cleared: one typed while it was in flight, here or on the product moved
         // to since, stays.
-        setEdits((prev) => ({
-          ...without(prev, pending.carried),
-          unreadable: prev.unreadable === unreadable ? null : prev.unreadable,
-        }))
+        setEdits((prev) => without(prev, pending.carried))
       }
     } catch (err) {
       // The form keeps what was typed, so the merchant can correct it and save again.
@@ -326,7 +339,8 @@ export function ProductEditPage() {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Main column */}
         <div className="md:col-span-2">
-          <Tabs defaultValue="general">
+          {/* A tab opens on the press, which takes a box away before it is left: the typing in it ends here. */}
+          <Tabs defaultValue="general" onValueChange={() => setEdits(settled)}>
             <TabsList className="mb-4">
               <TabsTrigger value="general">General</TabsTrigger>
               <TabsTrigger value="variants" data-testid={tid('product', 'tab', 'variants')}>
@@ -450,6 +464,7 @@ export function ProductEditPage() {
                     productId={productId}
                     variants={variants}
                     onChange={updateVariants}
+                    onTyped={() => setEdits(settled)}
                     currency={currency}
                     existing={!isNew}
                   />

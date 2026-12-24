@@ -14,11 +14,24 @@ import { parseMoney, toMoneyInput } from '@/lib/money'
 import { tid } from '@/lib/testid'
 import type { Variant } from '@nymbalhq/types'
 
+export interface VariantEdit {
+  id: string
+  /** The fields set. */
+  fields: Partial<Variant>
+  /**
+   * A price or weight still being typed: each such edit replaces the one before it, until `onTyped`. No fields means
+   * the text cannot be read now, and the value from before the typing stands.
+   */
+  typing?: true
+}
+
 interface VariantTableProps {
   productId: string
   variants: Variant[]
-  /** The rows after a change and, for an edit of one variant, that variant's id and the fields set. */
-  onChange: (variants: Variant[], edit?: { id: string; fields: Partial<Variant> }) => void
+  /** The rows after a change and, for an edit of one variant, that edit. */
+  onChange: (variants: Variant[], edit?: VariantEdit) => void
+  /** The price or weight being typed was left: its last `onChange` stands. */
+  onTyped?: () => void
   currency: string
   /**
    * An existing product's save keeps only price, GTIN and weight: SKU, name, stock and status read as text (stock
@@ -51,11 +64,13 @@ interface Typing {
   id: string
   field: 'price' | 'weight'
   text: string
+  /** The row's price and weight from before the typing. */
+  before: Pick<Variant, 'priceMinor' | 'weightGrams'>
 }
 
 const MAX_WEIGHT_GRAMS = 1_000_000
 
-/** Whole grams from 0 to 1,000,000, null for an empty field, undefined for anything else (the last weight stands). */
+/** Whole grams from 0 to 1,000,000, null for an empty field, undefined for anything else. */
 function parseWeight(text: string): number | null | undefined {
   const trimmed = text.trim()
   if (trimmed === '') return null
@@ -70,6 +85,7 @@ export function VariantTable({
   productId,
   variants,
   onChange,
+  onTyped,
   currency,
   existing = false,
 }: VariantTableProps) {
@@ -82,7 +98,7 @@ export function VariantTable({
     setRows(variants)
   }
 
-  const change = (next: Variant[], edit?: { id: string; fields: Partial<Variant> }) => {
+  const change = (next: Variant[], edit?: VariantEdit) => {
     setRows(next)
     onChange(next, edit)
   }
@@ -93,16 +109,33 @@ export function VariantTable({
       { id, fields },
     )
 
-  const typePrice = (id: string, text: string) => {
-    setTyping({ id, field: 'price', text })
-    const price = parseMoney(text, currency)
-    updateVariant(id, price === null ? {} : { priceMinor: price })
+  const leave = () => {
+    setTyping(null)
+    onTyped?.()
   }
 
-  const typeWeight = (id: string, text: string) => {
-    setTyping({ id, field: 'weight', text })
-    const grams = parseWeight(text)
-    updateVariant(id, grams === undefined ? {} : { weightGrams: grams })
+  /** Text that cannot be read puts back the value from before the typing, not one read on the way to it. */
+  const type = (variant: Variant, field: Typing['field'], text: string) => {
+    const { id, priceMinor, weightGrams } = variant
+    const same = typing?.id === id && typing.field === field
+    if (typing && !same) leave()
+    const before = same ? typing.before : { priceMinor, weightGrams }
+    setTyping({ id, field, text, before })
+
+    const fields: Partial<Variant> = {}
+    if (field === 'price') {
+      const price = parseMoney(text, currency)
+      if (price !== null) fields.priceMinor = price
+    } else {
+      const grams = parseWeight(text)
+      if (grams !== undefined) fields.weightGrams = grams
+    }
+    const previous =
+      field === 'price' ? { priceMinor: before.priceMinor } : { weightGrams: before.weightGrams }
+    change(
+      rows.map((v) => (v.id === id ? { ...v, ...previous, ...fields } : v)),
+      { id, fields, typing: true },
+    )
   }
 
   const shown = (id: string, field: Typing['field'], stored: string) =>
@@ -184,14 +217,10 @@ export function VariantTable({
                   <div className="flex items-center justify-end gap-1">
                     <span className="text-xs text-zinc-400">{currency}</span>
                     <Input
-                      value={shown(
-                        variant.id,
-                        'price',
-                        toMoneyInput(variant.priceMinor, currency),
-                      )}
-                      onChange={(e) => typePrice(variant.id, e.target.value)}
+                      value={shown(variant.id, 'price', toMoneyInput(variant.priceMinor, currency))}
+                      onChange={(e) => type(variant, 'price', e.target.value)}
                       data-testid={tid('product', 'variant-price', variant.id)}
-                      onBlur={() => setTyping(null)}
+                      onBlur={leave}
                       className="h-7 w-20 text-right font-mono text-xs"
                     />
                   </div>
@@ -210,8 +239,8 @@ export function VariantTable({
                   <Input
                     type="text"
                     value={shown(variant.id, 'weight', toWeightInput(variant.weightGrams))}
-                    onChange={(e) => typeWeight(variant.id, e.target.value)}
-                    onBlur={() => setTyping(null)}
+                    onChange={(e) => type(variant, 'weight', e.target.value)}
+                    onBlur={leave}
                     data-testid={tid('product', 'variant-weight', variant.id)}
                     aria-label={`Weight of ${variant.name} in grams`}
                     inputMode="numeric"

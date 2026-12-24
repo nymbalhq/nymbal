@@ -1,14 +1,15 @@
+import fc from 'fast-check'
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { Variant } from '@nymbalhq/types'
-import { toMoneyInput } from '@/lib/money'
+import { parseMoney, toMoneyInput } from '@/lib/money'
 import { renderWithProviders } from '@/tests/render'
 import { polyfillRadix } from '@/tests/order-page'
 import { VariantTable } from './VariantTable'
 
 // A variant's price input reads and writes in its currency's own digits, and leaving the field always shows the price
-// Save will send: never unparseable text over an older price.
+// Save will send. Text left empty or unreadable keeps the price from before the typing, not one read on the way there.
 
 const AT = '2026-10-20T10:00:00.000Z'
 
@@ -43,8 +44,9 @@ function renderTable(currency: string, priceMinor: number) {
     />,
   )
   const input = (): HTMLInputElement => screen.getByTestId('admin-product-variant-price-v-1')
-  const price = (): number | undefined => (sent.at(-1) ?? [variant(priceMinor)])[0]?.priceMinor
-  return { view, input, price }
+  const row = (): Variant => (sent.at(-1) ?? [variant(priceMinor)])[0]!
+  const price = (): number => row().priceMinor
+  return { view, input, row, price }
 }
 
 type Step = { kind: 'change'; value: string } | { kind: 'keys'; value: string }
@@ -77,7 +79,7 @@ beforeAll(polyfillRadix)
 
 describe('a variant price in its currency’s digits', () => {
   // Kills: the table's own over 100 and times 100, so a JPY price is stored ×100 and shown with two decimals.
-  it('AC-11: JPY prices are whole yen: 1500 shows 1500 and 1800 stores 1800; a fraction (18.5) changed in one go keeps 1800, typed key by key stores 1, 18 and stays 18; blur shows the stored price', async () => {
+  it('AC-11: JPY prices are whole yen: 1500 shows 1500 and 1800 stores 1800; a fraction (18.5) keeps 1800, changed in one go or typed key by key past 1 and 18; blur shows the stored price', async () => {
     const outcomes = [
       await edit('JPY', 1500, { kind: 'change', value: '1800' }),
       await edit('JPY', 1800, { kind: 'change', value: '18.5' }),
@@ -87,13 +89,13 @@ describe('a variant price in its currency’s digits', () => {
     expect(outcomes).toEqual([
       { shown: '1500', afterKeys: [1800], saved: 1800, afterBlur: '1800' },
       { shown: '1800', afterKeys: [1800], saved: 1800, afterBlur: '1800' },
-      { shown: '1800', afterKeys: [1, 18, 18, 18], saved: 18, afterBlur: '18' },
+      { shown: '1800', afterKeys: [1, 18, 1800, 1800], saved: 1800, afterBlur: '1800' },
     ])
   })
 
-  // Kills: blur rewriting only text parseFloat reads, so `1,250.00` or `.5` stays on screen while an older price is
-  // what Save sends.
-  it('AC-11: a GBP price that is not a plain decimal never stores: 1,250.00 typed key by key stays at the 1.00 its first key made, pasted keeps 15.00, .5 keeps 15.00; 18 stores 1800; blur shows the stored price', async () => {
+  // Kills: the 1.00 read at the first key of `1,250.00` left behind as the price; blur rewriting only text parseFloat
+  // reads, so `1,250.00` or `.5` stays on screen while an older price is what Save sends.
+  it('AC-11: a GBP price that is not a plain decimal never stores: 1,250.00 keeps 15.00, typed key by key past a readable 1 or pasted, .5 keeps 15.00; 18 stores 1800; blur shows the stored price', async () => {
     const outcomes = [
       await edit('GBP', 1500, { kind: 'keys', value: '1,250.00' }),
       await edit('GBP', 1500, { kind: 'change', value: '1,250.00' }),
@@ -104,9 +106,9 @@ describe('a variant price in its currency’s digits', () => {
     expect(outcomes).toEqual([
       {
         shown: '15.00',
-        afterKeys: [100, 100, 100, 100, 100, 100, 100, 100],
-        saved: 100,
-        afterBlur: '1.00',
+        afterKeys: [100, 1500, 1500, 1500, 1500, 1500, 1500, 1500],
+        saved: 1500,
+        afterBlur: '15.00',
       },
       { shown: '15.00', afterKeys: [1500], saved: 1500, afterBlur: '15.00' },
       { shown: '15.00', afterKeys: [1500, 1500], saved: 1500, afterBlur: '15.00' },
@@ -115,6 +117,59 @@ describe('a variant price in its currency’s digits', () => {
     // What the field shows after blur is the input text of the price Save sends, in every case.
     expect(outcomes.map((o) => o.afterBlur)).toEqual(
       outcomes.map((o) => toMoneyInput(o.saved as number, 'GBP')),
+    )
+  })
+
+  // Kills: a price or weight read part of the way through the typing kept when the text ends up unreadable, or a second
+  // typing in the same field going back past the first.
+  it('property: two texts typed one character at a time, each then left, store what each spells whole, or the value from before it when it spells none', () => {
+    const text = fc.stringMatching(/^[0-9]{0,3}[,.]?[0-9]{0,3}$/)
+    const fields = [
+      { field: 'price', read: (t: string) => parseMoney(t, 'GBP') ?? undefined, show: '15.00' },
+      {
+        field: 'weight',
+        read: (t: string) => (t === '' ? null : /^\d+$/.test(t) ? Number(t) : undefined),
+        show: '',
+      },
+    ] as const
+    fc.assert(
+      fc.property(fc.constantFrom(...fields), text, text, ({ field, read, show }, one, two) => {
+        const table = renderTable('GBP', 1500)
+        try {
+          const input = (): HTMLInputElement =>
+            screen.getByTestId(`admin-product-variant-${field}-v-1`)
+          const before = field === 'price' ? 1500 : null
+          expect(input().value).toBe(show)
+          let expected: number | null = before
+          for (const typed of [one, two]) {
+            fireEvent.change(input(), { target: { value: '' } })
+            for (let n = 1; n <= typed.length; n++) {
+              fireEvent.change(input(), { target: { value: typed.slice(0, n) } })
+            }
+            fireEvent.blur(input())
+            const spelled = read(typed)
+            expected = spelled === undefined ? expected : spelled
+            const row = table.row()
+            expect(field === 'price' ? row.priceMinor : row.weightGrams).toBe(expected)
+            expect(input().value).toBe(
+              field === 'price'
+                ? toMoneyInput(expected!, 'GBP')
+                : expected === null
+                  ? ''
+                  : String(expected),
+            )
+          }
+        } finally {
+          table.view.unmount()
+        }
+      }),
+      {
+        numRuns: 40,
+        examples: [
+          [fields[0], '21.5', '1,200'],
+          [fields[1], '250', '1,200'],
+        ],
+      },
     )
   })
 

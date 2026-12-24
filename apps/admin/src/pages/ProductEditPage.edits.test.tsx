@@ -605,7 +605,7 @@ describe('Enhance and the edits', () => {
 
 describe('a price or a weight that cannot be read', () => {
   // Kills: the text dropped with no mark and no prompt; a price nobody could read sent, or the stored one written back.
-  it('AC-12: a pasted 1,250.00 or a weight of abc is marked, asks on g o and holds a reload; Save then sends nothing, clears the mark and shows the stored value, and with a name typed as well sends the name alone', async () => {
+  it('AC-12: a pasted 1,250.00 or a weight of abc is marked and holds a reload while it is in the box; leaving the box shows the stored value with no mark, so g o does not ask; Save sends nothing, and with a name typed as well sends the name alone', async () => {
     const user = userEvent.setup()
     const legs = [
       { field: 'price', text: '1,250.00', shown: '15.00' },
@@ -628,20 +628,12 @@ describe('a price or a weight that cannot be read', () => {
         marked: true,
         held: true,
       })
-      act(() => saveButton().focus())
-      await user.keyboard('go')
-      await waitFor(() => expect(dialog() !== null || shell.path() === '/orders').toBe(true))
-      expect({ asked: dialog() !== null, path: shell.path() }, `${field}: g o`).toEqual({
-        asked: true,
-        path: `/products/${LINEN.slug}`,
-      })
-      await user.click(screen.getByTestId('admin-unsaved-stay'))
-      await waitFor(() => expect(dialog()).toBeNull())
-
       await user.click(saveButton())
-      await waitFor(() => expect(marked(), `${field}: the mark after Save`).toBe(false))
-      expect(unloadPrevented(), `${field}: a reload after Save`).toBe(false)
-      expect(variantField(SMALL, field), `${field}: after Save`).toHaveValue(shown)
+      expect({ marked: marked(), held: unloadPrevented() }, `${field}: once left`).toEqual({
+        marked: false,
+        held: false,
+      })
+      expect(variantField(SMALL, field), `${field}: once left`).toHaveValue(shown)
 
       await pasteOver()
       openTab('General')
@@ -651,8 +643,154 @@ describe('a price or a weight that cannot be read', () => {
       // The first Save would show here as a request before this one.
       expect(bodies(api), field).toEqual([{ name: 'Linen Shirt, typed here' }])
       expect(stored(api).variants, `${field}: the stored variants`).toEqual(LINEN.variants)
+
+      await pasteOver()
+      act(() => saveButton().focus())
+      await user.keyboard('go')
+      await waitFor(() => expect(dialog() !== null || shell.path() === '/orders').toBe(true))
+      expect({ asked: dialog() !== null, path: shell.path() }, `${field}: g o`).toEqual({
+        asked: false,
+        path: '/orders',
+      })
       cleanup()
     }
+  })
+
+  /** Selects the variant's box and types `keys` there, one key at a time, as a merchant does. */
+  async function typeKeys(
+    user: ReturnType<typeof userEvent.setup>,
+    field: 'price' | 'weight',
+    keys: string,
+  ) {
+    await user.click(variantField(SMALL, field))
+    await user.keyboard(keys)
+  }
+  const erase = '{Backspace>6/}'
+
+  // Kills: a value read on the way to the final text (the 1 of 15.00 erased, the 1 of 1,200.00) sent as the price.
+  it('a price erased, or a price or weight typed key by key into something unreadable, sends nothing for it; a readable one, and an emptied weight, are sent', async () => {
+    const user = userEvent.setup()
+    const legs = [
+      { field: 'price', keys: erase, sent: undefined, shown: '15.00' },
+      { field: 'price', keys: `${erase}1,200.00`, sent: undefined, shown: '15.00' },
+      { field: 'price', keys: `${erase}1200.00`, sent: { priceMinor: 120_000 }, shown: '1200.00' },
+      { field: 'weight', keys: `${erase}1,200`, sent: undefined, shown: '300' },
+      { field: 'weight', keys: erase, sent: { weightGrams: null }, shown: '' },
+    ] as const
+    for (const { field, keys, sent, shown } of legs) {
+      const api = seed()
+      await openPage()
+      type(nameField(), 'Linen Shirt, typed here')
+      openTab('Variants')
+      await typeKeys(user, field, keys)
+      await user.click(saveButton())
+      await answered(api, 1)
+      expect(bodies(api), `${field} ${keys}`).toEqual([
+        {
+          name: 'Linen Shirt, typed here',
+          ...(sent && { variants: [{ id: SMALL.id, ...sent }] }),
+        },
+      ])
+      expect(variantField(SMALL, field), `${field} ${keys}`).toHaveValue(shown)
+      expect(marked(), `${field} ${keys}: the mark`).toBe(false)
+      cleanup()
+    }
+  })
+
+  // Kills: going back to the stored price past an edit not yet saved, or to the price as it was when the typing began.
+  it('a price erased goes back to the unsaved price typed before it, and with none to the stored price as it is now', async () => {
+    const user = userEvent.setup()
+    const api = seed()
+    const { queryClient } = await openPage()
+    openTab('Variants')
+    await typeKeys(user, 'price', erase)
+    changeElsewhere(api, (p) => ({
+      variants: p.variants.map((v) => ({ ...v, priceMinor: v.priceMinor + 700 })),
+    }))
+    await receive(queryClient)
+    expect(variantField(SMALL, 'price'), 'while typing').toHaveValue('')
+    await user.tab()
+    expect(variantField(SMALL, 'price'), 'with no edit before').toHaveValue('22.00')
+    expect(marked(), 'with no edit before').toBe(false)
+
+    await typeKeys(user, 'price', `${erase}21.50`)
+    await user.tab()
+    await typeKeys(user, 'price', erase)
+    await user.tab()
+    expect(variantField(SMALL, 'price'), 'over an unsaved edit').toHaveValue('21.50')
+    expect(marked(), 'over an unsaved edit').toBe(true)
+    await user.click(saveButton())
+    await answered(api, 1)
+    expect(bodies(api)).toEqual([{ variants: [{ id: SMALL.id, priceMinor: 2150 }] }])
+  })
+
+  // Kills: Save clearing the mark over a box that still shows the text it did not send. A touch screen can press Save
+  // with the cursor left in the box, as this click without a focus change does.
+  it('Save pressed with the cursor still in an erased price sends the name alone and the box shows the stored price', async () => {
+    const user = userEvent.setup()
+    const api = seed()
+    await openPage()
+    type(nameField(), 'Linen Shirt, typed here')
+    openTab('Variants')
+    await typeKeys(user, 'price', erase)
+    expect(variantField(SMALL, 'price')).toHaveFocus()
+    save()
+    await answered(api, 1)
+    expect(bodies(api)).toEqual([{ name: 'Linen Shirt, typed here' }])
+    expect(variantField(SMALL, 'price')).toHaveValue('15.00')
+    expect(marked()).toBe(false)
+  })
+
+  // Kills: a tab change that takes the box away before it is left, so the next typing drops the price read in it, or
+  // the mark stays over text already dropped.
+  it('a price typed is kept when a tab is opened with the cursor still in the box, and unreadable text there leaves no mark', async () => {
+    const user = userEvent.setup()
+    const api = seed()
+    await openPage()
+    openTab('Variants')
+    await typeKeys(user, 'price', `${erase}1,200.00`)
+    openTab('General')
+    openTab('Variants')
+    expect(variantField(SMALL, 'price')).toHaveValue('15.00')
+    expect(marked()).toBe(false)
+
+    await typeKeys(user, 'price', `${erase}30.00`)
+    openTab('General')
+    openTab('Variants')
+    await user.click(variantField(LARGE, 'weight'))
+    await user.keyboard(`${erase}450`)
+    await user.click(saveButton())
+    await answered(api, 1)
+    expect(bodies(api)).toEqual([
+      {
+        variants: [
+          { id: SMALL.id, priceMinor: 3000 },
+          { id: LARGE.id, weightGrams: 450 },
+        ],
+      },
+    ])
+  })
+
+  // Kills: an erased price bringing back the edit a save has stored since, which then hides and overwrites a newer price.
+  it('a price erased while the save of it is in flight goes back to the stored price once that save has answered', async () => {
+    const user = userEvent.setup()
+    const api = seed()
+    const held = holdPatches()
+    const { queryClient } = await openPage()
+    openTab('Variants')
+    await typeKeys(user, 'price', `${erase}21.50`)
+    await user.click(saveButton())
+    await waitFor(() => expect(held.waiting(), 'PATCHes in flight').toBe(1))
+    await typeKeys(user, 'price', erase)
+    await held.release()
+    await answered(api, 1)
+    changeElsewhere(api, (p) => ({
+      variants: p.variants.map((v) => ({ ...v, priceMinor: 4000 })),
+    }))
+    await receive(queryClient)
+    await user.tab()
+    expect(variantField(SMALL, 'price')).toHaveValue('40.00')
+    expect(marked()).toBe(false)
   })
 })
 
