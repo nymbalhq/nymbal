@@ -128,7 +128,10 @@ export interface EntrySeed {
   responseStatus?: number
 }
 
-/** The entry the run a row asked for left: by default its approving admin's, `applied`, under the proposal's key. */
+/**
+ * The entry the run a row asked for left: by default its approving admin's, `applied`, under `proposal:<id>`. A run
+ * under the row's own key (its proposer's or a policy's approval) is named by the caller.
+ */
 export async function recordEntry(
   side: StoreSide,
   row: ProposalRecord,
@@ -145,9 +148,7 @@ export async function recordEntry(
         correlationId:
           entry.correlationId === undefined ? row.correlationId : entry.correlationId,
         idempotencyKey:
-          entry.idempotencyKey === undefined
-            ? (row.idempotencyKey ?? `proposal:${row.id}`)
-            : entry.idempotencyKey,
+          entry.idempotencyKey === undefined ? `proposal:${row.id}` : entry.idempotencyKey,
         requestHash: null,
         outcome: entry.outcome ?? 'applied',
         responseStatus: entry.responseStatus ?? 200,

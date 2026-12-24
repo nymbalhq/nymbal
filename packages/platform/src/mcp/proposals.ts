@@ -68,9 +68,16 @@ export const sameArguments = (
   sent: Record<string, unknown>,
 ): boolean => canonical(stored) === canonical(JSON.parse(JSON.stringify(sent)))
 
-/** The key a stored proposal's route runs under: its evidence in the audit log is found by this key. */
-export const runKeyOf = (row: Pick<ProposalRecord, 'id' | 'idempotencyKey'>): string =>
-  row.idempotencyKey ?? `proposal:${row.id}`
+/**
+ * The key a decided proposal's route runs under, and its evidence in the audit log is found by. The proposer's own key
+ * counts only under the proposer's id: a run as another admin takes the row's, or it would meet that admin's writes.
+ */
+export function runKeyOf(
+  row: Pick<ProposalRecord, 'id' | 'idempotencyKey' | 'proposerId' | 'decidedByKind' | 'decidedBy'>,
+): string {
+  const byAnother = row.decidedByKind === 'admin' && row.decidedBy !== row.proposerId
+  return (byAnother ? null : row.idempotencyKey) ?? `proposal:${row.id}`
+}
 
 /** What every event about a proposal says of it. */
 export const aboutProposal = (row: ProposalRecord) => ({

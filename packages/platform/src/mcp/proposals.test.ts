@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { sameArguments } from './proposals.js'
+import type { ProposalRecord } from '../repositories/proposal.js'
+import { runKeyOf, sameArguments } from './proposals.js'
 
-// Whether a call under a used key repeats the arguments its row keeps. The stored side is JSON read back from the row;
-// the sent side is what the agent's transport parsed, in any key order.
+// Whether a call under a used key repeats the arguments its row keeps, and the key a decided row's route runs under.
+// The stored side is JSON read back from the row; the sent side is what the agent's transport parsed, in any key order.
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Args = Record<string, Json>
@@ -121,6 +122,59 @@ describe('sameArguments', () => {
           [{ variants: [{ sku: 'a', priceMinor: 100 }] }, 'replace', 2, 101, 0],
         ],
       },
+    )
+  })
+})
+
+describe('runKeyOf', () => {
+  type Decided = Pick<
+    ProposalRecord,
+    'id' | 'idempotencyKey' | 'proposerId' | 'decidedByKind' | 'decidedBy'
+  >
+
+  const key = fc.option(fc.stringMatching(/^[A-Za-z0-9._:-]{1,40}$/), { nil: null, freq: 4 })
+
+  it('AC-1: property: a row decided by an admin who is not its proposer runs under proposal:<id>, whatever key it carries and with or without a proposer', () => {
+    fc.assert(
+      fc.property(
+        fc.uuid(),
+        key,
+        fc.option(fc.uuid(), { nil: null }),
+        fc.uuid(),
+        (id, idempotencyKey, proposerId, decidedBy) => {
+          fc.pre(decidedBy !== proposerId)
+          const row: Decided = { id, idempotencyKey, proposerId, decidedByKind: 'admin', decidedBy }
+
+          expect(runKeyOf(row)).toBe(`proposal:${id}`)
+        },
+      ),
+      { numRuns: 200 },
+    )
+  })
+
+  it('AC-1: property: a row its proposer or a policy approved runs under its own key, or proposal:<id> when it has none', () => {
+    fc.assert(
+      fc.property(
+        fc.uuid(),
+        key,
+        fc.uuid(),
+        fc.constantFrom('the proposer', 'agents.mcp.writes', 'agents.autoApprove'),
+        fc.boolean(),
+        (id, idempotencyKey, admin, decider, anonymous) => {
+          const byProposer = decider === 'the proposer'
+          const row: Decided = {
+            id,
+            idempotencyKey,
+            // Only a policy approves for nobody: a shopper's agent that is not signed in.
+            proposerId: anonymous && !byProposer ? null : admin,
+            decidedByKind: byProposer ? 'admin' : 'policy',
+            decidedBy: byProposer ? admin : decider,
+          }
+
+          expect(runKeyOf(row)).toBe(idempotencyKey ?? `proposal:${id}`)
+        },
+      ),
+      { numRuns: 200 },
     )
   })
 })
