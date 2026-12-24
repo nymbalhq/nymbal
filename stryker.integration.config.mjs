@@ -75,6 +75,8 @@ export default {
   ],
   disableTypeChecks: 'packages/platform/src/{services,repositories,assistant,mcp}/**/*.ts',
   coverageAnalysis: 'perTest',
+  // The first, unmutated run of these tests can pass the default five minutes on a loaded machine.
+  dryRunTimeoutMinutes: 15,
   // Static mutants are left out as in stryker.config.mjs: each reruns the whole suite with a reload, which is most of
   // the run's tail. Only pure static mutants are skipped; one a test also reaches runs against it.
   ignoreStatic: true,

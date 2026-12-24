@@ -60,7 +60,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The tests step split over shards that run side by side, each file in one shard; the lightest shard runs the
+  # The tests step split over shards that run side by side, each file in one shard; shard 3 runs the
   # static steps too, which adds no job to the org's concurrent-job cap.
   gate-tests:
     name: Gate — tests (shard ${{ matrix.shard }} of 3)
@@ -86,13 +86,13 @@ jobs:
         with:
           name: build-output
       - name: Gate — lint, typecheck, census trend
-        if: matrix.shard == 1
+        if: matrix.shard == 3
         # Then each package's own typecheck script, whose settings differ from the root's; --no-bail names every red one.
         run: |
           pnpm exec tsx scripts/gate.ts --full --only "lint,typecheck,census trend" --no-build --base "$GATE_BASE"
           pnpm -r --no-bail typecheck
       - name: Gate — tests
-        # A red static step in shard 1 still leaves that shard's test verdict.
+        # A red static step in shard 3 still leaves that shard's test verdict.
         if: ${{ !cancelled() }}
         run: pnpm exec tsx scripts/gate.ts --full --only tests --harness "$GATE_HARNESS" --no-build --shard ${{ matrix.shard }}/3 --base "$GATE_BASE"
       - uses: actions/upload-artifact@v7

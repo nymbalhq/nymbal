@@ -33,7 +33,7 @@ import {
   summarize,
   type ScriptReference,
 } from './perf-budgets-check.js'
-import { stack } from './stack.js'
+import { stack, stackBlock } from './stack.js'
 
 // pnpm perf:budgets [--bytes] [--template astro|nextjs] [--update] [--runs n] [--dir <template copy>]
 //
@@ -56,6 +56,11 @@ const CLI = join(REPO, 'packages/cli/bin/nymbal.mjs')
 
 export const LIMITS = { lcpMs: 2500, cls: 0.1, tbtMs: 200 } as const
 const SCRIPT_HEADROOM = 1.05
+/**
+ * The API's port as the browser's scripts name it, in every checkout. The build writes the URL into the client chunk,
+ * whose hashed name every importer carries, so a checkout's own port would move the gzipped bytes by a few.
+ */
+const BUILT_API_PORT = stackBlock(0).api
 const KIB = 1024
 
 const TEMPLATES = ['astro', 'nextjs'] as const
@@ -318,11 +323,18 @@ function culprits(audits: Audits): string {
  */
 async function launchChrome(chromePath: string): Promise<LaunchedChrome> {
   const attempts = 2
+  // The scripts call BUILT_API_PORT; Chrome connects them to this checkout's API.
+  const toApi = `MAP localhost:${BUILT_API_PORT} localhost:${stack(REPO).api}`
   for (let attempt = 1; ; attempt++) {
     try {
       return await launch({
         chromePath,
-        chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage'],
+        chromeFlags: [
+          '--headless=new',
+          '--no-sandbox',
+          '--disable-dev-shm-usage',
+          `--host-resolver-rules=${toApi}`,
+        ],
       })
     } catch (error) {
       killAll()
@@ -575,14 +587,14 @@ function placeImages(media: string, dir: string): string[] {
 }
 
 /**
- * What a template is built and served with: this run's API, and production whatever the caller's NODE_ENV (a test
- * runner's `test` would build Lit's development bundle).
+ * What a template is built and served with: this run's API for the server, BUILT_API_PORT for the browser's scripts,
+ * and production whatever the caller's NODE_ENV (a test runner's `test` would build Lit's development bundle).
  */
 const templateEnv = (api: string): NodeJS.ProcessEnv => ({
   NODE_ENV: 'production',
   NYMBAL_API_URL: api,
-  PUBLIC_NYMBAL_API_URL: api,
-  NEXT_PUBLIC_NYMBAL_API_URL: api,
+  PUBLIC_NYMBAL_API_URL: `http://localhost:${BUILT_API_PORT}`,
+  NEXT_PUBLIC_NYMBAL_API_URL: `http://localhost:${BUILT_API_PORT}`,
 })
 
 function startStorefront(template: Template, dir: string, port: number, api: string): ChildProcess {

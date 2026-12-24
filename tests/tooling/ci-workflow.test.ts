@@ -447,7 +447,7 @@ function evaluate(source: string, ctx: Ctx): unknown {
   const equal = (a: unknown, b: unknown): boolean => {
     if ((a ?? null) === null || (b ?? null) === null) return (a ?? null) === (b ?? null)
     if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase()
-    // GitHub coerces mismatched types to numbers: `matrix.shard == 1` holds for the matrix value 1.
+    // GitHub coerces mismatched types to numbers: `matrix.shard == 3` holds for the matrix value 3.
     if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b)
     return a === b
   }
@@ -1409,7 +1409,7 @@ describe('the nightly blocks on every job but the quarantine and every step but 
 })
 
 // The gate's tests step split over a matrix of shards: every shard runs the same tests call but for its `--shard`,
-// and shard 1 alone runs lint, typecheck and census trend besides, so each step runs once per push and every test
+// and shard 3 alone runs lint, typecheck and census trend besides, so each step runs once per push and every test
 // file in one shard.
 const SHARDED_JOB = 'gate-tests'
 
@@ -1487,7 +1487,7 @@ const bareCondition = (condition: string | undefined): string =>
   (condition ?? '').replace(/^\s*\$\{\{\s*|\s*\}\}\s*$/g, '').trim()
 
 describe('AC-3: the workflow splits the Gate job without dropping a step', () => {
-  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and shard 1 alone runs lint, typecheck and census trend', () => {
+  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and shard 3 alone runs lint, typecheck and census trend', () => {
     const ci = loadWorkflow(WORKFLOW)
     expect(Object.keys(ci.jobs), 'the single Gate job is gone').not.toContain('gate')
     const matrix = ci.jobs[SHARDED_JOB]?.strategy?.matrix?.['shard']
@@ -1529,15 +1529,15 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
       calls
         .filter((c) => !onlyOf(c.args).includes('tests'))
         .map((c) => `shard ${c.shard}: ${onlyOf(c.args).sort().join(',')}`),
-      'the lint, typecheck and census trend call runs in shard 1 alone',
-    ).toEqual(['shard 1: census trend,lint,typecheck'])
+      'the lint, typecheck and census trend call runs in shard 3 alone',
+    ).toEqual(['shard 3: census trend,lint,typecheck'])
     const packageTypechecks = execute(ci, DEV_PUSH).filter((r) =>
       /^pnpm -r --no-bail typecheck$/m.test(r.script),
     )
     expect(
       packageTypechecks.map((r) => `${r.job} ${r.matrix.shard}`),
       "every package's own typecheck script runs once per push",
-    ).toEqual([`${SHARDED_JOB} 1`])
+    ).toEqual([`${SHARDED_JOB} 3`])
     const runsPerStep: Record<string, number> = {}
     for (const c of calls)
       for (const step of onlyOf(c.args)) runsPerStep[step] = (runsPerStep[step] ?? 0) + 1
