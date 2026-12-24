@@ -64,7 +64,7 @@ function makeRepo(files: Record<string, string>): { root: string; base: string }
 describe('AC-16: the changed-file collection and selectTests see deleted paths', () => {
   const BASE_FILES = {
     'package.json': '{ "name": "fixture", "private": true }\n',
-    'vitest.stryker.config.ts': 'export default {}\n',
+    'vitest.config.ts': 'export default {}\n',
     'packages/sdk/package.json': '{ "name": "@fixture/sdk" }\n',
     'packages/sdk/src/client.ts': 'export const client = 1\n',
     'packages/sdk/src/store.ts': 'export const store = 1\n',
@@ -73,12 +73,12 @@ describe('AC-16: the changed-file collection and selectTests see deleted paths',
 
   it('AC-16: a committed deletion of a configuration path is listed and selects all', () => {
     const { root, base } = makeRepo(BASE_FILES)
-    git(root, 'rm', '-q', 'vitest.stryker.config.ts')
-    commitAll(root, 'head: drop the stryker vitest config')
+    git(root, 'rm', '-q', 'vitest.config.ts')
+    commitAll(root, 'head: drop the vitest config')
 
     const changed = changedFiles(root, base)
 
-    expect(changed).toContain('vitest.stryker.config.ts')
+    expect(changed).toContain('vitest.config.ts')
     expect(selectTests(changed).mode).toBe('all')
   })
 

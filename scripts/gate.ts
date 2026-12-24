@@ -171,22 +171,18 @@ export function storeSet(name: string): StoreSet {
   throw new Error(`--stores takes ${Object.keys(STORE_SETS).join(', ')}, not "${name}"`)
 }
 
-const ROOT_CONFIG_FILES = new Set([
-  'package.json',
-  'pnpm-lock.yaml',
-  'vitest.config.ts',
-  'vitest.stryker.config.ts',
-])
+const ROOT_CONFIG_FILES = new Set(['package.json', 'pnpm-lock.yaml', 'vitest.config.ts'])
 
 /** The mutation ratchets: each mutated file's best score, unit and integration. */
 export const RATCHET = 'mutation-ratchet.json'
 export const INTEGRATION_RATCHET = 'mutation-ratchet.integration.json'
 
 /**
- * The integration mutation run's config, test set and ratchet: only the tooling tests read them, and they import each
- * one, so a change selects those tests and no others. The unit Stryker run does not read them.
+ * What only the mutation runs and the harness tests read: the integration run's config, test set and ratchet, and the
+ * unit run's test set. A change selects the harness tests that read it and no others.
  */
-const INTEGRATION_MUTATION_FILES = new Set([
+const MUTATION_FILES = new Set([
+  'vitest.stryker.config.ts',
   'stryker.integration.config.mjs',
   'vitest.stryker.integration.config.ts',
   INTEGRATION_RATCHET,
@@ -313,7 +309,7 @@ export function namedTests(root: string, changed: string[]): string[] {
 export function isHarnessPath(path: string): boolean {
   return (
     /^(?:scripts|tests\/tooling|tests\/architecture|\.github)\//.test(path) ||
-    INTEGRATION_MUTATION_FILES.has(path) ||
+    MUTATION_FILES.has(path) ||
     /^tests\/e2e\/playwright[^/]*\.config\.ts$/.test(path) ||
     isConfiguration(path)
   )
