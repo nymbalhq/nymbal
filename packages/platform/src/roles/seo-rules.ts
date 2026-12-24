@@ -1,6 +1,6 @@
 import type { CATEGORY_ROLE_FIELDS, CONTENT_ROLE_FIELDS } from '@nymbalhq/config'
 import type { Category, ProductSnapshot } from '@nymbalhq/types'
-import { holdsWhole, sourceParts, type ContentSource } from './claims.js'
+import { contactGuard, holdsWhole, sourceParts, type ContentSource } from './claims.js'
 
 export type ContentRoleField = (typeof CONTENT_ROLE_FIELDS)[number]
 export type CategoryRoleField = (typeof CATEGORY_ROLE_FIELDS)[number]
@@ -182,9 +182,10 @@ export function checkSeoCopy(
 
 /**
  * Whether the current guide breaks the guide's rules (`[]` passes): 400 to 2400 code points after trim, 2 to 8
- * paragraphs, the category's name, the shared style rules but repeated words, no link and no price. A price is
- * a number beside a currency sign or `currency`, the store's code, which the next price edit would make wrong. The
- * category's own name is not read for a price ("Gifts under £25").
+ * paragraphs, the category's name, the shared style rules but repeated words, no link and no price. A web or email
+ * address the source does not state counts as a link. A price is a number beside a currency sign or `currency`, the
+ * store's code, which the next price edit would make wrong. The category's own name is not read for a price ("Gifts
+ * under £25").
  */
 export function checkGuide(source: ContentSource, guide: string, currency: string): SeoFinding[] {
   const text = guide.trim()
@@ -197,7 +198,10 @@ export function checkGuide(source: ContentSource, guide: string, currency: strin
     findings.push({ field: 'guide', rule: 'paragraphs', detail: String(paragraphs) })
   if (!holdsName(text, source.name)) findings.push({ field: 'guide', rule: 'missing_name' })
   findings.push(...styleFindings('guide', text, capsWordsOf(source), GUIDE_MARKUP))
-  if (LINK.test(text)) findings.push({ field: 'guide', rule: 'link' })
+  const addresses = contactGuard(text, source)
+  if (addresses.length > 0)
+    findings.push({ field: 'guide', rule: 'link', detail: addresses.join(', ') })
+  else if (LINK.test(text)) findings.push({ field: 'guide', rule: 'link' })
   const priced = withoutName(text, source.name)
   if (PRICE_SIGN.test(priced) || priceCodeOf(currency).test(priced))
     findings.push({ field: 'guide', rule: 'price' })

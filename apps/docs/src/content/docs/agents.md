@@ -170,7 +170,7 @@ is left out. The request holds the category's name, description and the current 
 to twelve of its products, oldest first, what the shop shows of them, their short description and description cut
 together at 300 characters. A category is asked again only when that text changes: a price or stock change, or an edit
 past those 300 characters, asks nothing. An answered guide is 400 to 2400 characters in 2 to 8 paragraphs separated by
-a blank line, holds the category name, and has no link and no price; it passes the same style rules and claim guard as
+a blank line, holds the category name, and has no link, no price and no web or email address its products' text does not state; it passes the same style rules and claim guard as
 a title, line breaks and repeated words aside. An approved proposal applies through `admin_categories_update`; a
 production Next store shows the change within its catalogue cache time for categories (six hours unless
 `NYMBAL_CATALOG_REVALIDATE_S` says otherwise). The category review starts from the tokens the products used and is not

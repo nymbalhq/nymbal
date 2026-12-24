@@ -6,6 +6,7 @@ import {
   SEO_TITLE_MAX,
   checkSeoCopy,
   claimGuard,
+  contactGuard,
   enrichmentRequest,
   enrichmentSource,
   hasSource,
@@ -95,15 +96,26 @@ function copyOf(text: string): ImportCopy | string {
   }
 }
 
-/** Why `copy` may not be saved for `source`: its unsupported claims, then each broken SEO rule; [] when it may. */
+/** A tag bracket or an HTML entity: the descriptions are asked for as plain text and shown as HTML. */
+const MARKUP = /[<>]|&#?\w+;/
+
+/**
+ * Why `copy` may not be saved for `source`: its unsupported claims, the web and email addresses the source does not
+ * state, a description's markup, then each broken SEO rule; [] when it may.
+ */
 export function copyRefusals(copy: ImportCopy, source: ContentSource): string[] {
-  const { unsupported } = claimGuard(FIELDS.map((f) => copy[f]).join('\n'), source)
+  const text = FIELDS.map((f) => copy[f]).join('\n')
+  const { unsupported } = claimGuard(text, source)
+  const addresses = contactGuard(text, source)
+  const marked = (['description', 'shortDescription'] as const).filter((f) => MARKUP.test(copy[f]))
   const findings = checkSeoCopy(source, {
     seoTitle: copy.seoTitle,
     seoDescription: copy.seoDescription,
   })
   return [
     ...(unsupported.length > 0 ? [`unsupported claim: ${unsupported.join(', ')}`] : []),
+    ...(addresses.length > 0 ? [`address not in the product's text: ${addresses.join(', ')}`] : []),
+    ...marked.map((f) => `${f} markup`),
     ...findings.map((f) => `${f.field} ${f.rule}${f.detail === undefined ? '' : ` (${f.detail})`}`),
   ]
 }

@@ -90,6 +90,8 @@ export interface WooCommerceServerOptions {
   shippingZones?: ProbeAnswer
   /** `/settings/<group>`: `general`, `products` or `tax`, each `{ body: [{ id, value }, …] }` or a status. */
   settings?: Partial<Record<SettingsGroup, ProbeAnswer>>
+  /** An API path (`/products/categories`) answered with a 302 to this address. */
+  redirects?: Record<string, string>
 }
 
 export type SettingsGroup = 'general' | 'products' | 'tax'
@@ -387,6 +389,12 @@ export async function startWooCommerceServer(
     }
     const path = u.pathname.slice('/wp-json/wc/v3'.length)
     const page = Number(u.searchParams.get('page') ?? '1')
+    const location = opts.redirects?.[path]
+    if (location !== undefined) {
+      res.writeHead(302, { location })
+      res.end()
+      return
+    }
     const list = (items: unknown[]) => send(res, 200, page === 1 ? items : [], items.length)
     const after = (param: string, field: string, items: Array<Record<string, unknown>>) => {
       const since = u.searchParams.get(param)

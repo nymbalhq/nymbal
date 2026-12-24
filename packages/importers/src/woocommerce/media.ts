@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { BlockList, isIP } from 'node:net'
 import type { MediaStorage } from '@nymbalhq/types'
 import { imageSources } from './refs.js'
 
@@ -30,61 +30,44 @@ async function systemLookup(host: string): Promise<string[]> {
   return (await dnsLookup(host, { all: true })).map((a) => a.address)
 }
 
-/** The IPv4 ranges that are not public, as [base address, prefix length]. */
-const BLOCKED_V4: ReadonlyArray<readonly [number, number]> = [
-  [ipv4ToNumber('0.0.0.0'), 8], // unspecified, "this network"
-  [ipv4ToNumber('10.0.0.0'), 8],
-  [ipv4ToNumber('100.64.0.0'), 10], // carrier-grade NAT
-  [ipv4ToNumber('127.0.0.0'), 8],
-  [ipv4ToNumber('169.254.0.0'), 16], // link-local, cloud metadata
-  [ipv4ToNumber('172.16.0.0'), 12],
-  [ipv4ToNumber('192.168.0.0'), 16],
-]
-
-function ipv4ToNumber(dotted: string): number {
-  return dotted.split('.').reduce((acc, part) => acc * 256 + Number(part), 0)
+const NOT_PUBLIC = new BlockList()
+for (const [base, prefix] of [
+  ['0.0.0.0', 8], // unspecified, "this network"
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16], // link-local, cloud metadata
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24], // protocol assignments
+  ['192.168.0.0', 16],
+  ['240.0.0.0', 4], // reserved, broadcast
+] as const) {
+  // An IPv4 rule holds the IPv4-mapped form (::ffff:0:0/96) as well.
+  NOT_PUBLIC.addSubnet(base, prefix, 'ipv4')
+  // NAT64: where a network reaches IPv4 this way, a public host resolves to this form, so the IPv4 address decides.
+  NOT_PUBLIC.addSubnet(`64:ff9b::${base}`, 96 + prefix, 'ipv6')
 }
-
-function isPublicV4(n: number): boolean {
-  return BLOCKED_V4.every(([base, prefix]) => {
-    const size = 2 ** (32 - prefix)
-    return Math.floor(n / size) !== Math.floor(base / size)
-  })
-}
-
-/** The eight 16-bit groups of an IPv6 address `isIP` accepted, a trailing dotted quad included. */
-function ipv6Groups(ip: string): number[] {
-  let text = ip
-  const quad = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)
-  if (quad) {
-    const n = ipv4ToNumber(quad[1]!)
-    text = `${text.slice(0, quad.index)}${Math.floor(n / 65536).toString(16)}:${(n % 65536).toString(16)}`
-  }
-  const [head, tail] = text.split('::') as [string, string | undefined]
-  const parse = (part: string) => (part === '' ? [] : part.split(':').map((g) => parseInt(g, 16)))
-  const front = parse(head)
-  if (tail === undefined) return front
-  const back = parse(tail)
-  return [...front, ...new Array<number>(8 - front.length - back.length).fill(0), ...back]
+for (const [base, prefix] of [
+  ['::', 96], // unspecified, loopback, IPv4-compatible
+  ['::ffff:0:0:0', 96], // IPv4-translated
+  ['64:ff9b:1::', 48], // a network's own NAT64
+  ['2001::', 32], // Teredo
+  ['2002::', 16], // 6to4
+  ['fc00::', 7], // unique-local
+  ['fe80::', 10], // link-local
+  ['fec0::', 10], // site-local
+] as const) {
+  NOT_PUBLIC.addSubnet(base, prefix, 'ipv6')
 }
 
 /**
- * Whether an address is on the public internet: not loopback, private (10/8, 172.16/12, 192.168/16), shared
- * (100.64/10), link-local (169.254/16, fe80::/10), unique-local (fc00::/7), unspecified, or an IPv4-mapped form of
- * these. Anything that is not an IP address is not public.
+ * Whether an address is on the public internet: in none of the ranges above, whether written as IPv4 or as the
+ * IPv4-mapped or NAT64 form of it. Anything that is not an IP address is not public.
  */
 export function isPublicAddress(ip: string): boolean {
   const bare = ip.replace(/^\[|\]$/g, '').split('%')[0]!
   const family = isIP(bare)
-  if (family === 4) return isPublicV4(ipv4ToNumber(bare))
-  if (family !== 6) return false
-  const g = ipv6Groups(bare)
-  const zeroes = (from: number, to: number) => g.slice(from, to).every((x) => x === 0)
-  if (zeroes(0, 5) && g[5] === 0xffff) return isPublicV4(g[6]! * 65536 + g[7]!)
-  if (zeroes(0, 7) && (g[7] === 0 || g[7] === 1)) return false
-  if ((g[0]! & 0xffc0) === 0xfe80) return false
-  if ((g[0]! & 0xfe00) === 0xfc00) return false
-  return true
+  return family !== 0 && !NOT_PUBLIC.check(bare, family === 4 ? 'ipv4' : 'ipv6')
 }
 
 /** Why the policy refuses `url`, or null when the import may request it: http(s), to the allowed host or one whose every address is public. */
@@ -112,7 +95,7 @@ export interface ImageNotStored {
  * An image URL as a message names it: scheme, host and path. A user name, password or signed query (an S3 signature)
  * stays out of the report, the state file and the journal.
  */
-function displayUrl(src: string): string {
+export function displayUrl(src: string): string {
   let url: URL | null = null
   try {
     url = new URL(src)

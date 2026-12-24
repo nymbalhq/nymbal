@@ -101,7 +101,14 @@ const ADDITIONS: ReadonlyArray<{ rule: string; texts: (currency: string) => stri
   { rule: 'all_caps', texts: () => ['SLEEVE'] },
   {
     rule: 'link',
-    texts: () => ['http://shop.example/bags', 'https://shop.example/bags', 'www.shop.example'],
+    texts: () => [
+      'http://shop.example/bags',
+      'https://shop.example/bags',
+      'www.shop.example',
+      'rival-shop.example/bags',
+      'Rival.Example',
+      'sales@rival-shop.example',
+    ],
   },
   { rule: 'price', texts: PRICES },
 ]
@@ -191,6 +198,16 @@ describe('AC-2: checkGuide, the buying guide’s rules', () => {
       withAdded('The largest holds 25 litres.'),
       withAdded('The largest is 25 GBP.'),
     ]).toEqual([[], ['guide:all_caps'], [], ['guide:price']])
+  })
+
+  it('a domain or email address the source states is no link of its guide; the same source supports no other', () => {
+    const source = 'Bags by Made.com, help at care@qalder.example.'
+    const withAdded = (text: string) =>
+      rulesOf(sourceOf('Qalder', source), `${guideOf('Qalder', 3, 600)} ${text}`)
+
+    expect(
+      ['Sold by made.com.', 'Ask care@qalder.example.', 'Sold by unmade.com.'].map(withAdded),
+    ).toEqual([[], [], ['guide:link']])
   })
 
   it('AC-2: a price in the category’s own name is no price of its guide, and another price beside it still is', () => {

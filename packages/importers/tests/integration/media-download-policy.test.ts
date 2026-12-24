@@ -125,7 +125,9 @@ const blockedV4 = fc.oneof(
   inV4('192.168.0.0', 16),
   inV4('100.64.0.0', 10),
   inV4('169.254.0.0', 16),
-  fc.constant('0.0.0.0'),
+  inV4('192.0.0.0', 24),
+  inV4('240.0.0.0', 4),
+  fc.constantFrom('0.0.0.0', '255.255.255.255'),
 )
 
 /** The IPv4-mapped IPv6 forms of an IPv4 address: dotted, and the hex form a URL parser writes. */
@@ -134,7 +136,32 @@ function mapped(v4: string): string[] {
   return [`::ffff:${v4}`, `::ffff:${(n >>> 16).toString(16)}:${(n & 0xffff).toString(16)}`]
 }
 
+/** The IPv4 address as the last two groups of an IPv6 one. */
+const tail = (v4: string): string => mapped(v4)[1]!.slice('::ffff:'.length)
+
+const publicV4 = fc.oneof(inV4('8.0.0.0', 8), inV4('93.184.0.0', 16))
+
+/** IPv6 forms that carry an IPv4 address: refused whatever they carry, but for the well-known NAT64 prefix. */
+const carryingV4 = fc.oneof(
+  blockedV4.map((v4) => `64:ff9b::${tail(v4)}`),
+  blockedV4.map((v4) => `64:ff9b::${v4}`),
+  fc
+    .tuple(
+      fc.oneof(blockedV4, publicV4),
+      fc.constantFrom(
+        (t: string) => `64:ff9b:1::${t}`,
+        (t: string) => `2002:${t}::`,
+        (t: string) => `2001:0:${t}::1`,
+        (t: string) => `::${t}`,
+        (t: string) => `::ffff:0:${t}`,
+      ),
+    )
+    .map(([v4, form]) => form(tail(v4))),
+)
+
 const blockedAddress = fc.oneof(
+  carryingV4,
+  v6With(fc.integer({ min: 0xfec0, max: 0xfeff })),
   blockedV4,
   fc.constantFrom('::1', '::'),
   v6With(fc.integer({ min: 0xfe80, max: 0xfebf })),
@@ -158,14 +185,26 @@ const publicAddress = fc.oneof(
     '172.32.0.0',
     '192.167.255.255',
     '192.169.0.0',
+    '191.255.255.255',
+    '192.0.1.0',
+    '198.17.255.255',
+    '198.20.0.0',
+    '223.255.255.255',
     '::ffff:8.8.8.8',
+    '64:ff9b::8.8.8.8',
+    '2001:200::1',
+    '2003::1',
     '2001:4860:4860::8888',
   ),
+  // The benchmarking range, where some VPN clients put the addresses of every host they route.
+  inV4('198.18.0.0', 15),
+  // A network that reaches IPv4 through NAT64 resolves a public image host to this form.
+  publicV4.map((v4) => `64:ff9b::${tail(v4)}`),
   v6With(fc.constant(0x2606)),
 )
 
 describe('AC-14: isPublicAddress', () => {
-  it('AC-14: is false for every loopback, private, shared, link-local, unique-local, unspecified or IPv4-mapped such address, and true for public ones on either side of each range', () => {
+  it('AC-14: is false for every loopback, private, shared, reserved, link-local, site-local, unique-local or unspecified address, for one carried in an IPv4-mapped or NAT64 form and for every other IPv6 form that carries an IPv4 address, and true for public ones on either side of each range', () => {
     fc.assert(
       fc.property(
         fc.oneof(

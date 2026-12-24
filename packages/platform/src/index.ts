@@ -110,6 +110,7 @@ export {
   CLAIM_TERMS,
   ORIGIN_TERMS,
   claimGuard,
+  contactGuard,
   contentSourceOf,
   sourceText,
   type ContentSource,

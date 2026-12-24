@@ -7,6 +7,7 @@ import {
   SEO_TITLE_MAX,
   checkSeoCopy,
   claimGuard,
+  contactGuard,
   type ContentSource,
   type ProductService,
 } from '@nymbalhq/platform'
@@ -319,6 +320,9 @@ describe('AC-1: copy is saved only when every check passes', () => {
     'a must-have',
     '✨',
     '<b>bold</b>',
+    'soft&nbsp;cotton',
+    'more at rival.example',
+    'ask sales@rival.example',
   )
   const pad = (a: fc.Arbitrary<string>) =>
     fc
@@ -377,7 +381,7 @@ describe('AC-1: copy is saved only when every check passes', () => {
     ),
   })
 
-  it('AC-1: property: for any four strings the model answers, the product takes all four (trimmed) with the enriched marker exactly when none is blank and claimGuard and checkSeoCopy find nothing against the facts sent; otherwise it stays exactly as imported and the outcome names why', async () => {
+  it('AC-1: property: for any four strings the model answers, the product takes all four (trimmed) with the enriched marker exactly when none is blank, claimGuard, contactGuard and checkSeoCopy find nothing against the facts sent and neither description holds markup; otherwise it stays exactly as imported and the outcome names why', async () => {
     const seen = { enriched: 0, withheld: 0, failed: 0 }
     await fc.assert(
       fc.asyncProperty(answer, async (fields) => {
@@ -393,7 +397,14 @@ describe('AC-1: copy is saved only when every check passes', () => {
               seoTitle: trimmed.seoTitle,
               seoDescription: trimmed.seoDescription,
             })
-        const passes = !anyBlank && unsupported.length === 0 && findings.length === 0
+        const contacts = anyBlank
+          ? []
+          : contactGuard(FIELDS.map((f) => trimmed[f]).join('\n'), TEE_SOURCE)
+        const marked = anyBlank
+          ? []
+          : (['description', 'shortDescription'] as const).filter((f) => /[<>&]/.test(trimmed[f]))
+        const passes =
+          !anyBlank && unsupported.length + contacts.length + marked.length + findings.length === 0
         const outcome = run.results[0]!.outcome
         const after = run.store.read('tee')
 
@@ -410,9 +421,13 @@ describe('AC-1: copy is saved only when every check passes', () => {
             writes: run.store.writes.length,
             withheld: 'copy' in outcome ? outcome.copy : null,
             claims: claimsIn(reasons),
-            unnamed: findings
-              .map((f) => `${f.field} ${f.rule}`)
-              .filter((named) => !reasons.some((r) => r.startsWith(named))),
+            unnamed: [
+              ...findings.map((f) => `${f.field} ${f.rule}`),
+              ...marked.map((f) => `${f} markup`),
+              ...(contacts.length > 0
+                ? [`address not in the product's text: ${contacts.join(', ')}`]
+                : []),
+            ].filter((named) => !reasons.some((r) => r.startsWith(named))),
           },
           JSON.stringify(fields),
         ).toEqual({

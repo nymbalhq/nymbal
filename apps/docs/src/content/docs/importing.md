@@ -12,6 +12,10 @@ npx nymbal import --source woocommerce --url https://mystore.com --key <ck_…> 
 npx nymbal import --source woocommerce --url https://mystore.com --key <ck_…> --secret <cs_…>
 ```
 
+`--url` is the store's final address, the one your browser ends on (`https://` or not, `www.` or not, with its folder if
+it has one). The import follows up to three redirects within that address; a redirect to another one stops it, and it
+names the address your store answered with.
+
 `--dry-run` imports nothing: it writes `nymbal-import-plan.json` and `.md` with the counts, the collisions, the records it
 cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WOOCOMMERCE_SECRET` can stand in for `--key` and `--secret`.
 
@@ -25,7 +29,8 @@ cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WO
   name, description, short description, variant options, the attributes shown on the product page or used for
   variations, and category names, and nothing else. The copy is
   saved only when every number in it, and every word on an English list of claims (such as organic, handmade or
-  guaranteed), is in those facts and the SEO fields meet the store's copy rules: read it before launch all the same. Otherwise the product keeps its imported text and the report says why. A
+  guaranteed), is in those facts, it holds no web or email address they do not state and no HTML, and the SEO fields
+  meet the store's copy rules: read it before launch all the same. Otherwise the product keeps its imported text and the report says why. A
   product with no description, short description, option or such attribute is not sent at all. `nymbal eval import-copy`
   scores this pass with your provider on a fixed set of products.
 - Resumes where it stopped after an interruption; `--fresh` starts again.
