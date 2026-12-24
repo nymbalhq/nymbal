@@ -16,6 +16,7 @@ import { CustomerDetailPage, customerDetailHandle } from '@/pages/CustomerDetail
 import { SettingsPage, settingsHandle } from '@/pages/SettingsPage'
 import { ReviewsPage, reviewsHandle } from '@/pages/ReviewsPage'
 import { ReportsPage, reportsHandle } from '@/pages/ReportsPage'
+import { HeartbeatPage, heartbeatHandle } from '@/pages/HeartbeatPage'
 import { ActivityPage, activityHandle } from '@/pages/ActivityPage'
 import { InboxPage, inboxHandle } from '@/pages/InboxPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -125,6 +126,11 @@ export const router: ReturnType<typeof createBrowserRouter> = createBrowserRoute
           path: 'reports',
           element: <ReportsPage />,
           handle: reportsHandle,
+        },
+        {
+          path: 'heartbeat',
+          element: <HeartbeatPage />,
+          handle: heartbeatHandle,
         },
         {
           path: 'activity',

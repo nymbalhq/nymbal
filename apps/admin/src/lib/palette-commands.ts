@@ -21,6 +21,7 @@ export const NAVIGATION_COMMANDS: readonly NavigationCommand[] = [
   { id: 'go-customers', label: 'Go to Customers', to: '/customers' },
   { id: 'go-reviews', label: 'Go to Reviews', to: '/reviews' },
   { id: 'go-reports', label: 'Go to Reports', to: '/reports' },
+  { id: 'go-heartbeat', label: 'Go to Heartbeat', to: '/heartbeat' },
   { id: 'go-activity', label: 'Go to Activity', to: '/activity' },
   { id: 'go-inbox', label: 'Go to Inbox', to: '/inbox' },
   { id: 'go-settings', label: 'Go to Settings', to: '/settings' },

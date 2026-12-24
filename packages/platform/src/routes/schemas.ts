@@ -29,8 +29,9 @@ export interface RouteSchema {
    */
   command?: string | null
   /**
-   * The command moves money through the payments provider. A keyed one does not run inside the key's transaction:
-   * the service commits its own steps around the provider call, so what it holds is committed before money moves.
+   * The command calls a provider over the network (a payment, a notification), so a keyed one does not run inside the
+   * key's transaction: the service commits its own steps around the provider call, so what it holds is committed
+   * before the call.
    */
   provider?: true
   /**
@@ -655,6 +656,22 @@ export const routeSchemas: Record<string, RouteSchema> = {
         'How many of each list to answer: 10 by default, at most 50; a large limit on a busy store may be cut.',
       ),
     }),
+  },
+  // Admin: the heartbeat's runs and the store's notifications, and a test of the channels. A person's screen.
+  'GET /api/admin/heartbeat': {
+    name: 'admin.heartbeat.get',
+    tool: false,
+    description:
+      'What the heartbeat recorded: each check with its newest run and when it last passed, the newest 100 runs and the newest 50 notifications with how each channel took them, whether the heartbeat is on, and the configured channels.',
+  },
+  'POST /api/admin/notifications/test': {
+    name: 'admin.notifications.test',
+    command: 'notification.test',
+    // A channel can hold the send for its whole bound: it must not hold the key's transaction meanwhile.
+    provider: true,
+    tool: false,
+    description:
+      'Send one test notification to every configured channel and answer how each took it. Writes no notification.',
   },
   'GET /api/admin/search': {
     name: 'admin.search',

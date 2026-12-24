@@ -694,6 +694,7 @@ export async function createApp(
           documentStore: platform.documentStore,
           eventBus: subscriberBus,
           publisher,
+          notifier,
           settingsSlots: settings.slots,
           jwtSecret: jwt.secret,
           adminRoot:

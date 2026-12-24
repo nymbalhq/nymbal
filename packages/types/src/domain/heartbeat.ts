@@ -1,3 +1,5 @@
+import type { NotificationSeverity, NotificationState } from './notification.js'
+
 /** Where the store check stopped. */
 export type StoreStep = 'health' | 'home' | 'product' | 'cart' | 'quote' | 'checkout' | 'order'
 
@@ -29,4 +31,45 @@ export interface HeartbeatRun {
   refund?: 'succeeded' | 'pending'
   /** Order numbers a check found unsettled; recorded as given. */
   unsettled?: string[]
+}
+
+/** A recorded run, as the admin's Heartbeat report lists it. */
+export interface HeartbeatRunRow extends HeartbeatRun {
+  id: string
+}
+
+/** A notification the store raised, and where each of its channels stands. */
+export interface StoreNotificationRow {
+  id: string
+  key: string
+  state: NotificationState
+  severity: NotificationSeverity
+  title: string
+  summary: string
+  occurredAt: string
+  status: 'pending' | 'delivered' | 'failed' | 'superseded'
+  attempts: number
+  lastError: string | null
+  channels: Array<{ channel: string; state: 'pending' | 'delivered' | 'refused' }>
+}
+
+/** `GET /api/admin/heartbeat`: what the heartbeat recorded and what the store told its merchant. */
+export interface HeartbeatReport {
+  /** `features.heartbeat`. */
+  enabled: boolean
+  /** One per check that has a run, by name: its newest run and when it last passed. */
+  checks: Array<{ check: string; last: HeartbeatRunRow; lastOkAt: string | null }>
+  /** The newest 100, by `startedAt` then `id`, newest first. */
+  runs: HeartbeatRunRow[]
+  /** The newest 50, by when each was written, newest first. */
+  notifications: StoreNotificationRow[]
+  /** The configured push provider, and the addresses the store can mail. */
+  channels: { provider: string; email: string[] }
+}
+
+/** How one channel took a test notification. */
+export interface NotificationTestChannel {
+  channel: string
+  delivered: boolean
+  detail?: string
 }

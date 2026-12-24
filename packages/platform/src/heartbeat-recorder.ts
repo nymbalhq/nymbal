@@ -268,6 +268,9 @@ export async function openHeartbeatRecorder(
       raise: (input) => guarded((n) => n.raise(input)),
       resolve: (key, input) => guarded((n) => n.resolve(key, input)),
       deliverDue: () => guarded((n) => n.deliverDue()),
+      // A test touches no database, so the direct notifier sends it.
+      test: () => direct.test(),
+      channels: direct.channels,
     },
     async recordRun(run) {
       const open = store

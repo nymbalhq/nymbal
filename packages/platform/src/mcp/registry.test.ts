@@ -52,7 +52,9 @@ const EXCLUDED = [
   'admin.products.enhance',
   'admin.proposals.approve',
   'admin.proposals.reject',
+  'admin.heartbeat.get',
   'admin.insights.dismiss',
+  'admin.notifications.test',
   'admin.settings.put',
   'admin.settings.delete',
   'admin.assistant.turn',
@@ -233,7 +235,7 @@ describe('AC-1: one tool per registry entry', () => {
     }
   })
 
-  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes but the update, the storefront’s read of one category, the three password routes, the two confirmation routes and the three devices routes, and every stream route is among them', () => {
+  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes but the update, the storefront’s read of one category, the three password routes, the two confirmation routes, the three devices routes, the heartbeat report and the test notification, and every stream route is among them', () => {
     const marked = Object.values(routeSchemas)
       .filter((entry) => entry.tool === false)
       .map((entry) => entry.name)

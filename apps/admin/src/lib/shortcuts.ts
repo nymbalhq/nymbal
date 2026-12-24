@@ -39,6 +39,7 @@ const GO_LETTERS: Record<string, string> = {
   'go-inventory': 'i',
   'go-customers': 'c',
   'go-reports': 'r',
+  'go-heartbeat': 'h',
   'go-activity': 'a',
   'go-inbox': 'n',
   'go-settings': 's',

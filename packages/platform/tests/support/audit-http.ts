@@ -55,9 +55,21 @@ export interface AdminSession {
 }
 
 /** An admin account of its own (roles ['admin'], a known id), signed in over HTTP; every call carries its token. */
-export async function adminSession(k: Kernel, baseUrl: string): Promise<AdminSession> {
+export function adminSession(k: Kernel, baseUrl: string): Promise<AdminSession> {
+  return accountSession(k, baseUrl, 'admin')
+}
+
+/**
+ * The same for either role. A customer made this way is signed in on a store that mails, too, where registering
+ * (`customerSession`) answers that a confirmation was sent and signs nobody in.
+ */
+export async function accountSession(
+  k: Kernel,
+  baseUrl: string,
+  role: 'admin' | 'customer',
+): Promise<AdminSession> {
   const userId = randomUUID()
-  const email = `admin-${userId}@audit.test`
+  const email = `${role}-${userId}@audit.test`
   const password = 'correct-horse-battery'
   const now = new Date()
   await unaudited(() =>
@@ -66,7 +78,7 @@ export async function adminSession(k: Kernel, baseUrl: string): Promise<AdminSes
         id: userId,
         email,
         passwordHash: bcrypt.hashSync(password, 4),
-        roles: ['admin'],
+        roles: [role],
         requiresPasswordReset: false,
         createdAt: now,
         updatedAt: now,
@@ -78,7 +90,7 @@ export async function adminSession(k: Kernel, baseUrl: string): Promise<AdminSes
     email,
     password,
   })
-  if (answer.status !== 200) throw new Error(`admin login: ${JSON.stringify(answer.body)}`)
+  if (answer.status !== 200) throw new Error(`${role} login: ${JSON.stringify(answer.body)}`)
   const token = answer.body.data!.accessToken
   return {
     userId,

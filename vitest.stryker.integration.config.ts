@@ -71,11 +71,12 @@ export default defineConfig({
       'packages/platform/tests/integration/categories-all.test.ts',
       'packages/platform/tests/integration/warm-up-derived.test.ts',
       'packages/platform/src/read-models/*.test.ts',
-      // The notifier's record and claims, and the heartbeat's runs the morning brief reads.
+      // The notifier's record and claims, the heartbeat's runs the morning brief reads, and the report its screen reads.
       'packages/platform/tests/integration/notifier-*.test.ts',
       'packages/platform/tests/integration/notification*.test.ts',
       'packages/platform/tests/integration/operator-health-*.test.ts',
       'packages/platform/tests/integration/heartbeat-records*.test.ts',
+      'packages/platform/tests/integration/heartbeat-report*.test.ts',
     ],
     testTimeout: 30000,
   },

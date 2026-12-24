@@ -1,10 +1,11 @@
-import { asc, gte } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, type SQL } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { HeartbeatRun } from '@nymbalhq/types'
 import {
   postgresDb,
   sqliteDb,
   type CommandStore,
+  type SqliteClient,
   type ReadTx,
   type StoreRepository,
   type Tx,
@@ -22,6 +23,12 @@ export interface HeartbeatRunRepository extends StoreRepository {
   insert(tx: Tx, run: HeartbeatRun): Promise<string>
   /** The checks that started at or after `since`, oldest first. */
   listSince(tx: ReadTx, since: Date): Promise<HeartbeatRunRecord[]>
+  /** The newest `limit` runs, by `startedAt` then `id`, newest first. */
+  listNewest(tx: ReadTx, limit: number): Promise<HeartbeatRunRecord[]>
+  /** Each check that has a run, by name: its newest run, and when its newest `ok` run started (null: never). */
+  checks(
+    tx: ReadTx,
+  ): Promise<Array<{ check: string; last: HeartbeatRunRecord; lastOkAt: string | null }>>
 }
 
 function toRecord(kind: 'sqlite' | 'postgres', row: Record<string, unknown>): HeartbeatRunRecord {
@@ -46,6 +53,12 @@ function toRecord(kind: 'sqlite' | 'postgres', row: Record<string, unknown>): He
 export function createHeartbeatRunRepository(store: CommandStore): HeartbeatRunRepository {
   const s = sqliteSchema.heartbeatRuns
   const p = postgresSchema.heartbeatRuns
+  // The two tables have the same columns and both builders are awaited, so a read that needs no dialect's own
+  // conversion is written once, typed as SQLite's.
+  const reads = (tx: ReadTx) =>
+    tx.kind === 'sqlite'
+      ? { db: sqliteDb(tx), t: s }
+      : { db: postgresDb(tx) as unknown as SqliteClient, t: p as unknown as typeof s }
 
   return {
     store,
@@ -97,6 +110,30 @@ export function createHeartbeatRunRepository(store: CommandStore): HeartbeatRunR
         .where(gte(p.startedAt, since))
         .orderBy(asc(p.startedAt), asc(p.id))
       return rows.map((row) => toRecord('postgres', row))
+    },
+    async listNewest(tx, limit) {
+      const { db, t } = reads(tx)
+      const rows = await db.select().from(t).orderBy(desc(t.startedAt), desc(t.id)).limit(limit)
+      return rows.map((row) => toRecord(tx.kind, row))
+    },
+    async checks(tx) {
+      // A handful of checks, each read on the (check, started) index: its newest run, and its newest ok one.
+      const { db, t } = reads(tx)
+      const newest = (where: SQL | undefined) =>
+        db.select().from(t).where(where).orderBy(desc(t.startedAt), desc(t.id)).limit(1)
+      const names = await db.selectDistinct({ name: t.checkName }).from(t).orderBy(asc(t.checkName))
+      const found: Array<{ check: string; last: HeartbeatRunRecord; lastOkAt: string | null }> = []
+      // In sequence: a Postgres transaction is one connection, which runs one query at a time.
+      for (const { name } of names) {
+        const [last] = await newest(eq(t.checkName, name))
+        const [ok] = await newest(and(eq(t.checkName, name), eq(t.status, 'ok')))
+        found.push({
+          check: name,
+          last: toRecord(tx.kind, last!),
+          lastOkAt: ok === undefined ? null : fromTimestamp(ok.startedAt),
+        })
+      }
+      return found
     },
   }
 }

@@ -6,6 +6,7 @@ import {
   type Notification,
   type NotificationSeverity,
   type NotificationState,
+  type NotificationTestChannel,
   type NotificationsAdapter,
 } from '@nymbalhq/types'
 import type { CommandStore } from '../db/command-store.js'
@@ -51,6 +52,13 @@ export interface Notifier {
   ): Promise<DeliveryReport | null>
   /** Every pending notification due now, attempted; none without a store. */
   deliverDue(): Promise<DeliveryReport[]>
+  /**
+   * One attempt of a test notification on each channel a raised one would go to, together and bounded: what each
+   * answered. Writes no row and reads no key's state; a channel's fault is its answer, never a rejection.
+   */
+  test(): Promise<NotificationTestChannel[]>
+  /** The push provider and the addresses this notifier mails. */
+  readonly channels: { provider: string; email: string[] }
 }
 
 export interface NotifierDeps {
@@ -77,6 +85,7 @@ const DIRECT_WAITS_MS = [1_000, 4_000]
 const DUE_BATCH = 50
 const ADDRESS_REMOVED = '[address removed]'
 const EMAIL_CHANNEL = 'email:'
+const TEST_KEY = 'notifications.test'
 
 /** `text` with every address-shaped string replaced, cut to `max` characters. */
 function clean(text: string, max?: number): string {
@@ -270,9 +279,37 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     }
   }
 
+  async function test(): Promise<NotificationTestChannel[]> {
+    const { notification } = draft(
+      'firing',
+      {
+        key: TEST_KEY,
+        severity: 'info',
+        title: `Test notification from ${deps.storeInfo.name}`,
+        summary: 'Sent from the admin to check that alerts reach you. Nothing is wrong.',
+        source: 'admin',
+      },
+      {},
+    )
+    return Promise.all(
+      Object.entries(senders).map(async ([channel, send]) => {
+        const answer = await send(notification)
+        if (answer.state === 'delivered') return { channel, delivered: true }
+        return {
+          channel,
+          delivered: false,
+          detail: outgoingText(answer.detail ?? answer.state, LAST_ERROR_MAX),
+        }
+      }),
+    )
+  }
+  const channels = { provider: deps.adapter.providerName, email: [...addresses] }
+
   const store = deps.store
   if (store === undefined) {
     return {
+      test,
+      channels,
       async raise(input) {
         const { notification } = draft('firing', input, { ...input.data, recorded: false })
         let attempted: Attempted = { channels: allPending(), lastError: null }
@@ -363,6 +400,8 @@ export function createNotifier(deps: NotifierDeps): Notifier {
   }
 
   return {
+    test,
+    channels,
     raise(input) {
       return write(
         'firing',

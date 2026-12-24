@@ -155,6 +155,11 @@ real order: the line names that order, for you to cancel or refund in the admin.
 Run cron as the user the server runs as: each run writes its checks to the store's database, and a `-wal` or `-shm`
 file left owned by root stops a SQLite store.
 
+The admin's Heartbeat page (`g h`) lists each check with its last result, the recorded runs with the order each placed,
+and the notifications the store raised with whether each reached anybody. Its "Send a test notification" button sends
+one to every configured channel and shows, per channel, whether it arrived. The test raises no alert and is not
+listed under the page's notifications; the Activity log records that it was sent.
+
 ### Being told
 
 Each run records what it found and tells `commerce.notifications` when a check starts failing and once when it
@@ -173,8 +178,8 @@ Keep the webhook's secret in the environment, `NYMBAL_NOTIFICATIONS_SECRET` (or 
 while the database is down. Each push is a `POST` of `{ notification, store }` with these headers:
 
 - `x-nymbal-signature: t=<unix seconds>,v1=<hex>`: `v1` is HMAC-SHA256 of `<t>.<raw body>` under the secret. Check
-  it over the raw bytes, and refuse a `t` older than five minutes; on Node, `verifyNotificationSignature(secret,
-  header, rawBody)` from `@nymbalhq/platform` does both.
+  it over the raw bytes, and refuse a `t` older than five minutes; on Node,
+  `verifyNotificationSignature(secret, header, rawBody)` from `@nymbalhq/platform` does both.
 - `x-nymbal-delivery`: the notification's id, the same on every retry. Drop one you have seen.
 - `x-nymbal-event: notification.raised`.
 

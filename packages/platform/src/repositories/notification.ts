@@ -74,6 +74,8 @@ export interface NotificationRepository extends StoreRepository {
   failUnsent(tx: Tx, id: string, attempts: number, now: Date): Promise<boolean>
   /** When each row that failed at or after `since` failed. */
   failedSince(tx: ReadTx, since: Date): Promise<string[]>
+  /** The newest `limit` rows, by `created_at` then `id`, newest first. */
+  listNewest(tx: ReadTx, limit: number): Promise<NotificationRecord[]>
 }
 
 function toRecord(kind: 'sqlite' | 'postgres', row: Record<string, unknown>): NotificationRecord {
@@ -299,6 +301,23 @@ export function createNotificationRepository(store: CommandStore): NotificationR
         .from(p)
         .where(and(eq(p.status, 'failed'), gte(p.failedAt, since)))
       return rows.map((row) => fromTimestamp(row.failedAt))
+    },
+    async listNewest(tx, limit) {
+      if (tx.kind === 'sqlite') {
+        return sqliteDb(tx)
+          .select()
+          .from(s)
+          .orderBy(desc(s.createdAt), desc(s.id))
+          .limit(limit)
+          .all()
+          .map((row) => toRecord('sqlite', row))
+      }
+      const rows = await postgresDb(tx)
+        .select()
+        .from(p)
+        .orderBy(desc(p.createdAt), desc(p.id))
+        .limit(limit)
+      return rows.map((row) => toRecord('postgres', row))
     },
   }
 }
