@@ -16,6 +16,7 @@ const { constructorCalls, stripeStubs } = vi.hoisted(() => {
       paymentIntentsCreate: vi.fn(),
       paymentIntentsRetrieve: vi.fn(),
       paymentIntentsCapture: vi.fn(),
+      paymentIntentsCancel: vi.fn(),
       refundsCreate: vi.fn(),
       balanceRetrieve: vi.fn(),
       constructEvent: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('stripe', () => {
       create: stripeStubs.paymentIntentsCreate,
       retrieve: stripeStubs.paymentIntentsRetrieve,
       capture: stripeStubs.paymentIntentsCapture,
+      cancel: stripeStubs.paymentIntentsCancel,
     }
     refunds = { create: stripeStubs.refundsCreate }
     balance = { retrieve: stripeStubs.balanceRetrieve }
@@ -78,6 +80,7 @@ beforeEach(() => {
   stripeStubs.paymentIntentsCreate.mockReset()
   stripeStubs.paymentIntentsRetrieve.mockReset()
   stripeStubs.paymentIntentsCapture.mockReset()
+  stripeStubs.paymentIntentsCancel.mockReset()
   stripeStubs.refundsCreate.mockReset()
   stripeStubs.balanceRetrieve.mockReset()
   stripeStubs.constructEvent.mockReset()
@@ -128,6 +131,24 @@ describe('createStripePaymentsAdapter — client configuration', () => {
     expect(() => buildAdapter({ ...baseConfig, webhookSecret: '' })).toThrowError(
       expect.objectContaining({ code: 'payment.not_configured' }),
     )
+  })
+
+  // Defect: a secret or restricted key pasted as the publishable one is handed to every shopper's browser.
+  it('serves the storefront the publishable key it is given, and refuses to start with a secret or restricted key in its place', () => {
+    const served = (publishableKey: string) => {
+      try {
+        return buildAdapter({ ...baseConfig, publishableKey }).client?.()?.options
+      } catch (err) {
+        return (err as PaymentError).code
+      }
+    }
+
+    expect(['pk_test_unit', 'sk_test_unit', 'rk_test_unit'].map(served)).toEqual([
+      { publishableKey: 'pk_test_unit' },
+      'payment.not_configured',
+      'payment.not_configured',
+    ])
+    expect(buildAdapter().client?.()?.options).toEqual({})
   })
 
   it('declares payments kind, stripe provider and capabilities, saved-card among them, and initialize resolves', async () => {
@@ -359,6 +380,32 @@ describe('createStripePaymentsAdapter — capture', () => {
   })
 })
 
+describe('createStripePaymentsAdapter — cancelling', () => {
+  // Defect: a cancel Stripe refused is reported as done, so the order is closed while the payment can still be, or
+  // already was, taken.
+  it('a cancel Stripe refuses is done only when the payment is already cancelled; any other status, or none to be read, is cancel_refused', async () => {
+    const outcomeWhen = async (status: string | undefined) => {
+      stripeStubs.paymentIntentsCancel.mockRejectedValue(new Error('cannot cancel'))
+      if (status === undefined) {
+        stripeStubs.paymentIntentsRetrieve.mockRejectedValue(new Error('unreachable'))
+      } else {
+        stripeStubs.paymentIntentsRetrieve.mockResolvedValue(stripeIntentResponse({ status }))
+      }
+      return buildAdapter()
+        .cancelPaymentIntent('pi_unit_1')
+        .then(
+          () => 'cancelled',
+          (err: PaymentError) => err.code,
+        )
+    }
+
+    expect(await outcomeWhen('canceled')).toBe('cancelled')
+    for (const status of ['succeeded', 'processing', 'requires_capture', undefined]) {
+      expect(await outcomeWhen(status), String(status)).toBe('payment.cancel_refused')
+    }
+  })
+})
+
 describe('createStripePaymentsAdapter — refunds', () => {
   it('refund maps the Stripe refund response to the canonical Refund shape', async () => {
     stripeStubs.refundsCreate.mockResolvedValue({
@@ -567,8 +614,13 @@ describe('createStripePaymentsAdapter — webhooks', () => {
       throw new Error('No signatures found matching the expected signature for payload')
     })
     const adapter = buildAdapter()
+    const forged = JSON.stringify({
+      id: 'evt_forged',
+      type: 'payment_intent.succeeded',
+      data: { object: { id: 'pi_1', amount: 2599, amount_received: 2599, currency: 'gbp' } },
+    })
     const error = await adapter
-      .parseWebhook('{}', 't=1,v1=bad')
+      .parseWebhook(forged, 't=1,v1=bad')
       .then(() => null)
       .catch((err: unknown) => err)
     expect(error).toBeInstanceOf(PaymentError)

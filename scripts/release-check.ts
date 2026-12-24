@@ -97,7 +97,11 @@ const TARGETS = ['astro', 'nextjs', 'admin']
 export const STORE_JOBS = ['postgres-redis', 'postgres-jsonb'].flatMap((stores) =>
   TARGETS.map((target) => `E2E — ${target} on ${stores}`),
 )
-export const MUTATION_JOBS = ['Mutation — full Stryker run', 'Mutation — integration-tested files']
+export const MUTATION_JOBS = [
+  'Mutation — full Stryker run',
+  'Mutation — integration-tested files, part 1',
+  'Mutation — integration-tested files, part 2',
+]
 export const REGISTRY_ARTIFACT = 'registry-site'
 export const SOAK_JOB_PREFIX = 'Quickstart '
 export const SOAK_RUNS = 20

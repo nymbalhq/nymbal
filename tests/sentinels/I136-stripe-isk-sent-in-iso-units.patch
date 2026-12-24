@@ -1,0 +1,17 @@
+# id: I136
+# kind: injected
+# defect: a krona amount is sent to Stripe in ISO minor units, so the shopper is charged a hundredth of the price
+# where: packages/adapters/payments/stripe/src/stripe-amount.ts:6
+# killed-by: packages/adapters/payments/stripe/src/stripe-amount.test.ts (AC-1, AC-2)
+# suite: pnpm vitest run --project adapters packages/adapters/payments/stripe/src/stripe-amount.test.ts
+diff --git a/packages/adapters/payments/stripe/src/stripe-amount.ts b/packages/adapters/payments/stripe/src/stripe-amount.ts
+--- a/packages/adapters/payments/stripe/src/stripe-amount.ts
++++ b/packages/adapters/payments/stripe/src/stripe-amount.ts
+@@ -3,7 +3,6 @@
+ 
+ /** What an ISO amount is multiplied or divided by to become Stripe's. */
+ const TO_STRIPE: Readonly<Record<string, { times: number } | { over: number }>> = {
+-  ISK: { times: 100 },
+   UGX: { times: 100 },
+   MGA: { over: 100 },
+ }

@@ -695,26 +695,59 @@ function listedOrder(n: number): Record<string, unknown> {
   }
 }
 
+const SEARCHES = [
+  'includes',
+  'indexOf',
+  'lastIndexOf',
+  'match',
+  'matchAll',
+  'replace',
+  'replaceAll',
+  'search',
+  'split',
+  'startsWith',
+] as const
+
+/** Runs `act` and counts the searches of a string it makes: work, which a busy machine does not change. */
+function searchesDuring(act: () => void): number {
+  const proto = String.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
+  const real = SEARCHES.map((name) => [name, proto[name]!] as const)
+  let count = 0
+  for (const [name, search] of real) {
+    proto[name] = function (this: string, ...args: unknown[]) {
+      count += 1
+      return search.apply(this, args)
+    }
+  }
+  try {
+    act()
+  } finally {
+    for (const [name, search] of real) proto[name] = search
+  }
+  return count
+}
+
 describe('the cost of withholding a page of orders', () => {
   // Kills: one pass per withheld value over every string, which grows with the square of the page and blocks the
   // event loop for seconds on the admin list route's 200 orders.
-  it('a page of 200 orders, each with an email, two addresses with phones and a note repeating its street and postcode, is withheld in under 250 ms (not one pass per withheld value over every string), every note replaced', () => {
-    const items = Array.from({ length: 200 }, (_, i) => listedOrder(i + 1))
-    withholdResult(resultOf({ items: items.slice(0, 5) }), DEFAULT)
-
-    // The best of three: one run can wait on a busy machine, and the defect makes every run slow.
-    let out = withholdResult(resultOf({ items: [] }), DEFAULT)
-    let elapsed = Infinity
-    for (let run = 0; run < 3; run += 1) {
-      const started = performance.now()
-      out = withholdResult(resultOf({ items }), DEFAULT)
-      elapsed = Math.min(elapsed, performance.now() - started)
+  it('a page of orders, each with an email, two addresses with phones and a note repeating its street and postcode, has every note replaced, and twice the orders take under three times the string searches (four with one pass per withheld value over every string)', () => {
+    const page = (orders: number) => {
+      const items = Array.from({ length: orders }, (_, i) => listedOrder(i + 1))
+      let out = resultOf({ items })
+      const searches = searchesDuring(() => {
+        out = withholdResult(out, DEFAULT)
+      })
+      const left = (out.structuredContent?.['items'] ?? []) as Array<Record<string, unknown>>
+      return { searches, notes: left.map((order) => order['notes']) }
     }
 
-    const left = (out.structuredContent?.['items'] ?? []) as Array<Record<string, unknown>>
-    expect(left.map((order) => order['notes'])).toEqual(
-      items.map(() => 'leave at [address withheld], [postcode withheld]'),
+    const half = page(50)
+    const whole = page(100)
+
+    expect(whole.notes).toEqual(
+      Array<string>(100).fill('leave at [address withheld], [postcode withheld]'),
     )
-    expect(elapsed).toBeLessThan(250)
+    expect(half.searches).toBeGreaterThan(50)
+    expect(whole.searches / half.searches).toBeLessThan(3)
   })
 })

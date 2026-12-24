@@ -17,6 +17,9 @@ import { REPO } from './scratch-gate'
 // running it.
 // The files it collects there must be the files Vitest finds for that config in the checkout: none left behind by the
 // sandbox's patterns, none failing to load.
+//
+// Over two minutes for the two, so they run only under NYMBAL_SLOW_CASES (vitest.config.ts; the nightly's harness-tests
+// job). tests/architecture/stryker-sandbox-imports.test.ts states the rule for the unit config on every push.
 
 const exec = promisify(execFile)
 const STRYKER = join(REPO, 'node_modules/.bin/stryker')
@@ -103,7 +106,9 @@ async function loadInSandbox(
 }
 
 describe('every test file Stryker includes loads inside its sandbox', () => {
-  it.each(['stryker.config.mjs', 'stryker.integration.config.mjs'])(
+  it
+    .runIf(process.env['NYMBAL_SLOW_CASES'])
+    .each(['stryker.config.mjs', 'stryker.integration.config.mjs'])(
     '%s: Vitest collects every included test file in the sandbox and the initial run completes',
     async (config) => {
       const { default: options } = (await import(pathToFileURL(join(REPO, config)).href)) as {

@@ -3,6 +3,8 @@
   "command": "pnpm mutation:integration",
   "total": 68.42,
   "files": {
+    "packages/platform/src/agents/acp/keys.ts": 92.86,
+    "packages/platform/src/agents/acp/session.ts": 80.09,
     "packages/platform/src/assistant/loop.ts": 78.94,
     "packages/platform/src/assistant/mask.ts": 83.41,
     "packages/platform/src/events/publisher.ts": 92.86,
@@ -33,6 +35,7 @@
     "packages/platform/src/repositories/review.ts": 63.71,
     "packages/platform/src/roles/category-content.ts": 75.09,
     "packages/platform/src/roles/content.ts": 71.21,
+    "packages/platform/src/routes/webhooks-inbound.ts": 74.19,
     "packages/platform/src/services/alert-service.ts": 74.26,
     "packages/platform/src/services/description.ts": 73.33,
     "packages/platform/src/services/import-removal-service.ts": 65.52,

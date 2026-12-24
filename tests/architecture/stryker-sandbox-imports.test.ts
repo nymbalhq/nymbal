@@ -1,16 +1,19 @@
-// Reads: stryker.config.mjs, vitest.stryker.config.ts, packages/platform/src/**/*.test.ts, packages/importers/tests/mappers/**/*.test.ts, apps/admin/src/**/*.test.ts, apps/admin/src/**/*.test.tsx
+// Reads: stryker.config.mjs, vitest.stryker.config.ts, packages/platform/src/**/*.test.ts, packages/importers/tests/mappers/**/*.test.ts, apps/admin/src/**/*.test.ts, apps/admin/src/**/*.test.tsx, packages/adapters/payments/stripe/src/**/*.test.ts
+// Reads: stryker.integration.config.mjs, vitest.stryker.integration.config.ts, packages/platform/tests/integration/**/*.test.ts
 import { globSync, readFileSync } from 'node:fs'
 import { join, matchesGlob, posix, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import strykerVitest from '../../vitest.stryker.config'
+import strykerIntegrationVitest from '../../vitest.stryker.integration.config'
 import { REPO_ROOT } from './workspace-manifests'
 
 // Stryker copies only part of the checkout into its sandbox (stryker.config.mjs `ignorePatterns`). A unit test that
 // imports a file left out of the sandbox fails to load there, and that fails Stryker's initial run, while the same test
 // passes in `pnpm test`. Such a test joins `exclude` in vitest.stryker.config.ts, unless it tests the code Stryker
-// mutates: excluding that one, or moving it alone, would leave its mutants unmeasured.
+// mutates: excluding that one, or moving it alone, would leave its mutants unmeasured. The integration run
+// (stryker.integration.config.mjs) is held to the same rule.
 
 type Config = { mutate: string[]; ignorePatterns: string[] }
 
@@ -46,23 +49,44 @@ function importsOutOfSandbox(file: string, source: string, config: Config): stri
     )
 }
 
-/** stryker.config.mjs, loaded by URL: it is plain JavaScript with no declaration file. */
-const loadConfig = async (): Promise<Config> =>
-  ((await import(pathToFileURL(join(REPO_ROOT, 'stryker.config.mjs')).href)) as { default: Config })
-    .default
+/** A Stryker config, loaded by URL: it is plain JavaScript with no declaration file. */
+const loadConfig = async (file = 'stryker.config.mjs'): Promise<Config> =>
+  ((await import(pathToFileURL(join(REPO_ROOT, file)).href)) as { default: Config }).default
 
 const KEEP_MEASURED =
   'import a helper the sandbox keeps (packages/platform/src/tests, packages/importers/tests, apps/admin/src/tests), or move the test to packages/platform/tests/integration and its source to stryker.integration.config.mjs'
 
-// The root's settings and each inline project's: the admin project brings its own `include`.
-const projects = [
-  strykerVitest.test ?? {},
-  ...(strykerVitest.test?.projects ?? []).flatMap((p) =>
-    typeof p === 'object' && 'test' in p && p.test ? [p.test] : [],
-  ),
-]
-const included = [...new Set(projects.flatMap((p) => p.include ?? []))]
-const excluded = [...new Set(projects.flatMap((p) => p.exclude ?? []))]
+type VitestConfig = typeof strykerVitest
+
+/** What a Stryker run's Vitest config includes and excludes: the root's settings and each inline project's. */
+function selection(vitest: VitestConfig): { included: string[]; excluded: string[] } {
+  const projects = [
+    vitest.test ?? {},
+    ...(vitest.test?.projects ?? []).flatMap((p) =>
+      typeof p === 'object' && 'test' in p && p.test ? [p.test] : [],
+    ),
+  ]
+  return {
+    included: [...new Set(projects.flatMap((p) => p.include ?? []))],
+    excluded: [...new Set(projects.flatMap((p) => p.exclude ?? []))],
+  }
+}
+
+type Sandbox = { stryker: string; vitestFile: string; vitest: VitestConfig; keepMeasured: string }
+
+const UNIT: Sandbox = {
+  stryker: 'stryker.config.mjs',
+  vitestFile: 'vitest.stryker.config.ts',
+  vitest: strykerVitest,
+  keepMeasured: KEEP_MEASURED,
+}
+const INTEGRATION: Sandbox = {
+  stryker: 'stryker.integration.config.mjs',
+  vitestFile: 'vitest.stryker.integration.config.ts',
+  vitest: strykerIntegrationVitest,
+  keepMeasured:
+    'keep what it imports in the sandbox (ignorePatterns in stryker.integration.config.mjs)',
+}
 
 /** Each import that cannot load in the sandbox, with its fix. A test of mutated code is refused even when excluded. */
 function offenders(
@@ -70,11 +94,12 @@ function offenders(
   files: string[],
   exclude: string[],
   read: (file: string) => string,
+  sandbox: Sandbox = UNIT,
 ): string[] {
   return files.flatMap((file) => {
     const mutated = testsMutatedCode(file, config)
     if (!mutated && exclude.some((glob) => matchesGlob(file, glob))) return []
-    const fix = mutated ? KEEP_MEASURED : `add '${file}' to exclude in vitest.stryker.config.ts`
+    const fix = mutated ? sandbox.keepMeasured : `add '${file}' to exclude in ${sandbox.vitestFile}`
     return importsOutOfSandbox(file, read(file), config).map(
       (spec) => `${file} imports ${spec}, which the Stryker sandbox leaves out: ${fix}`,
     )
@@ -123,17 +148,31 @@ describe('the unit tests Stryker runs load in its sandbox', () => {
     )
   })
 
-  it('no unit test Stryker runs, and no test of mutated code, imports a file the sandbox leaves out', async () => {
-    const config = await loadConfig()
-    const files = included.flatMap((glob) =>
-      globSync(glob, { cwd: REPO_ROOT }).map((file) => file.split(sep).join('/')),
-    )
-    // The scan reaches the tests beside the mutated code in each project, so an empty result is not an empty scan.
-    const mutated = files.filter((file) => testsMutatedCode(file, config))
-    expect(mutated.filter((file) => file.startsWith('packages/')).length).toBeGreaterThan(0)
-    expect(mutated.filter((file) => file.startsWith('apps/admin/')).length).toBeGreaterThan(0)
-    expect(
-      offenders(config, files, excluded, (file) => readFileSync(join(REPO_ROOT, file), 'utf8')),
-    ).toEqual([])
-  })
+  it.each([
+    { name: 'unit', sandbox: UNIT, projects: ['packages/', 'apps/admin/'] },
+    { name: 'integration', sandbox: INTEGRATION, projects: ['packages/'] },
+  ])(
+    'no $name test Stryker runs, and no test of mutated code, imports a file the sandbox leaves out',
+    async ({ sandbox, projects }) => {
+      const config = await loadConfig(sandbox.stryker)
+      const { included, excluded } = selection(sandbox.vitest)
+      const files = included.flatMap((glob) =>
+        globSync(glob, { cwd: REPO_ROOT }).map((file) => file.split(sep).join('/')),
+      )
+      // The scan reaches the tests of the mutated code in each project, so an empty result is not an empty scan.
+      const mutated = files.filter((file) => testsMutatedCode(file, config))
+      for (const project of projects) {
+        expect(mutated.filter((file) => file.startsWith(project)).length).toBeGreaterThan(0)
+      }
+      expect(
+        offenders(
+          config,
+          files,
+          excluded,
+          (file) => readFileSync(join(REPO_ROOT, file), 'utf8'),
+          sandbox,
+        ),
+      ).toEqual([])
+    },
+  )
 })

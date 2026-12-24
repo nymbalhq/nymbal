@@ -1105,6 +1105,7 @@ const STRYKER_INPUTS = [
   'vitest.stryker.setup.ts',
   'packages/platform/src/**/*.test.ts',
   'packages/importers/tests/mappers/**/*.test.ts',
+  'packages/adapters/payments/stripe/src/**/*.test.ts',
   'apps/admin/src/hooks/**/*.test.tsx',
   'apps/admin/src/lib/**/*.test.ts',
   'apps/admin/src/lib/**/*.test.tsx',

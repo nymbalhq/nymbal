@@ -94,13 +94,20 @@ jobs:
 
   mutation-integration:
     # The files only the platform integration tests reach, mutated under those tests (SQLite), held by their own ratchet.
-    name: Mutation — integration-tested files
+    # Two parts (NYMBAL_MUTATE_PART in stryker.integration.config.mjs), each file in exactly one, each part's report
+    # checked against the whole ratchet.
+    name: Mutation — integration-tested files, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     needs: [build]
-    # Nine files ran 555 mutants in 34 min here (2026-11-04); sixteen run about 1200, so about 75 min. The assistant's
-    # four add 1679: about 50 min at the rate measured on local Linux, about 103 at this runner's. The limit only bounds
-    # a hang, and stays this wide until a run here has measured the job; 350 as the full run's, under GitHub's 360.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    # 5,927 mutants in all (2026-12-24): part 1 about 3,150, part 2 about 2,750. As one job, slow nights took 283 and
+    # 290 min before the last 510 were added. 350 as the full run's, under GitHub's 360.
     timeout-minutes: 350
+    env:
+      NYMBAL_MUTATE_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -120,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stryker-integration-report
+          name: stryker-integration-report-${{ matrix.part }}
           path: reports/mutation-integration
           if-no-files-found: warn
 

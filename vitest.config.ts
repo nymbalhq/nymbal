@@ -14,7 +14,8 @@ const NESTED_VITEST_RUNS = [
 //
 // Slow, not flaky: a case too costly for every push runs only under NYMBAL_SLOW_CASES=1, in its home project, behind
 // `it.runIf(process.env['NYMBAL_SLOW_CASES'])`. The nightly's harness-tests job sets it, so a red there fails the run
-// (harness-input-selection, new-adapter-scaffold and mutation-integration-selection hold such cases).
+// (harness-input-selection, new-adapter-scaffold, mutation-integration-selection and stryker-sandbox-loads hold such
+// cases).
 const SLOW_TOOLING = [
   'tests/tooling/harness-input-selection.test.ts',
   'tests/tooling/registry-run.test.ts',

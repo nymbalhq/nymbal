@@ -1,0 +1,22 @@
+# id: I140
+# kind: injected
+# defect: a Stripe webhook whose signature does not verify is read anyway, so anyone can post a capture and have an order marked paid
+# where: packages/adapters/payments/stripe/src/stripe-adapter.ts:404
+# killed-by: packages/adapters/payments/stripe/src/stripe-adapter.test.ts (throws PaymentError webhook_invalid when signature verification fails)
+# suite: pnpm vitest run --project adapters packages/adapters/payments/stripe/src/stripe-adapter.test.ts
+diff --git a/packages/adapters/payments/stripe/src/stripe-adapter.ts b/packages/adapters/payments/stripe/src/stripe-adapter.ts
+--- a/packages/adapters/payments/stripe/src/stripe-adapter.ts
++++ b/packages/adapters/payments/stripe/src/stripe-adapter.ts
+@@ -401,10 +401,8 @@ export function createStripePaymentsAdapter(deps: {
+       let event: Stripe.Event
+       try {
+         event = stripeClient.webhooks.constructEvent(rawBody, signature, cfg.webhookSecret)
+-      } catch (err) {
+-        throw new PaymentError('webhook_invalid', 'Stripe webhook signature invalid', {
+-          cause: err,
+-        })
++      } catch {
++        event = JSON.parse(rawBody.toString()) as Stripe.Event
+       }
+       const baseResult = { verified: true, eventId: event.id } as const
+       const marked = (event.data.object as { metadata?: Record<string, string> | null }).metadata

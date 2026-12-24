@@ -20,6 +20,8 @@
     "apps/admin/src/lib/sse.ts": 77.27,
     "apps/admin/src/lib/variant-entry.ts": 82.89,
     "apps/admin/src/realtime/handlers.ts": 83.5,
+    "packages/adapters/payments/stripe/src/stripe-adapter.ts": 54.88,
+    "packages/adapters/payments/stripe/src/stripe-amount.ts": 100,
     "packages/importers/src/woocommerce/mappers/category.ts": 89.47,
     "packages/importers/src/woocommerce/mappers/customer.ts": 97.44,
     "packages/importers/src/woocommerce/mappers/money.ts": 86.36,

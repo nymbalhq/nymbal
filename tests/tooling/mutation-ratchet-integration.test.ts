@@ -78,6 +78,9 @@ const INTEGRATION_FILES = [
   'packages/platform/src/read-models/model.ts',
   'packages/platform/src/read-models/settle.ts',
   'packages/platform/src/read-models/sources.ts',
+  'packages/platform/src/routes/webhooks-inbound.ts',
+  'packages/platform/src/agents/acp/session.ts',
+  'packages/platform/src/agents/acp/keys.ts',
 ]
 
 /** The files no unit test reaches: the integration config alone mutates them, the unit config leaves them out. */
@@ -110,6 +113,9 @@ const INTEGRATION_ONLY = [
   'packages/platform/src/read-models/orders.ts',
   'packages/platform/src/read-models/search.ts',
   'packages/platform/src/read-models/model.ts',
+  'packages/platform/src/routes/webhooks-inbound.ts',
+  'packages/platform/src/agents/acp/session.ts',
+  'packages/platform/src/agents/acp/keys.ts',
 ]
 
 /** Integration tests that fail in Stryker's sandbox, or import from outside it. */

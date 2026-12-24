@@ -1,5 +1,5 @@
-// Mutation testing of the platform services and repositories, of the WooCommerce importer's mappers, and of the admin's
-// code that decides money, what a save sends, sign-in and live updates. Run with `pnpm mutation`.
+// Mutation testing of the platform services and repositories, of the WooCommerce importer's mappers, of the Stripe
+// adapter, and of the admin's code that decides money, what a save sends, sign-in and live updates. Run with `pnpm mutation`.
 //
 // Stryker runs in a sandbox under .stryker-tmp, never in place: in-place mode writes through symlinks in the
 // checkout and its restore replaces them with copies. The sandbox holds only what the platform unit tests, the
@@ -40,6 +40,9 @@ export default {
     // integration run too.
     'packages/platform/src/read-models/**/*.ts',
     'packages/importers/src/woocommerce/mappers/**/*.ts',
+    // What Stripe is asked to charge and refund, and which webhooks are believed, by the unit tests beside them.
+    'packages/adapters/payments/stripe/src/stripe-adapter.ts',
+    'packages/adapters/payments/stripe/src/stripe-amount.ts',
     // The admin, file by file: what a wrong line would charge, save, sign in or leave stale. Its pages, and the hooks
     // that only read or pass a form through, stay out.
     'apps/admin/src/hooks/useAuth.ts',
@@ -96,8 +99,8 @@ export default {
     // Type tests (`expectTypeOf`): tsc checks them, nothing runs them, so every mutant would survive.
     '!**/*.test-d.ts',
   ],
-  // An allowlist: every root entry is left out except the platform, importers and types packages, the admin and the
-  // root configs they build with. The importers' tests stay in: its mapper tests read the recorded stores under them.
+  // An allowlist: every root entry is left out except the platform, importers, types and Stripe packages, the admin and
+  // the root configs they build with. The importers' tests stay in: its mapper tests read the recorded stores under them.
   // Workspace dependencies resolve through the node_modules links Stryker adds to the sandbox.
   ignorePatterns: [
     '/*',
@@ -114,6 +117,12 @@ export default {
     '/packages/importers/dist',
     '!/packages/types',
     '/packages/types/dist',
+    '!/packages/adapters',
+    '/packages/adapters/*',
+    '!/packages/adapters/payments',
+    '/packages/adapters/payments/*',
+    '!/packages/adapters/payments/stripe',
+    '/packages/adapters/payments/stripe/dist',
     '!/apps',
     '/apps/*',
     '!/apps/admin',

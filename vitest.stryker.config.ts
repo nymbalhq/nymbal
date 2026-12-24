@@ -2,7 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 // Used only by Stryker (stryker.config.mjs): the Vitest runner cannot pick one project out of the workspace
-// config, so this mirrors the platform-unit project with the importers' mapper tests, and the admin project.
+// config, so this mirrors the platform-unit project with the importers' mapper tests and the Stripe adapter's, and the
+// admin project.
 export default defineConfig({
   test: {
     name: 'platform-unit',
@@ -16,6 +17,7 @@ export default defineConfig({
     include: [
       'packages/platform/src/**/*.test.ts',
       'packages/importers/tests/mappers/**/*.test.ts',
+      'packages/adapters/payments/stripe/src/**/*.test.ts',
     ],
     // The sandbox leaves out packages/platform/tests (stryker.config.mjs), so the unit tests below, which import its
     // support modules or fixtures, cannot load there, and a test file that cannot load fails Stryker's initial run.

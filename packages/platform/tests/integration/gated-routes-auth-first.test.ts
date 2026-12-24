@@ -13,23 +13,58 @@ import { unaudited } from '../support/write-audit.js'
 // whatever the params, query, body and Idempotency-Key say, so nobody outside learns the shape of the input it
 // expects. Validation still runs behind the gate. Every `/api/admin/*` route in routeSchemas is behind
 // requireRole('admin') but the two streams an EventSource opens, the events and the assistant's (each gated by its
-// ticket, as an EventSource sends no bearer); the requireAuth routes are listed by hand.
+// ticket, as an EventSource sends no bearer). routeSchemas does not say which other routes need a sign-in, so the ones
+// that do not are named here and every other one must refuse: a new route goes red until it has its gate or is named.
 
 const STREAM_ROUTES = new Set([
   'GET /api/admin/events',
   'GET /api/admin/assistant/turns/:id/stream',
 ])
-const REQUIRE_AUTH_ROUTES = [
-  'GET /api/customers/me',
-  'PATCH /api/customers/me',
-  'GET /api/customers/me/addresses',
-  'POST /api/customers/me/addresses',
-  'DELETE /api/customers/me/addresses/:id',
-  'GET /api/orders',
-] as const
+/** The routes a caller with no sign-in may use; an order's own route takes its key instead of a bearer. */
+const PUBLIC_ROUTES = new Set([
+  'POST /api/auth/register',
+  'POST /api/auth/login',
+  'POST /api/auth/refresh',
+  'POST /api/auth/logout',
+  'POST /api/auth/forgot-password',
+  'POST /api/auth/verify-email',
+  'POST /api/auth/resend-verification',
+  'POST /api/auth/reset-password',
+  'GET /api/capabilities',
+  'GET /api/categories',
+  'GET /api/categories/:slug',
+  'GET /api/products/search',
+  'GET /api/products',
+  'GET /api/products/:slug',
+  'GET /api/products/:id/reviews',
+  'POST /api/alerts/subscribe',
+  'POST /api/alerts/confirm',
+  'POST /api/alerts/unsubscribe',
+  'GET /api/cart',
+  'POST /api/cart/items',
+  'PATCH /api/cart/items/:variantId',
+  'DELETE /api/cart/items/:variantId',
+  'DELETE /api/cart',
+  'POST /api/cart/codes',
+  'DELETE /api/cart/codes/:code',
+  'POST /api/checkout',
+  'POST /api/checkout/quote',
+  'GET /api/orders/:orderNumber',
+  'POST /api/orders/link',
+  'POST /api/recently-viewed',
+  'GET /api/recently-viewed',
+  'POST /api/webhooks/:adapter',
+  // The admin's own files.
+  'GET /admin',
+  'GET /admin/',
+  'GET /admin/*',
+])
 
 const ADMIN_ROUTES = Object.keys(routeSchemas).filter(
   (key) => key.split(' ')[1]!.startsWith('/api/admin/') && !STREAM_ROUTES.has(key),
+)
+const REQUIRE_AUTH_ROUTES = Object.keys(routeSchemas).filter(
+  (key) => !key.split(' ')[1]!.startsWith('/api/admin/') && !PUBLIC_ROUTES.has(key),
 )
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 const MALFORMED_KEY = 'not a key!'
@@ -177,6 +212,8 @@ describe('a gated route’s gate answers before its input is read', () => {
   })
 
   it('AC-5: property over every /api/admin/* and requireAuth route: with a valid CSRF pair, no bearer and input that fails the schema (a malformed Idempotency-Key on writes), the answer is 401 auth.unauthorized with no issues', async () => {
+    // A name left behind by a removed route would excuse a later route of that name.
+    expect([...PUBLIC_ROUTES].filter((key) => !Object.hasOwn(routeSchemas, key))).toEqual([])
     const routes = [...ADMIN_ROUTES, ...REQUIRE_AUTH_ROUTES]
     const answers: Answer[] = []
     for (const route of routes) answers.push(await send(probeOf(route)))
