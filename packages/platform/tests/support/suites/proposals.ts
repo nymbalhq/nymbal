@@ -1774,6 +1774,22 @@ export function proposalRacesSuite(dialect: Dialect, fresh: FreshDatabase): void
       expect(proposalEvents(await eventRows(store.raw, 'seq > ?', [seq]))).toEqual([])
     })
 
+    // A write kept without a key runs under `proposal:<its id>`, and agents can list ids.
+    it('AC-2: an idempotencyKey that names another waiting write (proposal:<its id>) answers validation.failed and keeps nothing, and that write still runs once when it is approved', async () => {
+      const { body, id } = await proposeProduct(store)
+      const rows = await store.raw.count('proposals')
+
+      const bad = await call(store, 'admin_products_create', {
+        ...body,
+        idempotencyKey: `proposal:${id}`,
+      })
+
+      expect([bad.isError, bad.structured['code']]).toEqual([true, 'validation.failed'])
+      expect(await store.raw.count('proposals')).toBe(rows)
+      expect((await approve(store.approver, id)).body.data?.status).toBe('applied')
+      expect(await store.raw.count('products', 'slug = ?', [body['slug']])).toBe(1)
+    })
+
     it('AC-8: property: k in 2..6 simultaneous approves of one proposal: one answers 200 applied, every other 409 proposal.decided with status approved or applied, the product is created once, and a later approve answers 409', async () => {
       await fc.assert(
         fc.asyncProperty(fc.integer({ min: 2, max: 6 }), async (k) => {

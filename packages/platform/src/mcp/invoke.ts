@@ -277,6 +277,10 @@ export function createInvoker(deps: InvokerDeps): Invoker {
         'idempotencyKey must be 1-128 characters of A-Z, a-z, 0-9, ".", "_", ":" and "-"',
       )
     }
+    // `runKeyOf` gives a row its own such key: an agent's would answer for that row's run.
+    if (key?.startsWith('proposal:')) {
+      return refusal('validation.failed', 'idempotencyKey must not begin with "proposal:"')
+    }
     const decider = proposeWrites ? null : policy(command)
     if (!admin && decider === null) {
       ctx.logger.info(
