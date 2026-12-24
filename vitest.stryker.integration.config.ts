@@ -14,6 +14,7 @@ export default defineConfig({
     // One worker, as Stryker's runner sets it: each of its runners is a process of its own, and their number is the
     // cap (`concurrency` in stryker.integration.config.mjs).
     maxWorkers: 1,
+    fsModuleCache: false,
     // A fixed fast-check seed, so a property test kills the same mutants on every run.
     setupFiles: ['vitest.stryker.setup.ts'],
     include: [

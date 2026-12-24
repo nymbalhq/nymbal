@@ -126,6 +126,8 @@ function collected(byProject: Record<string, string[]>): {
     [
       join(REPO_ROOT, 'node_modules', 'vitest', 'vitest.mjs'),
       'list',
+      // Import each file: a static parse sees no case that a suite function registers.
+      '--no-static-parse',
       ...Object.keys(byProject).flatMap((project) => ['--project', project]),
       `--json=${out}`,
       ...files,

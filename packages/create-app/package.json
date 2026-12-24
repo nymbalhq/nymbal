@@ -29,7 +29,7 @@
     "build": "tsup && pnpm sync:scaffold",
     "dev": "tsup --watch",
     "sync:scaffold": "node ./scripts/sync-scaffold.mjs",
-    "test": "vitest run",
+    "test": "vitest run --root ../.. --project create-app",
     "typecheck": "tsc -p tsconfig.json --noEmit --rootDir ../.."
   },
   "dependencies": {
@@ -40,6 +40,6 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

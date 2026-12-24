@@ -138,6 +138,8 @@ function userShellEnv(): NodeJS.ProcessEnv {
   delete env['TEST']
   delete env['NODE_PATH']
   delete env['NODE_OPTIONS']
+  // A coding agent's shell: Vitest reports only the failures there.
+  for (const key of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE']) delete env[key]
   for (const key of Object.keys(env)) if (key.startsWith('VITEST')) delete env[key]
   return env
 }
@@ -220,8 +222,10 @@ describe('AC-6: nymbal test:contracts --package certifies a third-party adapter 
       // The fixture reads contractOptions.unreachable in initialize, as adapter-smtp reads its config. A failing run
       // lists every case: both downtime cases pass there, in a suite as large as the one certified with no failure, so
       // the certified count holds them, which it can only when the unreachable adapter is built as the certified one.
+      const unreachable = refused.lines.findIndex((l) => /✓ unreachable dependency \(2\)/.test(l))
+      expect(unreachable, refused.out.slice(-3000)).toBeGreaterThan(0)
       expect(
-        refused.lines.filter((l) => /✓/.test(l) && /unreachable dependency > down: /.test(l)),
+        refused.lines.slice(unreachable + 1, unreachable + 3).filter((l) => /✓ down: /.test(l)),
         refused.out.slice(-3000),
       ).toHaveLength(2)
 

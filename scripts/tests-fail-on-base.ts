@@ -81,7 +81,7 @@ const ANSI = /\x1b\[[0-9;]*m/g
  * State a run writes into `node_modules`: created fresh in the worktree, so that HEAD's node_modules is never written.
  * pnpm also refuses its task run state through a symlink (`ERR_PNPM_UNSAFE_TASK_RUN_STATE_PATH`).
  */
-const RUN_CACHES = new Set(['.cache', '.vite', '.pnpm-task-run-state-v1'])
+const RUN_CACHES = new Set(['.cache', '.vite', '.vitest-cache', '.pnpm-task-run-state-v1'])
 
 /**
  * pnpm 12 rewrites every importer's bin shims during the base's build and suite, naming its tree by absolute path: a

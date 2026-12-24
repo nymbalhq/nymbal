@@ -56,14 +56,14 @@ function runEnv(env: Record<string, string>): NodeJS.ProcessEnv {
 const lastJson = (stdout: string): unknown =>
   JSON.parse(stdout.trimEnd().split('\n').pop() ?? 'null')
 
-/** `test.maxWorkers` as Vitest resolves vitest.config.ts (or `config`); null when it is left to Vitest. */
+/** `test.maxWorkers` as Vitest resolves vitest.config.ts (or `config`): its own default when the config sets none. */
 async function vitestMaxWorkers(
   env: Record<string, string>,
   config?: string,
 ): Promise<number | null> {
   const options = { watch: false, ...(config === undefined ? {} : { config }) }
   const script = `const { resolveConfig } = await import('vitest/node')
-const { vitestConfig } = await resolveConfig(${JSON.stringify(options)})
+const { test: vitestConfig } = await resolveConfig(${JSON.stringify(options)})
 process.stdout.write('\\n' + JSON.stringify(vitestConfig.maxWorkers ?? null) + '\\n')`
   const { stdout } = await exec(process.execPath, ['--input-type=module', '-e', script], {
     cwd: REPO,
@@ -106,11 +106,14 @@ process.stdout.write('\\n' + JSON.stringify(m.default.concurrency ?? null) + '\\
 describe('each tool takes the machine budget', () => {
   it('Vitest resolves the cap by default, the variable over it, the machine file, and its own under CI', async () => {
     const file = machineFile([`${CAP_VARS.vitest}=6`])
-    const [local, set, fromFile, ci] = await Promise.all([
+    // A config that sets no width: what Vitest resolves there is its own.
+    const unset = 'tests/contracts/fixtures/breakers/vitest.config.ts'
+    const [local, set, fromFile, ci, own] = await Promise.all([
       vitestMaxWorkers({}),
       vitestMaxWorkers({ [CAP_VARS.vitest]: '3' }),
       vitestMaxWorkers({ [MACHINE_ENV_FILE_VAR]: file }),
       vitestMaxWorkers({ CI: 'true' }),
+      vitestMaxWorkers({ CI: 'true' }, unset),
     ])
     expect(local).toBe(LOCAL_DEFAULTS.vitest)
     expect(set).toBe(3)
@@ -118,7 +121,8 @@ describe('each tool takes the machine budget', () => {
     // What Vitest resolves is what the budget computes for the same environment, whichever source set it.
     expect(fromFile).toBe(machineBudget(runEnv({ [MACHINE_ENV_FILE_VAR]: file }), REPO).vitest)
     expect(local).toBe(machineBudget(runEnv({}), REPO).vitest)
-    expect(ci).toBeNull()
+    expect(own).toBeGreaterThan(0)
+    expect(ci).toBe(own)
   })
 
   it('Playwright takes the cap by default and its own under CI, unless the gate names a number', async () => {

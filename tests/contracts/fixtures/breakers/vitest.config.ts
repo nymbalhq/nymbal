@@ -10,5 +10,6 @@ export default defineConfig({
     root: fileURLToPath(new URL('.', import.meta.url)),
     include: ['*.breaker.ts'],
     environment: 'node',
+    fsModuleCache: false,
   },
 })

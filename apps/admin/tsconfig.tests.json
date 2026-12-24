@@ -1,0 +1,7 @@
+{
+  // The tests run in Node, so they get its types; tsconfig.json checks the source they test without them.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["vite/client", "node"] },
+  "exclude": [],
+  "references": []
+}

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
-import { machineBudget } from './scripts/machine-budget'
+import { machineBudget } from './scripts/machine-budget.ts'
 
 // Each spawns nested vitest runs (a certify run per case, the breakers' own suite run) and takes 10 to 15 s of CPU, so
 // they run in integration-stores (its own CI job, and gate:full) rather than beside the CLI-spawning tests of `pnpm test`.
@@ -172,6 +172,9 @@ export default defineConfig({
   test: {
     // Every run is one-off; watching many worktrees fills the disk. `pnpm test:watch` asks for it explicitly.
     watch: false,
+    // Vitest 5's cache of transformed modules: over 200 MB in each worktree after one run, for the 1% of a run that
+    // transforming takes. Off in every Vitest config here.
+    fsModuleCache: false,
     // The nightly's run of an empty quarantine list passes; once it names a file, a path that matches nothing fails.
     ...(nightly.length > 0 && NIGHTLY.length === 0 ? { passWithNoTests: true } : {}),
     ...(maxWorkers === undefined ? {} : { maxWorkers }),
@@ -180,7 +183,7 @@ export default defineConfig({
     ...(process.env['NYMBAL_SCAFFOLD_DIR'] ? { fileParallelism: false } : {}),
     // Node 25+ defines a global `localStorage` that is undefined without --localstorage-file, and it shadows the one
     // jsdom and happy-dom install; without Node's, the test environment's is the only one.
-    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
+    execArgv: ['--no-experimental-webstorage'],
     projects: scaled([
       {
         test: {

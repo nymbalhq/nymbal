@@ -13,6 +13,7 @@ export default defineConfig({
     root: fileURLToPath(new URL('../..', import.meta.url)),
     include: ['tests/perf/**/*.test.ts'],
     environment: 'node',
+    fsModuleCache: false,
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 45 * 60_000,

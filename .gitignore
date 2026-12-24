@@ -48,3 +48,6 @@ packages/create-app/scaffold/templates/nextjs/next-env.d.ts
 
 # The machine budget's per-machine settings (scripts/machine-budget.ts).
 /.nymbal-machine.env
+
+# Vitest writes a report or an attachment here when it is given no path.
+.vitest/
