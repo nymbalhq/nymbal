@@ -211,7 +211,10 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 const TTL_SECONDS = 1
 
 /** The reference-model cases, registered inside the suite's describe. */
-export function documentStoreModelCases(make: Build<DocumentStoreAdapter>, opts: ModelOptions): void {
+export function documentStoreModelCases(
+  make: Build<DocumentStoreAdapter>,
+  opts: ModelOptions,
+): void {
   describe('agrees with the reference model', () => {
     it(
       'every query’s page sequence equals the reference: filter by partition and sortKey, order with nulls last and ties by key, slice by limit',
@@ -389,40 +392,44 @@ export function documentStoreModelCases(make: Build<DocumentStoreAdapter>, opts:
       SLOW,
     )
 
-    it('a conditional put applies when the field matches, and otherwise fails condition-failed and changes nothing', async () => {
-      const store = await make()
-      await closing(store, async () => {
-        const v1: Doc & { version: number } = {
-          id: 'c',
-          part: 'p',
-          nested: {},
-          label: 'v1',
-          version: 1,
-        }
-        const v2 = { ...v1, label: 'v2', version: 2 }
-        await store.put(COLLECTION, 'c', v1)
+    it(
+      'a conditional put applies when the field matches, and otherwise fails condition-failed and changes nothing',
+      async () => {
+        const store = await make()
+        await closing(store, async () => {
+          const v1: Doc & { version: number } = {
+            id: 'c',
+            part: 'p',
+            nested: {},
+            label: 'v1',
+            version: 1,
+          }
+          const v2 = { ...v1, label: 'v2', version: 2 }
+          await store.put(COLLECTION, 'c', v1)
 
-        await store.put(COLLECTION, 'c', v2, { conditionKey: 'version', conditionValue: 1 })
-        expect(await store.get(COLLECTION, 'c')).toEqual(v2)
+          await store.put(COLLECTION, 'c', v2, { conditionKey: 'version', conditionValue: 1 })
+          expect(await store.get(COLLECTION, 'c')).toEqual(v2)
 
-        const stale = await rejection(
-          store.put(
-            COLLECTION,
-            'c',
-            { ...v1, label: 'v3', version: 3 },
-            { conditionKey: 'version', conditionValue: 1 },
-          ),
-        )
-        expect((stale as { code?: unknown } | null)?.code).toBe('adapter.condition-failed')
-        expect(await store.get(COLLECTION, 'c')).toEqual(v2)
+          const stale = await rejection(
+            store.put(
+              COLLECTION,
+              'c',
+              { ...v1, label: 'v3', version: 3 },
+              { conditionKey: 'version', conditionValue: 1 },
+            ),
+          )
+          expect((stale as { code?: unknown } | null)?.code).toBe('adapter.condition-failed')
+          expect(await store.get(COLLECTION, 'c')).toEqual(v2)
 
-        const absent = await rejection(
-          store.put(COLLECTION, 'none', v1, { conditionKey: 'version', conditionValue: 1 }),
-        )
-        expect((absent as { code?: unknown } | null)?.code).toBe('adapter.condition-failed')
-        expect(await store.get(COLLECTION, 'none')).toBeNull()
-      })
-    }, CASE_MS)
+          const absent = await rejection(
+            store.put(COLLECTION, 'none', v1, { conditionKey: 'version', conditionValue: 1 }),
+          )
+          expect((absent as { code?: unknown } | null)?.code).toBe('adapter.condition-failed')
+          expect(await store.get(COLLECTION, 'none')).toBeNull()
+        })
+      },
+      CASE_MS,
+    )
 
     it(
       'batchPut stores every item and batchGet returns exactly the stored keys, equal to what was put',
@@ -449,58 +456,66 @@ export function documentStoreModelCases(make: Build<DocumentStoreAdapter>, opts:
       SLOW,
     )
 
-    it('collections are isolated for get, query and delete', async () => {
-      const store = await make()
-      await closing(store, async () => {
-        const a: Doc = { id: 'same', part: 'p', nested: {}, label: 'A' }
-        const b: Doc = { ...a, label: 'B' }
-        const onlyA: Doc = { ...a, id: 'only-a' }
-        await store.put('contract-col-a', a.id, a)
-        await store.put('contract-col-a', onlyA.id, onlyA)
-        await store.put('contract-col-b', b.id, b)
+    it(
+      'collections are isolated for get, query and delete',
+      async () => {
+        const store = await make()
+        await closing(store, async () => {
+          const a: Doc = { id: 'same', part: 'p', nested: {}, label: 'A' }
+          const b: Doc = { ...a, label: 'B' }
+          const onlyA: Doc = { ...a, id: 'only-a' }
+          await store.put('contract-col-a', a.id, a)
+          await store.put('contract-col-a', onlyA.id, onlyA)
+          await store.put('contract-col-b', b.id, b)
 
-        expect(await store.get('contract-col-a', 'same')).toEqual(a)
-        expect(await store.get('contract-col-b', 'same')).toEqual(b)
-        const inB = await store.query<Doc>('contract-col-b', {
-          partitionKey: { field: 'part', value: '*' },
-          limit: 100,
-        })
-        expect(idsOf(inB.items)).toEqual([b.id])
-        await store.delete('contract-col-a', 'same')
-        expect(await store.get('contract-col-b', 'same')).toEqual(b)
-        expect(await store.get('contract-col-a', 'only-a')).toEqual(onlyA)
-      })
-    }, CASE_MS)
-
-    if (opts.isolation !== undefined) {
-      const isolation = opts.isolation
-      it('two instances with different prefixes never see each other’s documents', async () => {
-        const [one, two] = await isolation()
-        try {
-          const mine: Doc = { id: 'shared-key', part: 'p', nested: {}, label: 'one' }
-          const theirs: Doc = { ...mine, label: 'two' }
-          await one.put(COLLECTION, mine.id, mine)
-          await one.put(COLLECTION, 'one-only', { ...mine, id: 'one-only' })
-          await two.put(COLLECTION, theirs.id, theirs)
-
-          expect(await one.get(COLLECTION, mine.id)).toEqual(mine)
-          expect(await two.get(COLLECTION, theirs.id)).toEqual(theirs)
-          expect(await two.get(COLLECTION, 'one-only')).toBeNull()
-          const inTwo = await two.query<Doc>(COLLECTION, {
+          expect(await store.get('contract-col-a', 'same')).toEqual(a)
+          expect(await store.get('contract-col-b', 'same')).toEqual(b)
+          const inB = await store.query<Doc>('contract-col-b', {
             partitionKey: { field: 'part', value: '*' },
             limit: 100,
           })
-          expect(idsOf(inTwo.items)).toEqual([theirs.id])
-          const batch = await two.batchGet<Doc>(COLLECTION, [mine.id, 'one-only'])
-          expect([...batch.values()]).toEqual([theirs])
+          expect(idsOf(inB.items)).toEqual([b.id])
+          await store.delete('contract-col-a', 'same')
+          expect(await store.get('contract-col-b', 'same')).toEqual(b)
+          expect(await store.get('contract-col-a', 'only-a')).toEqual(onlyA)
+        })
+      },
+      CASE_MS,
+    )
 
-          await one.delete(COLLECTION, mine.id)
-          expect(await two.get(COLLECTION, theirs.id)).toEqual(theirs)
-        } finally {
-          await one.close()
-          await two.close()
-        }
-      }, CASE_MS)
+    if (opts.isolation !== undefined) {
+      const isolation = opts.isolation
+      it(
+        'two instances with different prefixes never see each other’s documents',
+        async () => {
+          const [one, two] = await isolation()
+          try {
+            const mine: Doc = { id: 'shared-key', part: 'p', nested: {}, label: 'one' }
+            const theirs: Doc = { ...mine, label: 'two' }
+            await one.put(COLLECTION, mine.id, mine)
+            await one.put(COLLECTION, 'one-only', { ...mine, id: 'one-only' })
+            await two.put(COLLECTION, theirs.id, theirs)
+
+            expect(await one.get(COLLECTION, mine.id)).toEqual(mine)
+            expect(await two.get(COLLECTION, theirs.id)).toEqual(theirs)
+            expect(await two.get(COLLECTION, 'one-only')).toBeNull()
+            const inTwo = await two.query<Doc>(COLLECTION, {
+              partitionKey: { field: 'part', value: '*' },
+              limit: 100,
+            })
+            expect(idsOf(inTwo.items)).toEqual([theirs.id])
+            const batch = await two.batchGet<Doc>(COLLECTION, [mine.id, 'one-only'])
+            expect([...batch.values()]).toEqual([theirs])
+
+            await one.delete(COLLECTION, mine.id)
+            expect(await two.get(COLLECTION, theirs.id)).toEqual(theirs)
+          } finally {
+            await one.close()
+            await two.close()
+          }
+        },
+        CASE_MS,
+      )
     }
   })
 }

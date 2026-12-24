@@ -105,7 +105,9 @@ async function goOrders(user: User) {
 async function pickFromPalette(user: User, query: string, option: RegExp) {
   await user.keyboard('{Control>}k{/Control}')
   const field = await screen.findByTestId('admin-search-input')
-  await waitFor(() => expect(document.activeElement, 'the palette field takes the keyboard').toBe(field))
+  await waitFor(() =>
+    expect(document.activeElement, 'the palette field takes the keyboard').toBe(field),
+  )
   await user.keyboard(query)
   const choice = await screen.findByRole('option', { name: option }, { timeout: 3000 })
   for (let i = 0; i < 12 && choice.getAttribute('aria-selected') !== 'true'; i += 1) {

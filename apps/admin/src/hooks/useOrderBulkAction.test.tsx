@@ -24,7 +24,8 @@ const aTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 function ordersOf(k: number): AdminOrder[] {
   return Array.from(
     { length: k },
-    (_, i) => orderIn('pending', { id: `o-${i}`, orderNumber: `NYM-${i}` }) as unknown as AdminOrder,
+    (_, i) =>
+      orderIn('pending', { id: `o-${i}`, orderNumber: `NYM-${i}` }) as unknown as AdminOrder,
   )
 }
 

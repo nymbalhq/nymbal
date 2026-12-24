@@ -493,9 +493,7 @@ describe('AC-2: applyRecipeToConfig on generated scaffold configs', () => {
           const ownedAt = edited.indexOf(owned, cut)
           expect(ownedAt, `${recipe.name} wrote ${path}'s first key`).toBeGreaterThan(cut)
           const lineEnd = edited.indexOf('\n', ownedAt + 1)
-          const changedLine = edited
-            .slice(ownedAt, lineEnd)
-            .replace(/'[^']*'/, "'changed-by-hand'")
+          const changedLine = edited.slice(ownedAt, lineEnd).replace(/'[^']*'/, "'changed-by-hand'")
           expect(changedLine, 'the owned value was a string literal').not.toBe(
             edited.slice(ownedAt, lineEnd),
           )

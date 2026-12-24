@@ -43,14 +43,14 @@ In AfterShip, add a webhook for `<api origin>/api/webhooks/aftership`. It sends 
 what the store reads; `edd_revise`, `tracking_pending_time` and any other event are answered 200 and ignored. The
 order is found by the tracking number it was shipped with.
 
-| AfterShip tag | Recorded as |
-|---|---|
-| `Pending`, `InfoReceived` | `pre_transit` |
-| `InTransit` | `in_transit` |
+| AfterShip tag                          | Recorded as        |
+| -------------------------------------- | ------------------ |
+| `Pending`, `InfoReceived`              | `pre_transit`      |
+| `InTransit`                            | `in_transit`       |
 | `OutForDelivery`, `AvailableForPickup` | `out_for_delivery` |
-| `Delivered` | `delivered` |
-| `AttemptFail`, `Exception` | `exception` |
-| `Expired`, any other | `unknown` |
+| `Delivered`                            | `delivered`        |
+| `AttemptFail`, `Exception`             | `exception`        |
+| `Expired`, any other                   | `unknown`          |
 
 Only `delivered` changes the order, and only a shipped one.
 

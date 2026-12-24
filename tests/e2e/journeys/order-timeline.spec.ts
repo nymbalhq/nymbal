@@ -293,9 +293,12 @@ test.describe('The order timeline', () => {
     expect(delivered.status, JSON.stringify(delivered)).toBe(200)
 
     await expect
-      .poll(async () => (await apiOrder(request, orderNumber, keyHeader(key))).timeline?.at(-1)?.kind, {
-        timeout: 10_000,
-      })
+      .poll(
+        async () => (await apiOrder(request, orderNumber, keyHeader(key))).timeline?.at(-1)?.kind,
+        {
+          timeout: 10_000,
+        },
+      )
       .toBe('partially_refunded')
     await page.goto(keyedOrderPath(orderNumber, key))
     await expect(page.getByTestId('order-payment-state')).toHaveText(/^\s*Partially refunded\s*$/, {

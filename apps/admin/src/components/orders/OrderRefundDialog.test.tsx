@@ -183,7 +183,12 @@ describe('the refund amount in the order’s currency', () => {
 
 type Line = AdminOrder['lineItems'][number]
 
-const line = (variantId: string, productId: string, productName: string, variantName: string): Line => ({
+const line = (
+  variantId: string,
+  productId: string,
+  productName: string,
+  variantName: string,
+): Line => ({
   variantId,
   productId,
   productName,
@@ -200,7 +205,10 @@ const line = (variantId: string, productId: string, productName: string, variant
 const WIDGET = line('v-1', 'p-1', 'Widget', 'Default')
 const GADGET = line('v-2', 'p-2', 'Gadget', 'Large')
 /** An import's lines with no match in the catalogue share the variant `unknown`. */
-const UNMATCHED = [line('unknown', 'unknown', 'Old mug', 'Old mug'), line('unknown', 'unknown', 'Old cup', 'Old cup')]
+const UNMATCHED = [
+  line('unknown', 'unknown', 'Old mug', 'Old mug'),
+  line('unknown', 'unknown', 'Old cup', 'Old cup'),
+]
 /** An imported fee is a line with no product. */
 const FEE = line('fee:9', '', 'Gift wrap', '')
 

@@ -147,7 +147,8 @@ export function createNativeStubPaymentsAdapter(deps: { logger: Logger }): Payme
       const replay = key === undefined ? undefined : refunds.get(key)
       if (replay !== undefined) {
         // As a provider does, a key answers only the payment it was first used for.
-        if (replay.paymentId !== paymentId) throw rejected(`idempotency key ${key} was used for another payment`)
+        if (replay.paymentId !== paymentId)
+          throw rejected(`idempotency key ${key} was used for another payment`)
         return replay
       }
       if (!paymentId.startsWith(STUB_ID_PREFIX)) throw rejected(`${paymentId} is not a stub intent`)

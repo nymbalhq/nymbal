@@ -52,5 +52,9 @@ export function addDays(day: string, n: number): string {
 
 /** How many days from `from` to `to`, counting both. */
 export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000) + 1
+  return (
+    Math.round(
+      (Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86_400_000,
+    ) + 1
+  )
 }

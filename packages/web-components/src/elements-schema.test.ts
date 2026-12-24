@@ -512,7 +512,9 @@ async function clickAdd(el: HTMLElement): Promise<void> {
 async function applyCode(el: HTMLElement): Promise<void> {
   const root = el.shadowRoot
   if (root === null) return
-  const input = deepAll(root, '[data-testid="discount-code-input"]')[0] as HTMLInputElement | undefined
+  const input = deepAll(root, '[data-testid="discount-code-input"]')[0] as
+    | HTMLInputElement
+    | undefined
   if (input !== undefined) {
     input.value = 'SIXTH'
     input.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
@@ -911,7 +913,15 @@ const FIXED: Record<Tag, State[]> = {
     state({
       stores: {
         cart: codedCartOf([
-          { variantId: 'v1', productId: 'p1', productName: 'Mug', variantName: 'Blue', qty: 2, priceMinor: 1200, imageUrl: '' },
+          {
+            variantId: 'v1',
+            productId: 'p1',
+            productName: 'Mug',
+            variantName: 'Blue',
+            qty: 2,
+            priceMinor: 1200,
+            imageUrl: '',
+          },
         ]),
       },
       codeRefused: true,
@@ -1390,7 +1400,10 @@ const ARBITRARY: Record<Tag, fc.Arbitrary<State>> = {
   'nymbal-register-form': fc
     .record({
       phase: fc.option(fc.constantFrom(...PHASES)),
-      registered: fc.constantFrom<'signed-in' | 'verification-sent'>('signed-in', 'verification-sent'),
+      registered: fc.constantFrom<'signed-in' | 'verification-sent'>(
+        'signed-in',
+        'verification-sent',
+      ),
     })
     .map(({ phase, registered }) => state({ phase, registered })),
   'nymbal-profile-form': fc

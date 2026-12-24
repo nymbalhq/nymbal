@@ -11,7 +11,10 @@ export interface ShutdownStep {
 
 export interface ShutdownOptions {
   boundMs: number
-  logger: { info: (obj: unknown, msg?: string) => void; error: (obj: unknown, msg?: string) => void }
+  logger: {
+    info: (obj: unknown, msg?: string) => void
+    error: (obj: unknown, msg?: string) => void
+  }
   exit: (code: number) => never
 }
 

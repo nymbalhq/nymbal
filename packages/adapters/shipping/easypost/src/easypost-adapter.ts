@@ -66,7 +66,9 @@ const positive = (value: unknown): value is number =>
 
 /** The parcel in ounces and inches; one or two dimensions, or a weight or size that is not positive, is refused. */
 function easypostParcel(parcel: Parcel): Json {
-  const given = parcel as Partial<Record<'weightGrams' | 'lengthMm' | 'widthMm' | 'heightMm', unknown>>
+  const given = parcel as Partial<
+    Record<'weightGrams' | 'lengthMm' | 'widthMm' | 'heightMm', unknown>
+  >
   const sizes = [given.lengthMm, given.widthMm, given.heightMm]
   const present = sizes.filter((v) => v !== undefined).length
   if (!positive(given.weightGrams)) throw refused('the parcel needs a positive weightGrams')

@@ -178,39 +178,35 @@ export function runReviewsContract(
 
     // Kills: an adapter that ignores the cursor (page 1 again), returns no next cursor after the first page, or
     // repeats or skips a review between pages.
-    it(
-      'pagination: over seeds larger than a page, the cursor walk from page 1 yields each review once, the walk is the seed, no page exceeds limit and nextCursor is null exactly on the last page',
-      async () => {
-        const adapter = await build()
-        await fc.assert(
-          fc.asyncProperty(
-            fc.integer({ min: 1, max: 5 }),
-            fc.integer({ min: 1, max: 8 }),
-            async (limit, extra) => {
-              const seeded = await seed(adapter, limit + extra)
-              const status = seeded[0]!.moderationStatus
-              const expected = seeded.filter((r) => r.moderationStatus === status).map((r) => r.id)
-              const pages = await walk(
-                adapter,
-                seeded[0]!,
-                limit,
-                Math.ceil(expected.length / limit) + 2,
-              )
-              const walked = pages.flatMap((p) => p.items.map((r) => r.id))
+    it('pagination: over seeds larger than a page, the cursor walk from page 1 yields each review once, the walk is the seed, no page exceeds limit and nextCursor is null exactly on the last page', async () => {
+      const adapter = await build()
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 5 }),
+          fc.integer({ min: 1, max: 8 }),
+          async (limit, extra) => {
+            const seeded = await seed(adapter, limit + extra)
+            const status = seeded[0]!.moderationStatus
+            const expected = seeded.filter((r) => r.moderationStatus === status).map((r) => r.id)
+            const pages = await walk(
+              adapter,
+              seeded[0]!,
+              limit,
+              Math.ceil(expected.length / limit) + 2,
+            )
+            const walked = pages.flatMap((p) => p.items.map((r) => r.id))
 
-              expect(new Set(walked).size, 'a review came back on two pages').toBe(walked.length)
-              expect([...walked].sort()).toEqual([...expected].sort())
-              for (const page of pages) expect(page.items.length).toBeLessThanOrEqual(limit)
-              expect(pages.map((p) => p.nextCursor === null)).toEqual(
-                pages.map((_, i) => i === pages.length - 1),
-              )
-            },
-          ),
-          { numRuns: 15 },
-        )
-      },
-      120_000,
-    )
+            expect(new Set(walked).size, 'a review came back on two pages').toBe(walked.length)
+            expect([...walked].sort()).toEqual([...expected].sort())
+            for (const page of pages) expect(page.items.length).toBeLessThanOrEqual(limit)
+            expect(pages.map((p) => p.nextCursor === null)).toEqual(
+              pages.map((_, i) => i === pages.length - 1),
+            )
+          },
+        ),
+        { numRuns: 15 },
+      )
+    }, 120_000)
 
     healthAndDowntime(build, options.unreachable, 'getProductReviews()', (adapter) =>
       adapter.getProductReviews(`contract-reviews-${randomUUID()}`, { limit: 1 }),

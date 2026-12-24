@@ -48,9 +48,10 @@ describe('the admin order history', () => {
 
     const shown = entries()
     const [move, refund] = shown
-    expect(refund!.badges.length, 'a same-status row shows fewer statuses than a move').toBeLessThan(
-      move!.badges.length,
-    )
+    expect(
+      refund!.badges.length,
+      'a same-status row shows fewer statuses than a move',
+    ).toBeLessThan(move!.badges.length)
     expect(shown).toEqual([
       {
         testid: 'admin-order-timeline-entry-processing',
@@ -65,7 +66,12 @@ describe('the admin order history', () => {
         moved: true,
         noted: false,
       },
-      { testid: 'admin-order-timeline-entry-pending', badges: ['Pending'], moved: false, noted: false },
+      {
+        testid: 'admin-order-timeline-entry-pending',
+        badges: ['Pending'],
+        moved: false,
+        noted: false,
+      },
     ])
   })
 })

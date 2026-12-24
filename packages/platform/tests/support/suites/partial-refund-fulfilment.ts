@@ -13,13 +13,7 @@ import {
 import { REFUND_NOTE_PREFIX } from '../../../src/order-history-notes.js'
 import { serveKernel, type ServedKernel } from '../http.js'
 import { address, checkoutOf, createKernel, seedVariant, type Kernel } from '../kernel.js'
-import {
-  adminClient,
-  adminOrder,
-  storedMoney,
-  storedRefunds,
-  type AdminClient,
-} from '../money.js'
+import { adminClient, adminOrder, storedMoney, storedRefunds, type AdminClient } from '../money.js'
 import { eventRows } from '../outbox.js'
 import { openRaw, type RawReader } from '../raw.js'
 import type { ShopResponse } from '../shopper.js'
@@ -232,8 +226,7 @@ export function partialRefundFulfilmentSuite(
             if (amount < 1) continue
             trail.push(`refund ${amount}`)
             const rowsBefore = await historyOf(order.id)
-            const evtType =
-              amount === left ? EVT_ORDER_REFUNDED : EVT_ORDER_PARTIALLY_REFUNDED
+            const evtType = amount === left ? EVT_ORDER_REFUNDED : EVT_ORDER_PARTIALLY_REFUNDED
             const eventsBefore = await eventsOf(order.id, evtType)
             await refunded(order.id, amount)
             sum += amount
@@ -256,7 +249,9 @@ export function partialRefundFulfilmentSuite(
               status,
             ])
             expect(rows.at(-1)!.note.startsWith(REFUND_NOTE_PREFIX), context).toBe(true)
-            expect((await eventsOf(order.id, evtType)).length, context).toBe(eventsBefore.length + 1)
+            expect((await eventsOf(order.id, evtType)).length, context).toBe(
+              eventsBefore.length + 1,
+            )
             expect((await adminOrder(admin, order.orderNumber)).payment!.state, context).toBe(
               paymentState({ capturedMinor: order.captured, refundedMinor: sum }),
             )

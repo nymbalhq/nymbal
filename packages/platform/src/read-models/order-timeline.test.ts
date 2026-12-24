@@ -9,7 +9,14 @@ import { orderTimeline } from './order-timeline.js'
 // with the refund note: partially_refunded, except that the last such row is refunded when the order's payment reads
 // refunded (only the last can be: a refund that completes the amount leaves nothing refundable).
 
-type Kind = 'placed' | 'paid' | 'shipped' | 'delivered' | 'cancelled' | 'partially_refunded' | 'refunded'
+type Kind =
+  | 'placed'
+  | 'paid'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled'
+  | 'partially_refunded'
+  | 'refunded'
 
 interface Row {
   fromStatus: OrderStatus | null
@@ -33,7 +40,12 @@ const FULFILMENT: readonly OrderStatus[] = ['confirmed', 'processing', 'shipped'
 
 const AT = '2026-11-07T08:15:00.000Z'
 const refundNote = (why = ''): string => `${REFUND_NOTE_PREFIX}£2.50${why === '' ? '' : `: ${why}`}`
-const row = (fromStatus: OrderStatus | null, toStatus: OrderStatus, note = '', timestamp = AT): Row => ({
+const row = (
+  fromStatus: OrderStatus | null,
+  toStatus: OrderStatus,
+  note = '',
+  timestamp = AT,
+): Row => ({
   fromStatus,
   toStatus,
   actor: 'admin:u-1',
@@ -201,7 +213,9 @@ describe('AC-8: the timeline reads refunds from notes and the money', () => {
         const timeline = orderTimeline(rows, s)
         expect(timeline).toEqual(expected(rows, s))
 
-        const refunds = timeline.filter((e) => e.kind === 'partially_refunded' || e.kind === 'refunded')
+        const refunds = timeline.filter(
+          (e) => e.kind === 'partially_refunded' || e.kind === 'refunded',
+        )
         const refundRows = rows.filter(isRefundRow)
         expect(refunds.map((e) => e.at)).toEqual(refundRows.map((r) => r.timestamp))
         const full = refunds.flatMap((e, i) => (e.kind === 'refunded' ? [i] : []))

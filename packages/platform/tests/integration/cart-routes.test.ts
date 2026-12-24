@@ -94,8 +94,7 @@ const quantities = (cart: Cart): Array<[string, number]> =>
     .map((i): [string, number] => [i.variantId, i.qty])
     .sort(([a], [b]) => a.localeCompare(b))
 
-const sorted = (pairs: Array<[string, number]>) =>
-  [...pairs].sort(([a], [b]) => a.localeCompare(b))
+const sorted = (pairs: Array<[string, number]>) => [...pairs].sort(([a], [b]) => a.localeCompare(b))
 
 const issuesOf = (res: ShopResponse<unknown>): Issue[] =>
   (res.body.error as { context?: { issues?: Issue[] } } | undefined)?.context?.issues ?? []
@@ -131,7 +130,10 @@ describe('the cart boundary', () => {
     await add(shop, X, 4)
     const before = await cartOf(shop)
 
-    const added = await shop.call('POST', '/api/cart/items', { variantId: W.variantId, quantity: 3 })
+    const added = await shop.call('POST', '/api/cart/items', {
+      variantId: W.variantId,
+      quantity: 3,
+    })
     const patched = await shop.call('PATCH', `/api/cart/items/${X.variantId}`, {
       qty: 2,
       quantity: 3,
@@ -184,9 +186,9 @@ describe('the cart at sign-in and sign-out', () => {
     const elsewhere = await primedShopper(served.baseUrl)
     elsewhere.jar.set(CART_COOKIE, guest.token)
     const servedToGuest = await cartOf(elsewhere)
-    expect(servedToGuest.items.filter((i) => guest.items.some((g) => g.variantId === i.variantId))).toEqual(
-      [],
-    )
+    expect(
+      servedToGuest.items.filter((i) => guest.items.some((g) => g.variantId === i.variantId)),
+    ).toEqual([])
   })
 
   // Kills: nothing calling the merge on register.

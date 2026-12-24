@@ -116,7 +116,10 @@ function migrationsRoot(projectRoot: string): string {
  * The project's config on a store of the eval's own: a temporary SQLite, in-process primitives, native providers, and
  * notifications to its log, so nothing the eval does tells the merchant.
  */
-export function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai']): NymbalConfig {
+export function throwawayConfig(
+  config: NymbalConfig,
+  ai: NymbalConfig['commerce']['ai'],
+): NymbalConfig {
   const native = { provider: 'native' } as const
   return {
     ...config,

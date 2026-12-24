@@ -46,7 +46,9 @@ interface Answered {
 }
 
 async function read(path: string, headers: Record<string, string> = {}): Promise<Answered> {
-  const res = await fetch(`${served.baseUrl}${path}`, { headers: { accept: 'application/json', ...headers } })
+  const res = await fetch(`${served.baseUrl}${path}`, {
+    headers: { accept: 'application/json', ...headers },
+  })
   const body = (await res.json()) as { data: Record<string, unknown> }
   return { status: res.status, body: body.data }
 }

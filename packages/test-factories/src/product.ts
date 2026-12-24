@@ -1,10 +1,4 @@
-import type {
-  Product,
-  ProductStatus,
-  Variant,
-  VariantStatus,
-  Category,
-} from '@nymbalhq/types'
+import type { Product, ProductStatus, Variant, VariantStatus, Category } from '@nymbalhq/types'
 import { nextId, isoDate, randInt } from './prng.js'
 
 export function createProduct(overrides?: Partial<Product>): Product {

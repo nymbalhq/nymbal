@@ -125,7 +125,13 @@ describe('AC-6: restore() on a page load', () => {
   // the API refused the session (a dead session refreshing on every page load).
   it('AC-6: over any run of page loads, restore keeps refreshing through transport failures and 5xx and stops for good after the first 401 or 403 refusal', async () => {
     quiet()
-    const answer = fc.constantFrom<RefreshAnswer>('works', 'refused', 'forbidden', 'server-error', 'down')
+    const answer = fc.constantFrom<RefreshAnswer>(
+      'works',
+      'refused',
+      'forbidden',
+      'server-error',
+      'down',
+    )
     await fc.assert(
       fc.asyncProperty(fc.array(answer, { minLength: 1, maxLength: 6 }), async (loads) => {
         const storages = stubStorages({ local: { [HINT]: '1' } })

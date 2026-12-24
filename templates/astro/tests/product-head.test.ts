@@ -26,7 +26,9 @@ describe('AC-18: productHead (astro)', () => {
       fc.property(product, (p) => {
         const head = productHead(p)
         const set = p.seoTitle.trim() !== ''
-        expect([head.title, head.absolute]).toEqual(set ? [p.seoTitle, true] : [`${p.name} | Nymbal`, false])
+        expect([head.title, head.absolute]).toEqual(
+          set ? [p.seoTitle, true] : [`${p.name} | Nymbal`, false],
+        )
       }),
       { numRuns: 300 },
     )

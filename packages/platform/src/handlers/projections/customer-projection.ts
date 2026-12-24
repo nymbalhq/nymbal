@@ -36,7 +36,10 @@ export function customerProjection(deps: CustomerProjectionDeps): DerivedHandler
     await settle(documentStore, `customer ${customerId}`, async () => {
       const c = await customerRepo.store.read((tx) => customerRepo.findById(tx, customerId))
       if (!c) {
-        return { puts: [], deletes: async () => [{ collection: CUSTOMER_PROFILES, key: customerId }] }
+        return {
+          puts: [],
+          deletes: async () => [{ collection: CUSTOMER_PROFILES, key: customerId }],
+        }
       }
       const doc: CustomerProfile = buildCustomerProfile(c)
       return { puts: [{ collection: CUSTOMER_PROFILES, key: c.id, doc }] }

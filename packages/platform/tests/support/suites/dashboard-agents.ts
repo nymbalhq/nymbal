@@ -40,21 +40,19 @@ interface Generated {
 }
 
 /** Money with 0 ≤ refunded ≤ captured ≤ total, biased to the edges so revenue and count ties occur. */
-const money = fc
-  .integer({ min: 0, max: 50_000 })
-  .chain((total) =>
-    fc
-      .oneof(fc.constant(0), fc.constant(total), fc.integer({ min: 0, max: total }))
-      .chain((captured) =>
-        fc
-          .oneof(fc.constant(0), fc.constant(captured), fc.integer({ min: 0, max: captured }))
-          .map((refunded) => ({
-            totalMinor: total,
-            capturedMinor: captured,
-            refundedMinor: refunded,
-          })),
-      ),
-  )
+const money = fc.integer({ min: 0, max: 50_000 }).chain((total) =>
+  fc
+    .oneof(fc.constant(0), fc.constant(total), fc.integer({ min: 0, max: total }))
+    .chain((captured) =>
+      fc
+        .oneof(fc.constant(0), fc.constant(captured), fc.integer({ min: 0, max: captured }))
+        .map((refunded) => ({
+          totalMinor: total,
+          capturedMinor: captured,
+          refundedMinor: refunded,
+        })),
+    ),
+)
 
 const awayFromBoundary = (age: number) => Math.abs(age - WINDOW) > 60_000
 

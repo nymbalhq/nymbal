@@ -175,7 +175,9 @@ describe('AC-2: the shards cover the suite exactly once', () => {
     const excluded = vitestFilters(command()).excludes.map((glob) => glob.replace(/\*\*$/, ''))
     expect(excluded.length, 'the tests call excludes a directory').toBeGreaterThan(0)
     expect(
-      whole.filter((key) => excluded.some((prefix) => key.slice(key.indexOf(':') + 1).startsWith(prefix))),
+      whole.filter((key) =>
+        excluded.some((prefix) => key.slice(key.indexOf(':') + 1).startsWith(prefix)),
+      ),
     ).toEqual([])
     const run = shards.flat()
     expect(run.length, 'files run over the shards, against the unsharded run').toBe(whole.length)

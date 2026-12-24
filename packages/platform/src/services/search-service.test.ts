@@ -20,7 +20,11 @@ function makeAdapter(): SearchAdapter {
     healthCheck: vi.fn().mockResolvedValue({ status: 'healthy' }),
     index: vi.fn().mockResolvedValue({ indexed: 0 }),
     remove: vi.fn().mockResolvedValue(undefined),
-    search: vi.fn().mockResolvedValue({ items: [{ id: 'p1', type: 'product', fields: { name: 'Widget' } }], total: 1, nextCursor: null }),
+    search: vi.fn().mockResolvedValue({
+      items: [{ id: 'p1', type: 'product', fields: { name: 'Widget' } }],
+      total: 1,
+      nextCursor: null,
+    }),
     facet: vi.fn().mockResolvedValue({ field: 'type', buckets: [] }),
   }
 }
@@ -30,7 +34,11 @@ const publisher = { publish: vi.fn() } as unknown as EventPublisher
 describe('SearchService', () => {
   it('products delegates query to SearchAdapter.search', async () => {
     const adapter = makeAdapter()
-    const service = createSearchService({ adapter, publisher, logger: createLogger({ pretty: false, level: 'error' }) })
+    const service = createSearchService({
+      adapter,
+      publisher,
+      logger: createLogger({ pretty: false, level: 'error' }),
+    })
     const result = await service.products('widget')
     expect(adapter.search).toHaveBeenCalledWith('widget', undefined)
     expect(result.items).toHaveLength(1)
@@ -50,7 +58,11 @@ describe('SearchService', () => {
       nextCursor: `${params?.cursor ?? 'start'}+${params?.limit ?? 20}`,
     })
     vi.mocked(adapter.search).mockImplementation(async (query, params) => pageFor(query, params))
-    const service = createSearchService({ adapter, publisher, logger: createLogger({ pretty: false, level: 'error' }) })
+    const service = createSearchService({
+      adapter,
+      publisher,
+      logger: createLogger({ pretty: false, level: 'error' }),
+    })
     const params = { limit: 5, cursor: 'abc' }
     expect(await service.products('shoes', params)).toEqual(pageFor('shoes', params))
   })

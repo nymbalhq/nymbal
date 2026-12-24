@@ -15,7 +15,10 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function dashboardApi(warning: string | null): { healthReads: () => number } {
   let reads = 0
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
-    const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost/admin/')
+    const url = new URL(
+      String(input instanceof Request ? input.url : input),
+      'http://localhost/admin/',
+    )
     if (url.pathname === '/api/admin/mail-health') {
       reads += 1
       return json({

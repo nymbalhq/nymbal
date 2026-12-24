@@ -216,7 +216,10 @@ function scan(root: string, entries: Unit[], base: string): Finding[] {
       }
     }
     if (analysis.valueImports.includes(INDEX)) {
-      report({ unit: name, problem: `imports a value from ${INDEX} (import type, or @nymbalhq/sdk/core)` })
+      report({
+        unit: name,
+        problem: `imports a value from ${INDEX} (import type, or @nymbalhq/sdk/core)`,
+      })
     }
   }
 

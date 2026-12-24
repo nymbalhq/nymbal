@@ -18,7 +18,15 @@ it('property: whatever a value holds, it is one segment of the path, and decodin
     fc.property(value, value, (a, b) => {
       const url = new URL(urlPath`/api/admin/products/${a}/notes/${b}`, ORIGIN)
       const segments = url.pathname.split('/')
-      expect(segments.map(decodeURIComponent)).toEqual(['', 'api', 'admin', 'products', a, 'notes', b])
+      expect(segments.map(decodeURIComponent)).toEqual([
+        '',
+        'api',
+        'admin',
+        'products',
+        a,
+        'notes',
+        b,
+      ])
       expect(url.search + url.hash).toBe('')
     }),
   )

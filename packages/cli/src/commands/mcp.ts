@@ -161,7 +161,10 @@ async function listAll(client: Client): Promise<Tool[]> {
  * The MCP host's own name and version, sent on each call so the store records the agent that called (on a proposal,
  * a cart, an order) rather than this bridge.
  */
-function hostMeta(envelope: object | undefined, server: Server): { _meta?: Record<string, unknown> } {
+function hostMeta(
+  envelope: object | undefined,
+  server: Server,
+): { _meta?: Record<string, unknown> } {
   const info =
     (envelope as Record<string, unknown> | undefined)?.[CLIENT_INFO_META_KEY] ??
     server.getClientVersion()

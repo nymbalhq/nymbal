@@ -54,18 +54,42 @@ describe('the page a sign-in goes on to', () => {
 
   it('property: whatever the link holds, it is a path inside this admin', () => {
     const piece = fc.constantFrom(
-      ...['/', '\\', '.', '..', '%2e', '%2F', '%5c', '%', '\t', '\n', '\0', ' ', ':', '@', '?', '#'],
+      ...[
+        '/',
+        '\\',
+        '.',
+        '..',
+        '%2e',
+        '%2F',
+        '%5c',
+        '%',
+        '\t',
+        '\n',
+        '\0',
+        ' ',
+        ':',
+        '@',
+        '?',
+        '#',
+      ],
       ...['https:', 'javascript:', 'evil.example', 'orders', 'admin', 'login', '[', 'é'],
     )
     const hostile = fc.array(piece, { maxLength: 8 }).map((parts) => parts.join(''))
     fc.assert(
-      fc.property(fc.oneof(hostile, hostile.map((s) => `/${s}`), fc.string()), (value) => {
-        const target = signedInTarget(value)
-        const { inAdmin, bare } = landing(target)
-        expect([inAdmin.origin, bare.origin], target).toEqual([ORIGIN, ORIGIN])
-        expect(inAdmin.pathname.startsWith('/admin/'), target).toBe(true)
-        expect(target, 'one leading slash, encoded or not').toMatch(/^\/(?!\/|\\|%2f|%5c)/i)
-      }),
+      fc.property(
+        fc.oneof(
+          hostile,
+          hostile.map((s) => `/${s}`),
+          fc.string(),
+        ),
+        (value) => {
+          const target = signedInTarget(value)
+          const { inAdmin, bare } = landing(target)
+          expect([inAdmin.origin, bare.origin], target).toEqual([ORIGIN, ORIGIN])
+          expect(inAdmin.pathname.startsWith('/admin/'), target).toBe(true)
+          expect(target, 'one leading slash, encoded or not').toMatch(/^\/(?!\/|\\|%2f|%5c)/i)
+        },
+      ),
       { numRuns: 1000 },
     )
   })
@@ -98,6 +122,10 @@ describe('the page a sign-in goes on to', () => {
       signInPath({ pathname, search: '' }),
     )
     expect(links).toEqual(links.map(() => '/login'))
-    expect(['/login', '/login/', '/LOGIN?redirect=%2Forders'].map(signedInTarget)).toEqual(['/', '/', '/'])
+    expect(['/login', '/login/', '/LOGIN?redirect=%2Forders'].map(signedInTarget)).toEqual([
+      '/',
+      '/',
+      '/',
+    ])
   })
 })

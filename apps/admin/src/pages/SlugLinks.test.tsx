@@ -9,7 +9,16 @@ import { ReviewsPage } from './ReviewsPage'
 // The server stores any slug that is not blank. Each of these opens its own product, from every place that links to
 // one, against a fake admin API that finds a product by the decoded path segment, as the server does.
 
-const SLUGS = ['50%-off', '50%25-off', 'a+b', 'linen shirt', 'shirts/linen', 'why?#1', 'рубашка', '亚麻衬衫']
+const SLUGS = [
+  '50%-off',
+  '50%25-off',
+  'a+b',
+  'linen shirt',
+  'shirts/linen',
+  'why?#1',
+  'рубашка',
+  '亚麻衬衫',
+]
 const AT = '2026-11-19T10:00:00.000Z'
 
 const products = SLUGS.map((slug, i) => ({
@@ -48,7 +57,11 @@ it('a direct load of each product’s URL opens that product', async () => {
   const seen = []
   for (const { slug } of products) {
     fakeShellApi({ products })
-    seen.push(await opened(renderAdminShell(`/products/${encodeURIComponent(slug)}`, { productPage: true })))
+    seen.push(
+      await opened(
+        renderAdminShell(`/products/${encodeURIComponent(slug)}`, { productPage: true }),
+      ),
+    )
     cleanup()
   }
   expect(seen).toEqual(expected)
@@ -69,7 +82,11 @@ it.each([
     'its row in the product list',
     async (user: ReturnType<typeof userEvent.setup>, name: string) => {
       const row = (await screen.findByRole('link', { name })).closest('tr')!
-      await user.click(within(row).getAllByRole('cell').find((cell) => !cell.querySelector('a, button'))!)
+      await user.click(
+        within(row)
+          .getAllByRole('cell')
+          .find((cell) => !cell.querySelector('a, button'))!,
+      )
     },
     products,
   ],
@@ -78,7 +95,9 @@ it.each([
     async (user: ReturnType<typeof userEvent.setup>, name: string) => {
       await user.keyboard('{Control>}k{/Control}')
       await user.type(await screen.findByRole('combobox'), name)
-      await user.click(await screen.findByRole('option', { name: new RegExp(name) }, { timeout: 3000 }))
+      await user.click(
+        await screen.findByRole('option', { name: new RegExp(name) }, { timeout: 3000 }),
+      )
     },
     IN_PALETTE,
   ],
@@ -110,9 +129,13 @@ it('a review links to its product’s URL', async () => {
   }))
   vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ data: reviews })))
   renderWithProviders(<ReviewsPage />, { initialPath: '/reviews' })
-  await waitFor(() => expect(screen.getAllByRole('link', { name: /^Product \d$/ })).toHaveLength(SLUGS.length))
+  await waitFor(() =>
+    expect(screen.getAllByRole('link', { name: /^Product \d$/ })).toHaveLength(SLUGS.length),
+  )
   const linked = screen
     .getAllByRole('link', { name: /^Product \d$/ })
-    .map((a) => decodeURIComponent(new URL((a as HTMLAnchorElement).href).pathname.replace('/products/', '')))
+    .map((a) =>
+      decodeURIComponent(new URL((a as HTMLAnchorElement).href).pathname.replace('/products/', '')),
+    )
   expect(linked).toEqual(SLUGS)
 })

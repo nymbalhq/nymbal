@@ -99,17 +99,19 @@ export function carrierOptions(rates: readonly CarrierRate[], currency: string):
     const held = cheapest.get(id)
     if (held === undefined || rate.amountMinor < held.amountMinor) cheapest.set(id, rate)
   }
-  return [...cheapest]
-    .map(([id, rate]) => ({
-      id,
-      name: `${rate.carrier} ${rate.service}`.trim(),
-      amountMinor: rate.amountMinor,
-      estimatedDays: rate.estimatedDays,
-      carrier: rate.carrier,
-      service: rate.service,
-    }))
-    // The ids are the map's keys, so two are never equal.
-    .sort((a, b) => a.amountMinor - b.amountMinor || (a.id < b.id ? -1 : 1))
+  return (
+    [...cheapest]
+      .map(([id, rate]) => ({
+        id,
+        name: `${rate.carrier} ${rate.service}`.trim(),
+        amountMinor: rate.amountMinor,
+        estimatedDays: rate.estimatedDays,
+        carrier: rate.carrier,
+        service: rate.service,
+      }))
+      // The ids are the map's keys, so two are never equal.
+      .sort((a, b) => a.amountMinor - b.amountMinor || (a.id < b.id ? -1 : 1))
+  )
 }
 
 /** A rate the kernel can charge: names it can make an id of, a whole amount ≥ 0 and an ISO 4217 code. */

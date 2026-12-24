@@ -157,74 +157,87 @@ describe('create-nymbal-app main(argv, { run })', () => {
     else process.env['npm_config_user_agent'] = originalUa
   })
 
-  it('AC-1: the interactive prompts are exactly name, admin email, currency, template, demo content, install; no mobile prompt', async () => {
-    process.chdir(await tempDir('interactive'))
-    await main(argv(), { run })
+  it(
+    'AC-1: the interactive prompts are exactly name, admin email, currency, template, demo content, install; no mobile prompt',
+    async () => {
+      process.chdir(await tempDir('interactive'))
+      await main(argv(), { run })
 
-    expect(clack.asked.map((p) => p.message).filter((m) => /mobile/i.test(m))).toEqual([])
-    const expected: Array<[string, RegExp]> = [
-      ['text', /name/i],
-      ['text', /admin email/i],
-      ['select', /currency/i],
-      ['select', /template/i],
-      ['confirm', /demo/i],
-      ['confirm', /install/i],
-    ]
-    expect(clack.asked).toHaveLength(expected.length)
-    expected.forEach(([kind, message], i) => {
-      expect(clack.asked[i]?.kind, `prompt ${i}`).toBe(kind)
-      expect(clack.asked[i]?.message, `prompt ${i}`).toMatch(message)
-    })
-  }, LOADED_MS)
+      expect(clack.asked.map((p) => p.message).filter((m) => /mobile/i.test(m))).toEqual([])
+      const expected: Array<[string, RegExp]> = [
+        ['text', /name/i],
+        ['text', /admin email/i],
+        ['select', /currency/i],
+        ['select', /template/i],
+        ['confirm', /demo/i],
+        ['confirm', /install/i],
+      ]
+      expect(clack.asked).toHaveLength(expected.length)
+      expected.forEach(([kind, message], i) => {
+        expect(clack.asked[i]?.kind, `prompt ${i}`).toBe(kind)
+        expect(clack.asked[i]?.message, `prompt ${i}`).toMatch(message)
+      })
+    },
+    LOADED_MS,
+  )
 
-  it('AC-5: --yes runs install with the detected package manager, then nymbal seed, both in the project dir', async () => {
-    const userAgents: Array<[string, string]> = [
-      ['pnpm', 'pnpm/9.12.3 npm/? node/v22.23.3 darwin arm64'],
-      ['npm', 'npm/10.9.2 node/v22.23.3 darwin arm64 workspaces/false'],
-      ['yarn', 'yarn/1.22.22 npm/? node/v22.23.3 darwin arm64'],
-    ]
-    for (const [pm, ua] of userAgents) {
-      runs.length = 0
-      process.env['npm_config_user_agent'] = ua
-      const cwd = await tempDir(`yes-${pm}`)
-      process.chdir(cwd)
-      await main(argv('shop', '--yes'), { run })
+  it(
+    'AC-5: --yes runs install with the detected package manager, then nymbal seed, both in the project dir',
+    async () => {
+      const userAgents: Array<[string, string]> = [
+        ['pnpm', 'pnpm/9.12.3 npm/? node/v22.23.3 darwin arm64'],
+        ['npm', 'npm/10.9.2 node/v22.23.3 darwin arm64 workspaces/false'],
+        ['yarn', 'yarn/1.22.22 npm/? node/v22.23.3 darwin arm64'],
+      ]
+      for (const [pm, ua] of userAgents) {
+        runs.length = 0
+        process.env['npm_config_user_agent'] = ua
+        const cwd = await tempDir(`yes-${pm}`)
+        process.chdir(cwd)
+        await main(argv('shop', '--yes'), { run })
 
-      const projectDir = join(cwd, 'shop')
-      const lines = runs.map((r) => [r.cmd, ...r.args].join(' '))
-      const installAt = lines.findIndex((l) => new RegExp(`^${pm} install\\b`).test(l))
-      const seedAt = lines.findIndex((l) => /\bnymbal\b.*\bseed\b/.test(l))
-      expect(
-        installAt,
-        `${pm}: install not run; ran ${JSON.stringify(lines)}`,
-      ).toBeGreaterThanOrEqual(0)
-      expect(seedAt, `${pm}: nymbal seed not run; ran ${JSON.stringify(lines)}`).toBeGreaterThan(
-        installAt,
-      )
-      for (const at of [installAt, seedAt]) expect(realpathSync(runs[at]!.cwd), pm).toBe(projectDir)
-      expect(existsSync(join(projectDir, 'package.json')), pm).toBe(true)
-      expect(clack.asked, `${pm}: --yes must not prompt`).toEqual([])
-    }
-  }, LOADED_MS)
+        const projectDir = join(cwd, 'shop')
+        const lines = runs.map((r) => [r.cmd, ...r.args].join(' '))
+        const installAt = lines.findIndex((l) => new RegExp(`^${pm} install\\b`).test(l))
+        const seedAt = lines.findIndex((l) => /\bnymbal\b.*\bseed\b/.test(l))
+        expect(
+          installAt,
+          `${pm}: install not run; ran ${JSON.stringify(lines)}`,
+        ).toBeGreaterThanOrEqual(0)
+        expect(seedAt, `${pm}: nymbal seed not run; ran ${JSON.stringify(lines)}`).toBeGreaterThan(
+          installAt,
+        )
+        for (const at of [installAt, seedAt])
+          expect(realpathSync(runs[at]!.cwd), pm).toBe(projectDir)
+        expect(existsSync(join(projectDir, 'package.json')), pm).toBe(true)
+        expect(clack.asked, `${pm}: --yes must not prompt`).toEqual([])
+      }
+    },
+    LOADED_MS,
+  )
 
-  it('AC-5: --no-install, and interactive mode with install declined, run neither install nor seed', async () => {
-    expect(parseCliFlags(argv('shop', '--yes', '--no-install')).install).toBe(false)
-    expect(parseCliFlags(argv('shop', '--yes')).install).not.toBe(false)
+  it(
+    'AC-5: --no-install, and interactive mode with install declined, run neither install nor seed',
+    async () => {
+      expect(parseCliFlags(argv('shop', '--yes', '--no-install')).install).toBe(false)
+      expect(parseCliFlags(argv('shop', '--yes')).install).not.toBe(false)
 
-    const filesOnly = await tempDir('no-install')
-    process.chdir(filesOnly)
-    await main(argv('shop', '--yes', '--no-install'), { run })
-    expect(runs).toEqual([])
-    expect(existsSync(join(filesOnly, 'shop', 'package.json'))).toBe(true)
-    expect(LOCKFILES.filter((f) => existsSync(join(filesOnly, 'shop', f)))).toEqual([])
+      const filesOnly = await tempDir('no-install')
+      process.chdir(filesOnly)
+      await main(argv('shop', '--yes', '--no-install'), { run })
+      expect(runs).toEqual([])
+      expect(existsSync(join(filesOnly, 'shop', 'package.json'))).toBe(true)
+      expect(LOCKFILES.filter((f) => existsSync(join(filesOnly, 'shop', f)))).toEqual([])
 
-    const declined = await tempDir('declined')
-    process.chdir(declined)
-    clack.installAnswer = false
-    await main(argv(), { run })
-    expect(clack.asked.some((p) => /install/i.test(p.message))).toBe(true)
-    expect(runs).toEqual([])
-  }, LOADED_MS)
+      const declined = await tempDir('declined')
+      process.chdir(declined)
+      clack.installAnswer = false
+      await main(argv(), { run })
+      expect(clack.asked.some((p) => /install/i.test(p.message))).toBe(true)
+      expect(runs).toEqual([])
+    },
+    LOADED_MS,
+  )
 })
 
 // ─── AC-2, AC-4, AC-6: what scaffold() writes ────────────────────────────────────────────────────────────────────
@@ -310,13 +323,17 @@ describe('scaffold() output', () => {
     )
   }, 60_000)
 
-  it('AC-4: without a user agent, packageManager is npm@<npm -v>', async () => {
-    const npm = spawnSync('npm', ['-v'], { encoding: 'utf8' })
-    expect(npm.status).toBe(0)
-    const dir = await scaffoldInto('astro', undefined)
-    const pkg = await readJson<Manifest>(join(dir, 'package.json'))
-    expect(pkg.packageManager).toBe(`npm@${npm.stdout.trim()}`)
-  }, LOADED_MS)
+  it(
+    'AC-4: without a user agent, packageManager is npm@<npm -v>',
+    async () => {
+      const npm = spawnSync('npm', ['-v'], { encoding: 'utf8' })
+      expect(npm.status).toBe(0)
+      const dir = await scaffoldInto('astro', undefined)
+      const pkg = await readJson<Manifest>(join(dir, 'package.json'))
+      expect(pkg.packageManager).toBe(`npm@${npm.stdout.trim()}`)
+    },
+    LOADED_MS,
+  )
 
   for (const template of TEMPLATES) {
     it(`AC-6: ${template}'s generated nymbal.config.ts parses with the config schema and uses native payments`, async () => {

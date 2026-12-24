@@ -65,7 +65,9 @@ describe('AC-19: createApp runs the night on its interval, only when enabled, an
 
       expect(atBoot).toEqual({ reads: 0, runs: 0 })
       const runs = await runRows(onRaw)
-      expect(runs.map((r) => r.job).sort()).toEqual(NIGHT_SHIFT_JOBS.map((j: NightShiftJob) => j.id).sort())
+      expect(runs.map((r) => r.job).sort()).toEqual(
+        NIGHT_SHIFT_JOBS.map((j: NightShiftJob) => j.id).sort(),
+      )
       expect(new Set(runs.map((r) => r.runDay))).toEqual(new Set([RUN_DAY]))
       expect(await runRows(offRaw)).toEqual([])
       expect(offClock.reads).toBe(0)

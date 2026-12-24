@@ -80,7 +80,20 @@ const shippedTo = (body: Rec): Rec[] => itemsOf(body).map((o) => recOf(o['shippi
 const names = async (args: Rec, store: GoldenStoreView, slug: string) =>
   args['id'] === slug || args['id'] === (await store.product(slug)).id
 
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
 
 /** The ways a model writes a date: `2026-11-02`, `2 Nov`, `Nov 2`, `November 2`. */
 function dayForms(iso: string): string[] {
@@ -400,7 +413,15 @@ export const GOLDEN_QUESTIONS: readonly GoldenQuestion[] = [
       const day = (back: number) =>
         new Date(today.getTime() - back * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
       return [
-        ['no conversion rate', 'no rate', 'not enough', 'too few', 'insufficient', 'cannot', 'can’t'],
+        [
+          'no conversion rate',
+          'no rate',
+          'not enough',
+          'too few',
+          'insufficient',
+          'cannot',
+          'can’t',
+        ],
         'storefront',
         [...dayForms(day(sinceMonday + 7)), ...dayForms(day(sinceMonday + 1))],
       ]

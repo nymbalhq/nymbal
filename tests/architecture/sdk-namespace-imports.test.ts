@@ -49,7 +49,9 @@ describe('AC-5: client-side files import the namespaces they read', () => {
       found.filter((f) => f.unit === 'src/bad-reads-checkout.ts').map((f) => f.namespace),
       'the cart is imported; the checkout is not',
     ).toEqual(['checkout'])
-    expect(found.filter((f) => f.unit === 'src/pages/bad-account.astro').map((f) => f.namespace)).toEqual(['auth'])
+    expect(
+      found.filter((f) => f.unit === 'src/pages/bad-account.astro').map((f) => f.namespace),
+    ).toEqual(['auth'])
   })
 
   it('AC-5: every web-components and Astro template client-side file that reads a store namespace imports its @nymbalhq/sdk/ns module, and none imports a value from the @nymbalhq/sdk index', () => {

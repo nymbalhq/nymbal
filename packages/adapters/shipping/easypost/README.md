@@ -55,15 +55,15 @@ In EasyPost, add a webhook for `<api origin>/api/webhooks/easypost` with the sam
 events, `tracker.created` and `tracker.updated`, which is what the store reads. The order is found by the tracking
 number it was shipped with, so ship each order with the tracking code EasyPost tracks.
 
-| EasyPost status | Recorded as |
-|---|---|
-| `pre_transit` | `pre_transit` |
-| `in_transit` | `in_transit` |
+| EasyPost status                            | Recorded as        |
+| ------------------------------------------ | ------------------ |
+| `pre_transit`                              | `pre_transit`      |
+| `in_transit`                               | `in_transit`       |
 | `out_for_delivery`, `available_for_pickup` | `out_for_delivery` |
-| `delivered` | `delivered` |
-| `return_to_sender` | `returned` |
-| `failure`, `error`, `cancelled` | `exception` |
-| `unknown`, any other | `unknown` |
+| `delivered`                                | `delivered`        |
+| `return_to_sender`                         | `returned`         |
+| `failure`, `error`, `cancelled`            | `exception`        |
+| `unknown`, any other                       | `unknown`          |
 
 Only `delivered` changes the order, and only a shipped one. Any other EasyPost event posted to the same URL is
 answered 200 and ignored.

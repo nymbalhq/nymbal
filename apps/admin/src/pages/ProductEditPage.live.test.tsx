@@ -185,7 +185,8 @@ const priceField = (p: ProductSnapshot, i: number) =>
   screen.getByTestId(`admin-product-variant-price-${p.variants[i]!.id}`) as HTMLInputElement
 const pricesShown = (p: ProductSnapshot) => p.variants.map((_, i) => priceField(p, i).value)
 /** Each PATCH's variant entries, whole: a variant left alone has none, and a field left alone is not in its entry. */
-const variantsSent = (api: ReturnType<typeof fakeApi>) => api.patches.map(({ body }) => body.variants)
+const variantsSent = (api: ReturnType<typeof fakeApi>) =>
+  api.patches.map(({ body }) => body.variants)
 
 async function openVariants(user: ReturnType<typeof userEvent.setup>, p: ProductSnapshot) {
   await waitFor(() => expect(nameField()).toHaveValue(p.name))
@@ -222,7 +223,8 @@ const saveButton = () => screen.getByTestId('admin-product-save')
 const marked = () => screen.queryByText('Unsaved changes') !== null
 
 /** The Summary's Total stock, which reads the detail query's copy, not the form. */
-const totalStockShown = () => Number(screen.getByText('Total stock').nextElementSibling?.textContent)
+const totalStockShown = () =>
+  Number(screen.getByText('Total stock').nextElementSibling?.textContent)
 
 afterEach(() => {
   vi.unstubAllGlobals()

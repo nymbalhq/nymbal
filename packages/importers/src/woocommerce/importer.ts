@@ -1,9 +1,5 @@
 import type { AiAdapter, MediaStorage, Order, ProductSnapshot } from '@nymbalhq/types'
-import type {
-  ProductCreateInput,
-  ServiceRegistry,
-  Repositories,
-} from '@nymbalhq/platform'
+import type { ProductCreateInput, ServiceRegistry, Repositories } from '@nymbalhq/platform'
 import type {
   WooCommerceImportOptions,
   ImportEntity,
@@ -223,7 +219,10 @@ export async function runWooCommerceImport(
   const saved = await loadState(opts.statePath)
   if (opts.since !== undefined) {
     if (opts.fresh) {
-      throw new ImportSinceError('fresh', '--since cannot be combined with --fresh, which starts the import again')
+      throw new ImportSinceError(
+        'fresh',
+        '--since cannot be combined with --fresh, which starts the import again',
+      )
     }
     if (saved === null) {
       throw new ImportSinceError(
@@ -492,13 +491,17 @@ export async function runWooCommerceImport(
             const warnings = productWarnings(wc, variations, store)
             const mediaWarnings = images.failed
               .filter((f) => !f.byStorage)
-              .map((f) => `Image ${f.src} was not imported (${f.reason}); the product was imported without it`)
+              .map(
+                (f) =>
+                  `Image ${f.src} was not imported (${f.reason}); the product was imported without it`,
+              )
             state.wcToNymbalProduct[wc.id] = snap.id
             state.importedIds.products.push(snap.id)
             state.delta?.created.products.push(snap.id)
             if (Object.keys(taxCodes).length > 0) state.taxCodes[wc.id] = taxCodes
             for (const message of warnings) warn({ phase: 'products', id: String(wc.id), message })
-            for (const message of mediaWarnings) warn({ phase: 'media', id: String(wc.id), message })
+            for (const message of mediaWarnings)
+              warn({ phase: 'media', id: String(wc.id), message })
             state.eventsEmitted++
             await journal('products', snap.id, wc.id, warnings, mediaWarnings, taxCodes)
           } catch (err) {
@@ -682,9 +685,7 @@ export async function runWooCommerceImport(
           continue
         }
         try {
-          const result = await adapters.reviews.submitReview(
-            mapReview(wc, nymbalProductId, null),
-          )
+          const result = await adapters.reviews.submitReview(mapReview(wc, nymbalProductId, null))
           state.wcToNymbalReview[wc.id] = result.review.id
           state.importedIds.reviews.push(result.review.id)
           state.eventsEmitted++

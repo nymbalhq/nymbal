@@ -152,9 +152,9 @@ describe('AC-9: the brief shows what the list answers, as it answers it', () => 
             const card = screen.getByTestId(`admin-inbox-insight-${item.id}`)
             const text = card.textContent ?? ''
             const d = drawn[n]!
-            expect(
-              screen.getByTestId(`admin-inbox-insight-severity-${item.id}`).textContent,
-            ).toBe(SEVERITY_LABEL[item.severity])
+            expect(screen.getByTestId(`admin-inbox-insight-severity-${item.id}`).textContent).toBe(
+              SEVERITY_LABEL[item.severity],
+            )
             expect(text, item.job).toContain(JOB_LABEL[item.job])
             expect(text).toContain(`Night of ${d.date} ${MONTHS[d.month - 1]} 2026`)
             expect(text).toContain(item.summary)

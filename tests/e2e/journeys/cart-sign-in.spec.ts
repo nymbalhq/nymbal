@@ -25,9 +25,7 @@ async function addFromPdp(page: Page, product: OwnProduct, qty: number): Promise
     await expect(input).toHaveValue(String(qty))
   }
   await pdp.getByTestId('add-to-cart').click()
-  await expect
-    .poll(() => cartQty(page, product.variantId), { timeout: 10_000 })
-    .toBe(before + qty)
+  await expect.poll(() => cartQty(page, product.variantId), { timeout: 10_000 }).toBe(before + qty)
 }
 
 /** Registers through the storefront's own form, which signs the browser in. */
@@ -86,10 +84,9 @@ test.describe('The cart at sign-in', () => {
       if (reloaded) await page.reload()
       const label = reloaded ? 'after a reload' : 'before a reload'
       const lines = await cartLines(page)
-      expect(
-        lines.map((l) => [l.variantId, l.qty]).sort(),
-        `${label}: GET /api/cart`,
-      ).toEqual([...expected].sort())
+      expect(lines.map((l) => [l.variantId, l.qty]).sort(), `${label}: GET /api/cart`).toEqual(
+        [...expected].sort(),
+      )
       for (const [variantId, qty] of expected) {
         await expect(
           page.locator('main').getByTestId(`cart-item-${variantId}`).getByTestId('qty-input'),

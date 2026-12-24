@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -30,7 +38,14 @@ type Status =
   | 'refunded'
   | 'partially_refunded'
 
-const FULFILMENT: Status[] = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']
+const FULFILMENT: Status[] = [
+  'pending',
+  'confirmed',
+  'processing',
+  'shipped',
+  'delivered',
+  'cancelled',
+]
 const MONEY: readonly string[] = ['refunded', 'partially_refunded']
 const isMoney = (s: string | null): boolean => s !== null && MONEY.includes(s)
 
@@ -81,7 +96,12 @@ const arbStatus = fc.constantFrom<Status>(...FULFILMENT, 'refunded', 'partially_
 const arbRow: fc.Arbitrary<Omit<HistoryRow, 'id'>> = fc.record({
   from_status: fc.option(arbStatus, { nil: null }),
   to_status: arbStatus,
-  note: fc.constantFrom('', 'refund of £1.00', 'Shipped via dpd: T-1', 'captured payment not applied: x'),
+  note: fc.constantFrom(
+    '',
+    'refund of £1.00',
+    'Shipped via dpd: T-1',
+    'captured payment not applied: x',
+  ),
   at: fc.integer({ min: 0, max: 6 }).map((n) => BASE + n * 1000),
 })
 const arbOrder = fc.record({
@@ -111,7 +131,10 @@ function openWrite(dialect: Kernel['dialect'], target: string): Sql {
   return {
     async exec(sql, params = []) {
       let n = 0
-      await pool.query(sql.replace(/\?/g, () => `$${(n += 1)}`), params)
+      await pool.query(
+        sql.replace(/\?/g, () => `$${(n += 1)}`),
+        params,
+      )
     },
     async close() {
       await pool.end()
@@ -232,7 +255,11 @@ async function dump(dialect: Kernel['dialect'], target: string) {
 
 let sequence = 5000
 
-function draftToLegacy(draft: { status: Status; shipped: boolean; history: Array<Omit<HistoryRow, 'id'>> }): LegacyOrder {
+function draftToLegacy(draft: {
+  status: Status
+  shipped: boolean
+  history: Array<Omit<HistoryRow, 'id'>>
+}): LegacyOrder {
   sequence += 1
   return {
     id: randomUUID(),
@@ -278,7 +305,9 @@ export function orderStatusMigrationSuite(
             const historyOf = (rows: Array<Record<string, unknown>>, id: string) =>
               rows.filter((r) => r['order_id'] === id)
 
-            expect(after.history.length, 'no row added or removed').toBe(orders.flatMap((o) => o.history).length)
+            expect(after.history.length, 'no row added or removed').toBe(
+              orders.flatMap((o) => o.history).length,
+            )
 
             for (const order of orders) {
               const reference = referenceOf(order)
@@ -296,11 +325,15 @@ export function orderStatusMigrationSuite(
               )
               const orderRow = after.orders.find((o) => o['id'] === order.id)!
               expect(orderRow['status'], `${context}: orders.status`).toBe(reference.status)
-              expect(instant(orderRow['updated_at']), `${context}: updated_at`).toBe(instant(order.updatedAt))
+              expect(instant(orderRow['updated_at']), `${context}: updated_at`).toBe(
+                instant(order.updatedAt),
+              )
               if (!isMoney(order.status)) {
                 const dumpedOrder = dumped.orders.find((o) => o['id'] === order.id)!
                 // Column by column as dumped: a later migration may add a column, which 0023 does not write.
-                const kept = Object.fromEntries(Object.keys(dumpedOrder).map((k) => [k, orderRow[k]]))
+                const kept = Object.fromEntries(
+                  Object.keys(dumpedOrder).map((k) => [k, orderRow[k]]),
+                )
                 expect(kept, `${context}: a non-money order`).toEqual(dumpedOrder)
               }
               if (!order.history.some((r) => isMoney(r.from_status) || isMoney(r.to_status))) {
@@ -339,8 +372,18 @@ export function orderStatusMigrationSuite(
           shipped: true,
           history: [
             { from_status: null, to_status: 'pending', note: 'order draft created', at: BASE },
-            { from_status: 'pending', to_status: 'confirmed', note: 'payment captured', at: BASE + 1 },
-            { from_status: 'confirmed', to_status: 'refunded', note: 'refund of £25.00', at: BASE + 2 },
+            {
+              from_status: 'pending',
+              to_status: 'confirmed',
+              note: 'payment captured',
+              at: BASE + 1,
+            },
+            {
+              from_status: 'confirmed',
+              to_status: 'refunded',
+              note: 'refund of £25.00',
+              at: BASE + 2,
+            },
           ],
         }),
       ]

@@ -114,7 +114,11 @@ export function formatReport(report: ImportReport, storeName: string): string {
   return lines.join('\n')
 }
 
-export async function writeReport(report: ImportReport, projectRoot: string, storeName: string): Promise<string> {
+export async function writeReport(
+  report: ImportReport,
+  projectRoot: string,
+  storeName: string,
+): Promise<string> {
   const content = formatReport(report, storeName)
   const path = join(projectRoot, 'nymbal-migration-report.md')
   await writeFile(path, content, 'utf-8')

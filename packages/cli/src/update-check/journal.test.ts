@@ -122,7 +122,11 @@ function tarball(files: Array<[string, string] | [string, string, string, string
   const blocks: Buffer[] = []
   for (const [name, body, type, prefix] of files) {
     const data = Buffer.from(body)
-    blocks.push(header(name, data.length, type, prefix), data, Buffer.alloc((512 - (data.length % 512)) % 512))
+    blocks.push(
+      header(name, data.length, type, prefix),
+      data,
+      Buffer.alloc((512 - (data.length % 512)) % 512),
+    )
   }
   blocks.push(Buffer.alloc(1024))
   return gzipSync(Buffer.concat(blocks))

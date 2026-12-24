@@ -132,7 +132,11 @@ export function recordedFetch(store: RecordedStore, opts: RecordedFetchOptions =
     }
     // What the store recorded (store C), else an empty list as a store without any answers.
     const recorded = (file: string) =>
-      list(existsSync(join(RECORDED, store.name, file)) ? (store.answer(file) as Rec[]) : [], page, 100)
+      list(
+        existsSync(join(RECORDED, store.name, file)) ? (store.answer(file) as Rec[]) : [],
+        page,
+        100,
+      )
     if (path === '/customers') return recorded('customers.json')
     if (path === '/orders') return recorded('orders.json')
     if (path === '/products/reviews') return recorded('reviews.json')

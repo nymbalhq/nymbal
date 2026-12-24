@@ -42,9 +42,14 @@ async function todaysSearches(request: APIRequestContext, token: string) {
 const searchesOf = async (request: APIRequestContext, token: string, term: string) =>
   (await todaysSearches(request, token)).find((item) => item.term === term)?.searches ?? 0
 
-const unique = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e6)}`
+const unique = (prefix: string) =>
+  `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e6)}`
 
-async function typeInto(page: Page, input: ReturnType<Page['locator']>, text: string): Promise<void> {
+async function typeInto(
+  page: Page,
+  input: ReturnType<Page['locator']>,
+  text: string,
+): Promise<void> {
   const answered = page.waitForResponse(
     (response) =>
       response.url().includes('/api/products/search') &&

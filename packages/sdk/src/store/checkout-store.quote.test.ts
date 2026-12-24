@@ -275,10 +275,10 @@ describe('AC-14: two quotes in flight', () => {
           const forA = store.selectShippingOption('standard')
           const forB = store.selectShippingOption('express')
           const [first, firstDone, second, secondDone] = bFirst
-          ? ([b, forB, a, forA] as const)
-          : ([a, forA, b, forB] as const)
+            ? ([b, forB, a, forA] as const)
+            : ([a, forA, b, forB] as const)
 
-        expect(store.getState().quoting).toBe(true)
+          expect(store.getState().quoting).toBe(true)
           first.release()
           await firstDone
           expect(store.getState().quoting, 'one answer still to come').toBe(true)

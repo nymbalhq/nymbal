@@ -4,7 +4,15 @@ import { assistantTools as offeredBy } from '../../src/assistant/loop.js'
 import { assistantStore, type AssistantStore } from '../support/assistant.js'
 import { adminClient } from '../support/money.js'
 import { toolSurface } from '../support/mcp.js'
-import { clearReports, deliver, events, noonOf, seedOrder, addDays, storeDay } from '../support/report-rollups.js'
+import {
+  clearReports,
+  deliver,
+  events,
+  noonOf,
+  seedOrder,
+  addDays,
+  storeDay,
+} from '../support/report-rollups.js'
 
 // The admin report as the agents reach it: offered as a read to the assistant and MCP, under every customerData
 // setting since it is not marked personal, and answering what the route answers.

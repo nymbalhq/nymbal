@@ -106,7 +106,11 @@ function settledEvents(store: CommandStore, proposalId: string): string[] {
     .prepare('SELECT type, envelope FROM events WHERE type IN (?, ?) ORDER BY seq')
     .all(EVT_PROPOSAL_APPLIED, EVT_PROPOSAL_FAILED) as Array<{ type: string; envelope: string }>
   return rows
-    .filter((row) => (JSON.parse(row.envelope) as { payload: { proposalId: string } }).payload.proposalId === proposalId)
+    .filter(
+      (row) =>
+        (JSON.parse(row.envelope) as { payload: { proposalId: string } }).payload.proposalId ===
+        proposalId,
+    )
     .map((row) => row.type)
 }
 
@@ -192,7 +196,10 @@ describe('createProposalService: a sweep and a live settle', () => {
             expect(losing.entries).toEqual([
               {
                 level: 'warn',
-                args: [{ proposalId: id, outcome: { status: routeStatus } }, expect.stringMatching(/not recorded/)],
+                args: [
+                  { proposalId: id, outcome: { status: routeStatus } },
+                  expect.stringMatching(/not recorded/),
+                ],
               },
             ])
 
@@ -227,7 +234,9 @@ describe('createProposalService: a sweep and a live settle', () => {
               staleSweep?.stop()
             }
             expect(settledEvents(h.store, liveFirst)).toEqual([EVT_PROPOSAL_APPLIED])
-            expect((await h.store.read((tx) => h.proposals.findById(tx, liveFirst)))!.status).toBe('applied')
+            expect((await h.store.read((tx) => h.proposals.findById(tx, liveFirst)))!.status).toBe(
+              'applied',
+            )
           } finally {
             await h.store.close()
           }

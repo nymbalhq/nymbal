@@ -183,7 +183,12 @@ export async function applyProductChanges(
   variations: WcVariation[],
   categoryIds: string[],
   stored: ProductSnapshot,
-  deps: { product: ProductService; media: MediaStorage; imagePolicy: ImagePolicy; store: StoreContext },
+  deps: {
+    product: ProductService
+    media: MediaStorage
+    imagePolicy: ImagePolicy
+    store: StoreContext
+  },
 ): Promise<ProductChanges> {
   const id = String(wc.id)
   const warnings: ImportWarning[] = []
@@ -196,7 +201,12 @@ export async function applyProductChanges(
   let media: Array<{ url: string; altText: string }> | null = null
   let mediaError: string | null = null
   if (!sameImages(stored.media, images)) {
-    const downloaded = await downloadProductImages(images, stored.slug, deps.media, deps.imagePolicy)
+    const downloaded = await downloadProductImages(
+      images,
+      stored.slug,
+      deps.media,
+      deps.imagePolicy,
+    )
     if (downloaded.failed.length === 0) {
       media = downloaded.stored
     } else {

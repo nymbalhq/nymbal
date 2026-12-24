@@ -453,7 +453,11 @@ async function runPreview(args: PreviewArgs): Promise<void> {
       : null
 
     // ── 1. Ports, and 2. the storefront's launch, before anything is read ─────────────────────────────────────────
-    const apiPort = await freePortFrom(portArg('--port', args.port) ?? config.http.port, [], PORT_HINT)
+    const apiPort = await freePortFrom(
+      portArg('--port', args.port) ?? config.http.port,
+      [],
+      PORT_HINT,
+    )
     let storefrontPort: number | null = null
     let launch: TemplateLaunch | null = null
     if (!args.apiOnly) {

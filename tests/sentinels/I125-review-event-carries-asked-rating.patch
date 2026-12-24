@@ -1,7 +1,7 @@
 # id: I125
 # kind: injected
 # defect: review.submitted.v1 carries the rating the customer asked for, not the one the reviews adapter stored, so a 9 is announced for a review stored at 5
-# where: packages/platform/src/services/review-service.ts:87
+# where: packages/platform/src/services/review-service.ts:91
 # killed-by: packages/platform/src/services/review-service.test.ts (announces what the adapter stored, not what was asked)
 # suite: pnpm vitest run --project platform-unit packages/platform/src/services/review-service.test.ts
 diff --git a/packages/platform/src/services/review-service.ts b/packages/platform/src/services/review-service.ts

@@ -130,9 +130,10 @@ describe('AC-11: the tax engine is asked about shipping', () => {
         ).toEqual([{ amountMinor: shipping }])
         // The checkout asks the provider exactly what the quote asked it.
         expect(placeCalls.length, where).toBe(quoteCalls.length)
-        expect(placeCalls.map((c) => c.shipping), where).toStrictEqual(
-          quoteCalls.map((c) => c.shipping),
-        )
+        expect(
+          placeCalls.map((c) => c.shipping),
+          where,
+        ).toStrictEqual(quoteCalls.map((c) => c.shipping))
       }
     }
   })

@@ -158,7 +158,6 @@ export function createAfterShipShippingAdapter(deps: {
     },
     healthCheck,
     ...(apiKey !== undefined && { startTracking }),
-    receiveWebhook: async (rawBody, headers) =>
-      receiveAfterShipWebhook(secret(), rawBody, headers),
+    receiveWebhook: async (rawBody, headers) => receiveAfterShipWebhook(secret(), rawBody, headers),
   }
 }

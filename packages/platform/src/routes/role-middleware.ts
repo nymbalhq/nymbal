@@ -50,7 +50,9 @@ export function requireRole<T = unknown>(role: Role, handler: RouteHandler<T>): 
   const hasRole: Gate = Object.assign(
     (ctx: RequestContext) =>
       refuseAnonymous(ctx) ??
-      (ctx.auth?.roles?.includes(role) ? null : fail('auth.forbidden', `Role required: ${role}`, 403)),
+      (ctx.auth?.roles?.includes(role)
+        ? null
+        : fail('auth.forbidden', `Role required: ${role}`, 403)),
     { scope: role },
   )
   return gated(hasRole, handler)

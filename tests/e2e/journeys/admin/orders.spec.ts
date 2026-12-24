@@ -551,9 +551,7 @@ test.describe('Admin orders', () => {
     await expect(page.getByTestId(`admin-order-refund-row-${refund.id}`)).toContainText(
       money(part, settled.currency),
     )
-    await expect(page.getByTestId(`admin-order-refund-row-${refund.id}`)).toContainText(
-      /refunded/i,
-    )
+    await expect(page.getByTestId(`admin-order-refund-row-${refund.id}`)).toContainText(/refunded/i)
     await expect(page.getByTestId('admin-order-status-badge')).toHaveText(/confirmed/i)
     await page.getByTestId('admin-order-tab-timeline').click()
     await expect(page.getByTestId('admin-order-timeline-entry-refund')).toHaveCount(1, {

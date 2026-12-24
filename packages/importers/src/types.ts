@@ -139,7 +139,12 @@ export type ProgressEvent =
 /** What a plan reports fields for: each entity, and the variations read for variable products. */
 export type PlanEntity = ImportEntity | 'variations'
 
-export type CollisionKind = 'product-slug' | 'sku' | 'category-slug' | 'customer-email' | 'order-number'
+export type CollisionKind =
+  | 'product-slug'
+  | 'sku'
+  | 'category-slug'
+  | 'customer-email'
+  | 'order-number'
 
 /** What the target store already holds, asked read-only. `customerEmailExists` gets the email lowercased. */
 export interface ExistingStoreLookup {

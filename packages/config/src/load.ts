@@ -31,10 +31,9 @@ export function findConfigFile(startDir: string): string | null {
 export async function loadConfig(startDir: string = process.cwd()): Promise<LoadedConfig> {
   const path = findConfigFile(startDir)
   if (!path) {
-    throw new ConfigError(
-      `Could not find ${CONFIG_FILE} in ${startDir} or any parent directory.`,
-      { context: { startDir } },
-    )
+    throw new ConfigError(`Could not find ${CONFIG_FILE} in ${startDir} or any parent directory.`, {
+      context: { startDir },
+    })
   }
 
   const jiti = createJiti(pathToFileURL(path).href, { interopDefault: true })

@@ -64,7 +64,11 @@ function updatedSince(env: StoreApp, seq: number): string[] {
   return env
     .rows<{
       id: string
-    }>(`SELECT json_extract(envelope, '$.payload.product.id') AS id FROM events WHERE type = ? AND seq > ? ORDER BY seq`, PRODUCT_UPDATED, seq)
+    }>(
+      `SELECT json_extract(envelope, '$.payload.product.id') AS id FROM events WHERE type = ? AND seq > ? ORDER BY seq`,
+      PRODUCT_UPDATED,
+      seq,
+    )
     .map((r) => r.id)
 }
 
@@ -368,7 +372,9 @@ describe('AC-1: a delta asks each endpoint only for what it can filter', () => {
       // The connect check and the store settings are read before any list, and no delta filters them.
       const api = requests.filter((r) => {
         const resource = resourceOf(r)
-        return resource !== null && resource !== '/system_status' && !resource.startsWith('/settings/')
+        return (
+          resource !== null && resource !== '/system_status' && !resource.startsWith('/settings/')
+        )
       })
       expect([...new Set(api.map(resourceOf))].sort()).toEqual(
         [
@@ -621,4 +627,3 @@ describe('AC-6: a delta stopped and resumed', () => {
     }
   }, 300_000)
 })
-

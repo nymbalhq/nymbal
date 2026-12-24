@@ -108,8 +108,10 @@ async function signOutExpires(): Promise<string[]> {
 }
 
 /** Whether an audit entry's subjects name the customer. */
-const namesCustomer = (subjects: Array<{ type: string; id: string }>, customerId: string): boolean =>
-  subjects.some((subject) => subject.type === 'customer' && subject.id === customerId)
+const namesCustomer = (
+  subjects: Array<{ type: string; id: string }>,
+  customerId: string,
+): boolean => subjects.some((subject) => subject.type === 'customer' && subject.id === customerId)
 
 /** The audit rows one response's request left for `command`. */
 async function auditedAs(headers: Headers, command: string) {

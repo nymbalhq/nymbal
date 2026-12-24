@@ -107,7 +107,10 @@ describe('AC-4: the core and the home page namespaces bundle without the other s
         .filter((path) => path.startsWith(`${DIST}/`)),
     )
     const unmapped = inBundle.filter((file) => sourcesOf(file) === undefined)
-    expect(unmapped.map((file) => relative(SDK, file)), 'chunks with no sourcemap').toEqual([])
+    expect(
+      unmapped.map((file) => relative(SDK, file)),
+      'chunks with no sourcemap',
+    ).toEqual([])
     const sources = new Set(inBundle.flatMap((file) => sourcesOf(file) ?? []))
 
     expect(

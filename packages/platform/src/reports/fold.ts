@@ -288,7 +288,9 @@ export function foldEvent(
       const p = event.payload as PaymentIntentCreatedV1Payload
       const source = orderSource(p.orderId)
       if (source === null) return []
-      return [funnelCount(at, timeZone, source, 'checkoutsStarted', { kind: 'checkout', id: p.orderId })]
+      return [
+        funnelCount(at, timeZone, source, 'checkoutsStarted', { kind: 'checkout', id: p.orderId }),
+      ]
     }
     case EVT_PAYMENT_FAILED: {
       const p = event.payload as PaymentFailedV1Payload
@@ -299,7 +301,9 @@ export function foldEvent(
     }
     case EVT_PRODUCT_VIEWED: {
       const p = event.payload as ProductViewedV1Payload
-      return [funnelCount(at, timeZone, 'storefront', 'viewers', { kind: 'viewer', id: p.viewer.id })]
+      return [
+        funnelCount(at, timeZone, 'storefront', 'viewers', { kind: 'viewer', id: p.viewer.id }),
+      ]
     }
     case EVT_SEARCH_ZERO_RESULTS: {
       const p = event.payload as SearchZeroResultsV1Payload
@@ -318,7 +322,12 @@ export function foldEvent(
   }
 }
 
-function addTo<T>(rows: Map<string, T>, key: string, row: T, add: (held: T, next: T) => void): void {
+function addTo<T>(
+  rows: Map<string, T>,
+  key: string,
+  row: T,
+  add: (held: T, next: T) => void,
+): void {
   const held = rows.get(key)
   if (held === undefined) rows.set(key, { ...row })
   else add(held, row)

@@ -807,9 +807,9 @@ describe('AC-5: the 30-day sales question can be answered from the reports', () 
 
   it('AC-5: sales-30-days accepts admin_dashboard, admin_orders_list or admin_reports_get, and the scripted model answering it through admin_reports_get passes with no reasons', async () => {
     // Soft, so a question that still demands the older tools also shows what the stamp would say.
-    expect.soft(platform.GOLDEN_QUESTIONS.find((q) => q.id === SALES)?.calls).toEqual([
-      'admin_dashboard|admin_orders_list|admin_reports_get',
-    ])
+    expect
+      .soft(platform.GOLDEN_QUESTIONS.find((q) => q.id === SALES)?.calls)
+      .toEqual(['admin_dashboard|admin_orders_list|admin_reports_get'])
 
     const report = await runGolden(store.kernel.app, { only: [SALES] })
     const result = resultOf(report, SALES)

@@ -119,14 +119,16 @@ test.describe('Unsaved edits on the product page', () => {
     await expect(page.getByTestId('admin-unsaved-stay')).toBeFocused()
 
     // Read in the click's own task: no later key can be handled before it ends.
-    const after = await page.getByTestId('admin-unsaved-stay').evaluate(async (stay: HTMLElement) => {
-      stay.click()
-      await Promise.resolve()
-      return {
-        dialogOpen: document.querySelector('[data-testid="admin-unsaved-dialog"]') !== null,
-        focus: document.activeElement?.getAttribute('data-testid'),
-      }
-    })
+    const after = await page
+      .getByTestId('admin-unsaved-stay')
+      .evaluate(async (stay: HTMLElement) => {
+        stay.click()
+        await Promise.resolve()
+        return {
+          dialogOpen: document.querySelector('[data-testid="admin-unsaved-dialog"]') !== null,
+          focus: document.activeElement?.getAttribute('data-testid'),
+        }
+      })
     expect(after).toEqual({ dialogOpen: false, focus: 'admin-product-save' })
   })
 })

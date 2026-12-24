@@ -1734,7 +1734,11 @@ interface CartDouble {
 /** A cart of one line at `subtotalMinor` with its codes and the totals the API gave for them, as the store holds it. */
 function codedCart(
   r: Rig,
-  p: { subtotalMinor: number; discountMinor: number; codes: Array<{ code: string; status: string }> },
+  p: {
+    subtotalMinor: number
+    discountMinor: number
+    codes: Array<{ code: string; status: string }>
+  },
 ): void {
   const cart = r.client['cart'] as CartDouble
   cart.setState({
@@ -1897,8 +1901,13 @@ describe('AC-17: a code changed on the payment step quotes again', () => {
     expect(r.quotes).toHaveLength(1)
     const cart = r.client['cart'] as CartDouble
     cart.addCode = async (code) =>
-      codedCart(r, { subtotalMinor: 2_000, discountMinor: 200, codes: [{ code, status: 'accepted' }] })
-    cart.removeCode = async () => codedCart(r, { subtotalMinor: 2_000, discountMinor: 0, codes: [] })
+      codedCart(r, {
+        subtotalMinor: 2_000,
+        discountMinor: 200,
+        codes: [{ code, status: 'accepted' }],
+      })
+    cart.removeCode = async () =>
+      codedCart(r, { subtotalMinor: 2_000, discountMinor: 0, codes: [] })
     const placeOrder = () => byTestId<HTMLButtonElement>(r.el, 'place-order')
 
     const discounted = quoteOf('standard', { subtotalMinor: 2_000, discountMinor: 200 })

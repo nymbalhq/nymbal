@@ -34,7 +34,9 @@ describe('AC-31: search requests carry origin only when asked', () => {
     await client.adapter.products.search('wool', { origin: 'page' })
     await client.adapter.products.search('wool')
 
-    expect(urls.map((u) => [u.pathname, u.searchParams.get('q'), u.searchParams.get('origin')])).toEqual([
+    expect(
+      urls.map((u) => [u.pathname, u.searchParams.get('q'), u.searchParams.get('origin')]),
+    ).toEqual([
       ['/api/products/search', 'wool', 'page'],
       ['/api/products/search', 'wool', null],
     ])

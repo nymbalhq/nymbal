@@ -172,7 +172,9 @@ describe('AC-2: the admin stream carries product changes and no storefront views
   it('AC-2: over any sequence of standard events, a ticketed stream sends one frame per order, payment, inventory, adapter, proposal, insight or admin product event, in publish order, each named by its type with { id, type, timestamp, payload }, and none for product.viewed.v1 or any other type (property)', async () => {
     const store = mounted()
     expect(
-      STREAMED_PRODUCT_TYPES.every((type) => (STANDARD_EVENT_TYPES as readonly string[]).includes(type)),
+      STREAMED_PRODUCT_TYPES.every((type) =>
+        (STANDARD_EVENT_TYPES as readonly string[]).includes(type),
+      ),
       'the seven product types are standard types',
     ).toBe(true)
     expect(

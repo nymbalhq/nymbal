@@ -20,7 +20,12 @@ async function setup() {
 }
 type Env = Awaited<ReturnType<typeof setup>>
 
-function plain(slot: string, path: string, value: string, over: Partial<SettingRow> = {}): SettingRow {
+function plain(
+  slot: string,
+  path: string,
+  value: string,
+  over: Partial<SettingRow> = {},
+): SettingRow {
   return {
     slot,
     path,

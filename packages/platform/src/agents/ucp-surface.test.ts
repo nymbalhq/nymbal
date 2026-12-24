@@ -91,7 +91,9 @@ describe('AC-3: the UCP tool surface', () => {
   })
 
   function ucpSurface(): AgentSurfaceAdapter {
-    const surface = served.kernel.app.agents?.surfaces.find((s: AgentSurfaceAdapter) => s.name === 'ucp')
+    const surface = served.kernel.app.agents?.surfaces.find(
+      (s: AgentSurfaceAdapter) => s.name === 'ucp',
+    )
     if (surface?.endpoint === undefined)
       throw new Error('attachHttp built no ucp agent surface with an endpoint')
     return surface

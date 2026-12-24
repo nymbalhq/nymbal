@@ -14,7 +14,9 @@ const stub = () =>
 async function refundList(
   adapter: ReturnType<typeof stub>,
   paymentId: string,
-): Promise<Array<{ refundId: string; amountMinor: number; status: string; idempotencyKey: string | null }>> {
+): Promise<
+  Array<{ refundId: string; amountMinor: number; status: string; idempotencyKey: string | null }>
+> {
   const list = adapter as unknown as { listRefunds?: (id: string) => Promise<never[]> }
   return (await list.listRefunds?.(paymentId)) ?? []
 }
@@ -23,8 +25,16 @@ const localPart = fc.stringMatching(/^[a-z][a-z0-9.]{0,15}$/)
 const domain = fc.constantFrom('checkout.test', 'example.com', 'shop.dev')
 
 describe('native-stub payments: refunds it can list', () => {
-  const webhookBody = (paymentIntentId: string, refund?: { id: string; amountMinor: number; status?: string }) =>
-    JSON.stringify({ id: 'evt_listed', kind: 'payment.refunded', paymentIntentId, ...(refund && { refund }) })
+  const webhookBody = (
+    paymentIntentId: string,
+    refund?: { id: string; amountMinor: number; status?: string },
+  ) =>
+    JSON.stringify({
+      id: 'evt_listed',
+      kind: 'payment.refunded',
+      paymentIntentId,
+      ...(refund && { refund }),
+    })
 
   // Defect: the stub cannot stand in for a dashboard refund, so nothing above can be tested through the real route.
   it('AC-14: a payment.refunded body holds its refund on the intent once per id, listRefunds returns it keyless, and parseWebhook answers kind and paymentIntentId as sent', async () => {

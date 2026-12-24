@@ -547,15 +547,13 @@ describe("a recipient's server refusing the sender is soft", () => {
    * anywhere (words and IPv4 addresses only). */
   const failure = fc.oneof(
     status.chain((s) =>
-      fc
-        .constantFrom<Place>('enhanced-code', 'message', 'description')
-        .chain((place) =>
-          placed(place, s.code).map((ds) => ({
-            why: `${s.code} in ${place}`,
-            policy: s.policy,
-            ds,
-          })),
-        ),
+      fc.constantFrom<Place>('enhanced-code', 'message', 'description').chain((place) =>
+        placed(place, s.code).map((ds) => ({
+          why: `${s.code} in ${place}`,
+          policy: s.policy,
+          ds,
+        })),
+      ),
     ),
     fc
       .tuple(fc.constantFrom<string | undefined>(undefined, ''), passedOver, passedOver)

@@ -56,7 +56,9 @@ const said = () =>
   screen
     .queryAllByRole('status')
     .flatMap((el) =>
-      el.children.length > 0 ? Array.from(el.children, (line) => line.textContent) : [el.textContent],
+      el.children.length > 0
+        ? Array.from(el.children, (line) => line.textContent)
+        : [el.textContent],
     )
     .filter((text) => text !== '')
 /** The value the line says was kept. */

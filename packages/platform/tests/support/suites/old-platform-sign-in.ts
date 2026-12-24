@@ -9,7 +9,11 @@ import {
   type OldPlatformCheck,
 } from '../../../src/services/legacy-remote.js'
 import { auditRows } from '../audit.js'
-import { startOldPlatform, validTrue, type FakeOldPlatform } from '../../../src/tests/old-platform.js'
+import {
+  startOldPlatform,
+  validTrue,
+  type FakeOldPlatform,
+} from '../../../src/tests/old-platform.js'
 import { eventRows } from '../outbox.js'
 import { openPasswordStore, type OpenStore, type PasswordStore } from '../password-reset.js'
 

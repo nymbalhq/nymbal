@@ -331,7 +331,11 @@ function summarised(result: ToolResult, kind: NonNullable<RouteSchema['summary']
       ? orderSummary(item as unknown as Order)
       : productSummary(item as unknown as ProductSnapshot)
   const next = { ...structured, items: items.map((item) => (isRecord(item) ? shape(item) : item)) }
-  return { ...result, content: [{ type: 'text', text: JSON.stringify(next) }], structuredContent: next }
+  return {
+    ...result,
+    content: [{ type: 'text', text: JSON.stringify(next) }],
+    structuredContent: next,
+  }
 }
 
 /**
@@ -631,7 +635,8 @@ export async function runAssistantTurn(
     if (!isError && entry?.record !== undefined) {
       for (const record of recordsOf(entry.record, structured)) {
         if (recorded.size >= MAX_RECORDS_PER_TURN) break
-        const key = record.kind === 'order' ? `order:${record.orderNumber}` : `customer:${record.id}`
+        const key =
+          record.kind === 'order' ? `order:${record.orderNumber}` : `customer:${record.id}`
         if (recorded.has(key)) continue
         recorded.add(key)
         emit({ event: 'record', data: record })
@@ -655,7 +660,10 @@ export async function runAssistantTurn(
         outcome = 'assistant.answer_cut'
         emit({
           event: 'error',
-          data: { code: outcome, message: 'The answer was cut off at the length the model may write' },
+          data: {
+            code: outcome,
+            message: 'The answer was cut off at the length the model may write',
+          },
         })
         return
       }

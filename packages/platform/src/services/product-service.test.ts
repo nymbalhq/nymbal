@@ -343,15 +343,32 @@ describe('ProductService.update: variant prices', () => {
       slug: 'priced',
       name: 'Priced',
       variants: [
-        { sku: 'P-1', name: 'One', priceMinor: 1000, compareAtPriceMinor: 1500, stock: 1, options: [] },
-        { sku: 'P-2', name: 'Two', priceMinor: 2000, compareAtPriceMinor: 2500, stock: 1, options: [] },
+        {
+          sku: 'P-1',
+          name: 'One',
+          priceMinor: 1000,
+          compareAtPriceMinor: 1500,
+          stock: 1,
+          options: [],
+        },
+        {
+          sku: 'P-2',
+          name: 'Two',
+          priceMinor: 2000,
+          compareAtPriceMinor: 2500,
+          stock: 1,
+          options: [],
+        },
       ],
     })
     const [one, two] = created.variants as [Variant, Variant]
     const events: Array<{ type: string; payload: unknown }> = []
-    await ctx.eventBus.subscribe([EVT_PRODUCT_VARIANT_PRICE_CHANGED, EVT_PRODUCT_UPDATED], (event) => {
-      events.push({ type: event.type, payload: event.payload })
-    })
+    await ctx.eventBus.subscribe(
+      [EVT_PRODUCT_VARIANT_PRICE_CHANGED, EVT_PRODUCT_UPDATED],
+      (event) => {
+        events.push({ type: event.type, payload: event.payload })
+      },
+    )
     const stored = async () =>
       (await ctx.service.getById(created.id)).variants.map((v) => ({
         id: v.id,
@@ -391,7 +408,11 @@ describe('ProductService.update: variant prices', () => {
       ],
     })
     const expected = [
-      { id: one.id, priceMinor: one.priceMinor - 200, compareAtPriceMinor: one.compareAtPriceMinor },
+      {
+        id: one.id,
+        priceMinor: one.priceMinor - 200,
+        compareAtPriceMinor: one.compareAtPriceMinor,
+      },
       { id: two.id, priceMinor: two.priceMinor, compareAtPriceMinor: two.compareAtPriceMinor },
     ]
     expect(await stored()).toEqual(expected)
@@ -445,7 +466,11 @@ describe('ProductService.update: variant prices', () => {
       ],
     })
     expect(await stored()).toEqual([
-      { id: one.id, priceMinor: one.priceMinor + 100, compareAtPriceMinor: one.compareAtPriceMinor },
+      {
+        id: one.id,
+        priceMinor: one.priceMinor + 100,
+        compareAtPriceMinor: one.compareAtPriceMinor,
+      },
       { id: two.id, priceMinor: two.priceMinor, compareAtPriceMinor: null },
     ])
     await relay.drain()
@@ -1144,7 +1169,10 @@ describe('ProductService.update: what the body leaves out is kept', () => {
           comparable({
             ...before,
             ...fields,
-            variants: before.variants.map((v) => ({ ...v, ...variants.find((e) => e.id === v.id) })),
+            variants: before.variants.map((v) => ({
+              ...v,
+              ...variants.find((e) => e.id === v.id),
+            })),
           } as ProductSnapshot),
         )
       }),
@@ -1187,14 +1215,21 @@ describe('ProductService.update: what the body leaves out is kept', () => {
           return same ? [] : [[v.id, was.priceMinor, v.priceMinor]]
         })
         expect(
-          (await repricings()).map((e) => [e['variantId'], e['previousPriceMinor'], e['priceMinor']]),
+          (await repricings()).map((e) => [
+            e['variantId'],
+            e['previousPriceMinor'],
+            e['priceMinor'],
+          ]),
         ).toEqual(repriced)
       }),
       {
         numRuns: 60,
         examples: [
           [{ id: first, gtin: GTIN_B }, undefined],
-          [{ id: first, weightGrams: 250 }, { id: second, compareAtPriceMinor: 900 }],
+          [
+            { id: first, weightGrams: 250 },
+            { id: second, compareAtPriceMinor: 900 },
+          ],
         ],
       },
     )

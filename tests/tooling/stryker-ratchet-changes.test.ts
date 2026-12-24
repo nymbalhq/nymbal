@@ -161,7 +161,7 @@ describe('AC-2: the stryker step after a ratchet change', () => {
     expect(report.files[B]).toEqual(INCREMENTAL_REPORT.files[B])
   })
 
-  it("a raised entry the cached report already meets keeps its statuses; one the report falls short of is measured fresh", async () => {
+  it('a raised entry the cached report already meets keeps its statuses; one the report falls short of is measured fresh', async () => {
     const repo = strykerRepo({ [A]: 50, [B]: 30 })
     const killedA: Incremental = {
       files: {

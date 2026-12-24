@@ -130,7 +130,9 @@ it('a session lost on a product returns the next sign-in to it, and another pers
   ]
   act(() => {
     useAssistant.getState().ask('What did Jane buy?', '/')
-    useNotifications.getState().pushNotification({ type: 'order', title: 'New Order', message: 'Jane' } as never)
+    useNotifications
+      .getState()
+      .pushNotification({ type: 'order', title: 'New Order', message: 'Jane' } as never)
     useEventTicker.getState().pushEvent('order.placed', 'Jane')
     useCommandPalette.getState().open()
   })

@@ -26,7 +26,6 @@ interface HeldRefund extends Refund {
   idempotencyKey: string | null
 }
 
-
 interface Held {
   id: string
   amountMinor: number

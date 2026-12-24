@@ -156,8 +156,13 @@ export async function registerAlertHandler(deps: RegisterAlertHandlerDeps): Prom
   // A drop mails a row whose baseline (the last price it was told) is above the variant's price now, and quotes that
   // price: the event may be behind it, and a rise behind a failed drop mails nothing, so the drop must carry the news.
   const onPriceChanged: EventHandler<ProductVariantPriceChangedV1Payload> = async (event) => {
-    const { variantId, productId, previousPriceMinor, priceMinor: eventPriceMinor, currency } =
-      event.payload
+    const {
+      variantId,
+      productId,
+      previousPriceMinor,
+      priceMinor: eventPriceMinor,
+      currency,
+    } = event.payload
     if (eventPriceMinor >= previousPriceMinor) return
     const { rows, product, variant } = await store.read(async (tx) => ({
       rows: await repos.alertSubscription.listActive(tx, variantId, 'price_drop'),

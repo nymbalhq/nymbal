@@ -16,9 +16,7 @@ const dayIn = (zone: string, at: Date) =>
   }).format(at)
 
 const minuteIn = (zone: string, at: Date) =>
-  Number(
-    new Intl.DateTimeFormat('en-GB', { timeZone: zone, minute: '2-digit' }).format(at).trim(),
-  )
+  Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, minute: '2-digit' }).format(at).trim())
 
 describe('AC-1: localDayOf and localHourStartOf', () => {
   it('AC-1: the repeated hour of the UK clock change (25 Oct 2026) is two buckets, and the fall-back day has 25 of them', () => {
@@ -33,7 +31,11 @@ describe('AC-1: localDayOf and localHourStartOf', () => {
     )
 
     const buckets = new Set<string>()
-    for (let ms = Date.parse('2026-10-24T23:00:00.000Z'); ms < Date.parse('2026-10-26T00:00:00.000Z'); ms += HOUR_MS / 2) {
+    for (
+      let ms = Date.parse('2026-10-24T23:00:00.000Z');
+      ms < Date.parse('2026-10-26T00:00:00.000Z');
+      ms += HOUR_MS / 2
+    ) {
       const at = new Date(ms)
       expect(localDayOf(at, 'Europe/London')).toBe('2026-10-25')
       buckets.add(localHourStartOf(at, 'Europe/London').toISOString())
@@ -44,15 +46,19 @@ describe('AC-1: localDayOf and localHourStartOf', () => {
   it('AC-1: Asia/Kolkata (UTC+5:30): the day turns at 18:30 UTC and the hour starts on the local hour, which is not a UTC hour', () => {
     expect(localDayOf(new Date('2026-03-01T18:29:59.000Z'), 'Asia/Kolkata')).toBe('2026-03-01')
     expect(localDayOf(new Date('2026-03-01T18:30:00.000Z'), 'Asia/Kolkata')).toBe('2026-03-02')
-    expect(localHourStartOf(new Date('2026-03-01T10:45:00.000Z'), 'Asia/Kolkata').toISOString()).toBe(
-      '2026-03-01T10:30:00.000Z',
-    )
+    expect(
+      localHourStartOf(new Date('2026-03-01T10:45:00.000Z'), 'Asia/Kolkata').toISOString(),
+    ).toBe('2026-03-01T10:30:00.000Z')
   })
 
   it('AC-1: property: in every zone whose clock changes by whole hours, the day is the zone’s and the hour start is at most an hour before the instant, on the zone’s whole hour', () => {
     fc.assert(
       fc.property(
-        fc.date({ min: new Date('2024-01-01T00:00:00.000Z'), max: new Date('2028-12-31T00:00:00.000Z'), noInvalidDate: true }),
+        fc.date({
+          min: new Date('2024-01-01T00:00:00.000Z'),
+          max: new Date('2028-12-31T00:00:00.000Z'),
+          noInvalidDate: true,
+        }),
         // Not Australia/Lord_Howe: its clock moves 30 minutes, so an hour around a change holds no whole local hour start.
         fc.constantFrom('Europe/London', 'Asia/Kolkata', 'America/New_York', 'UTC'),
         (at, zone) => {

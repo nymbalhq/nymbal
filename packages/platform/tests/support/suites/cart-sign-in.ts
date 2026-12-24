@@ -90,7 +90,9 @@ export function cartSignInSuite(
     }
 
     /** The customer's carts as a second connection sees them: token and lines. */
-    async function cartsOfCustomer(customerId: string): Promise<Array<{ token: string; items: CartItem[] }>> {
+    async function cartsOfCustomer(
+      customerId: string,
+    ): Promise<Array<{ token: string; items: CartItem[] }>> {
       const rows = await raw.rows<{ token: string; items: string | CartItem[] }>(
         'SELECT token, items FROM carts WHERE customer_id = ?',
         [customerId],
@@ -166,7 +168,10 @@ export function cartSignInSuite(
       }
       const unsellable = {
         'draft product': await productOf('draft', 'draft', { stock: 10, status: 'active' }),
-        'archived product': await productOf('archived', 'archived', { stock: 10, status: 'active' }),
+        'archived product': await productOf('archived', 'archived', {
+          stock: 10,
+          status: 'active',
+        }),
         'inactive variant at stock 0': await productOf('inactive', 'active', {
           stock: 0,
           status: 'inactive',
@@ -176,14 +181,16 @@ export function cartSignInSuite(
       const shop = await primedShopper(served.baseUrl)
       expect((await add(shop, X, 1)).status).toBe(200)
       const before = await cartOf(shop)
-      const unknown = await shop.call('POST', '/api/cart/items', { variantId: `none-${tag}`, qty: 1 })
+      const unknown = await shop.call('POST', '/api/cart/items', {
+        variantId: `none-${tag}`,
+        qty: 1,
+      })
 
       for (const [label, variantId] of Object.entries(unsellable)) {
         const res = await shop.call('POST', '/api/cart/items', { variantId, qty: 1 })
-        expect([res.status, res.body.error?.code], `${label}: ${JSON.stringify(res.body)}`).toEqual([
-          unknown.status,
-          unknown.body.error?.code,
-        ])
+        expect([res.status, res.body.error?.code], `${label}: ${JSON.stringify(res.body)}`).toEqual(
+          [unknown.status, unknown.body.error?.code],
+        )
         expect([res.status, res.body.error?.code], label).toEqual([404, 'cart.variant_missing'])
       }
       expect((await cartOf(shop)).items).toEqual(before.items)

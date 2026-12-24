@@ -47,11 +47,7 @@ export function createRecentlyViewedService(
     },
 
     async fold(visitorId, customerId) {
-      await publisher.publish(
-        EVT_VISITOR_MERGED,
-        { visitorId, customerId },
-        { timestamp: now() },
-      )
+      await publisher.publish(EVT_VISITOR_MERGED, { visitorId, customerId }, { timestamp: now() })
       logger.debug({ customerId }, 'visitor views folded into the customer')
     },
   }

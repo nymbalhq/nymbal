@@ -59,7 +59,8 @@ function renderCards(views: ProposalView[]) {
 }
 
 const row = (view: ProposalView) => within(screen.getByTestId(`admin-inbox-row-${view.id}`))
-const badge = (view: ProposalView) => screen.getByTestId(`admin-inbox-status-${view.id}`).textContent
+const badge = (view: ProposalView) =>
+  screen.getByTestId(`admin-inbox-status-${view.id}`).textContent
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -86,9 +87,9 @@ describe('ProposalCard: a row settled after the server stopped', () => {
       `/activity?correlation=${encodeURIComponent(sweptApplied.correlationId)}`,
     )
     for (const view of [unknown, interrupted, sweptApplied]) {
-      expect(row(view).queryAllByRole('button', { name: /approve|reject|retry|try again/i })).toEqual(
-        [],
-      )
+      expect(
+        row(view).queryAllByRole('button', { name: /approve|reject|retry|try again/i }),
+      ).toEqual([])
     }
   })
 })

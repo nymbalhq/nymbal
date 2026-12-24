@@ -273,8 +273,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
           const gtin = item.gtin === undefined ? storedGtin : item.gtin || null
           const weightGrams = item.weightGrams === undefined ? before.weightGrams : item.weightGrams
           const repriced =
-            priceMinor !== before.priceMinor ||
-            compareAtPriceMinor !== before.compareAtPriceMinor
+            priceMinor !== before.priceMinor || compareAtPriceMinor !== before.compareAtPriceMinor
           if (!repriced && gtin === storedGtin && weightGrams === before.weightGrams) continue
           await repos.variant.update(tx, item.id, {
             priceMinor,

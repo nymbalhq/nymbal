@@ -8,7 +8,14 @@ import { planOrderBulk } from './order-bulk'
 // The plan is judged against the shared move table. A row has no `payment` here, as a row a realtime event placed has
 // none: only the stored amounts can be read.
 
-const STATUSES: OrderStatus[] = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']
+const STATUSES: OrderStatus[] = [
+  'pending',
+  'confirmed',
+  'processing',
+  'shipped',
+  'delivered',
+  'cancelled',
+]
 
 const amounts = fc.oneof(
   fc.constant({ capturedMinor: 0, refundedMinor: 0 }),
@@ -16,7 +23,9 @@ const amounts = fc.oneof(
     fc.oneof(
       fc.constant({ capturedMinor, refundedMinor: 0 }),
       fc.constant({ capturedMinor, refundedMinor: capturedMinor }),
-      fc.integer({ min: 1, max: capturedMinor }).map((refundedMinor) => ({ capturedMinor, refundedMinor })),
+      fc
+        .integer({ min: 1, max: capturedMinor })
+        .map((refundedMinor) => ({ capturedMinor, refundedMinor })),
     ),
   ),
 )

@@ -224,7 +224,9 @@ export function orderTaxDocumentsSuite(dialect: Kernel['dialect'], fresh: Fresh)
     it(`AC-2: lock answers what find answers: the record as written, and null for an unknown order (${dialect})`, async () => {
       const orderId = await pending('filing-tax', T0)
       await write((tx) => repo.commit(tx, orderId, 'doc-locked', new Date(T0 + MINUTE)))
-      await write((tx) => repo.addRefund(tx, orderId, 're-locked', 1_250, new Date(T0 + 2 * MINUTE)))
+      await write((tx) =>
+        repo.addRefund(tx, orderId, 're-locked', 1_250, new Date(T0 + 2 * MINUTE)),
+      )
       await write((tx) => repo.recordFailure(tx, orderId, 'busy', new Date(T0 + 3 * MINUTE)))
 
       const found = await find(orderId)
@@ -309,7 +311,10 @@ export function orderTaxDocumentsSuite(dialect: Kernel['dialect'], fresh: Fresh)
       }
       const after = await find(orderId)
 
-      expect(Number(after!.attempts), 'one attempt after the clear, not the earlier ones plus it').toBe(1)
+      expect(
+        Number(after!.attempts),
+        'one attempt after the clear, not the earlier ones plus it',
+      ).toBe(1)
       expect([after!.lastError, ms(after!.dueSince)]).toEqual(['while held', T0 + 4 * MINUTE])
     })
 
