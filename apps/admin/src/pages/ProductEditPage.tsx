@@ -34,6 +34,7 @@ import { categoryTree } from '@/lib/category-tree'
 import { refusalOf } from '@/lib/api'
 import { slugify } from '@/lib/slug'
 import { tid } from '@/lib/testid'
+import { unreadLine, type UnreadEntry } from '@/lib/variant-entry'
 import type { ProductSnapshot, ProductStatus, Variant, ProductMedia } from '@nymbalhq/types'
 
 const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
@@ -100,6 +101,17 @@ const settled = (edits: Edits): Edits =>
     ? { ...withVariantEdits(edits, edits.typing.id, edits.typing.edits), typing: null }
     : edits
 
+/** Text a variant's box could not read; `left` once the box is left, which is when it is said. */
+type Unread = UnreadEntry & { id: string; left?: true; line?: string; created?: string }
+
+/** Which variant a line speaks of, when there are several: by name, or by place when the name is blank or shared. */
+function variantLabel(variants: Variant[], variant: Variant): string {
+  if (variants.length < 2) return ''
+  const named =
+    variant.name.trim() !== '' && variants.every((v) => v === variant || v.name !== variant.name)
+  return `${named ? variant.name : `Variant ${variants.indexOf(variant) + 1}`}: `
+}
+
 const valuesOf = <T extends Record<string, Edit | undefined>>(edits: T) =>
   Object.fromEntries(Object.entries(edits).map(([key, edit]) => [key, edit!.value])) as {
     [K in keyof T]: NonNullable<T[K]>['value']
@@ -160,6 +172,9 @@ export function ProductEditPage() {
   const [edits, setEdits] = useState<Edits>(() => noEdits(slug))
   const [slugManual, setSlugManual] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // Text typed in a variant's price or weight box that could not be read, one entry per box, said once the box is left.
+  // Create writes each line out (`line`) for the new product's page (`created`), where the variant ids are new.
+  const [unread, setUnread] = useState<Unread[]>([])
   // One save is one intent: a double click on Save sends one key, the next save another.
   const [saveKey, renewSaveKey] = useIntentKey()
 
@@ -172,6 +187,9 @@ export function ProductEditPage() {
     setIsDirty(false)
     setSlugManual(false)
     setSaveError(null)
+    setUnread((prev) =>
+      prev.filter((entry) => entry.created !== undefined && entry.created === slug),
+    )
   }, [slug])
 
   const form: Partial<ProductSnapshot> = isNew
@@ -203,7 +221,30 @@ export function ProductEditPage() {
     [existingProduct, current.variants, draft.variants],
   )
 
+  /** An entry's line, built from the variants on screen so it names its row as it is now; none once the row is gone. */
+  const lineOf = (entry: Unread): string | undefined => {
+    if (entry.line !== undefined) return entry.line
+    const variant = variants.find((v) => v.id === entry.id)
+    if (!entry.left || !variant || currency === undefined) return undefined
+    return variantLabel(variants, variant) + unreadLine(entry, variant, currency)
+  }
+  const lines = unread.map(lineOf).filter((line) => line !== undefined)
+
+  /** The price or weight box is left: by the cursor, by Save, or by a tab that takes the box away. */
+  const leaveBox = () => {
+    setEdits(settled)
+    setUnread((prev) => prev.map((entry) => ({ ...entry, left: true })))
+  }
+
   const updateVariants = (next: Variant[], changed?: VariantEdit) => {
+    if (changed?.typing) {
+      const { id, typing: field, unread: text } = changed
+      // A written-out line speaks of the product as created, so typing in any of its boxes ends it.
+      setUnread((prev) => [
+        ...prev.filter((e) => e.line === undefined && (e.id !== id || e.field !== field)),
+        ...(text ? [{ ...text, id }] : []),
+      ])
+    }
     if (isNew) {
       setIsDirty(true)
       setDraft((prev) => ({ ...prev, variants: next }))
@@ -227,7 +268,12 @@ export function ProductEditPage() {
     setSaveError(null)
     // A touch screen can press Save with the cursor still in a price or weight box: the box is left, so it shows the
     // value saved and not text that was not.
-    if (edits.typing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    if (
+      (edits.typing || unread.some((entry) => !entry.left)) &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      document.activeElement.blur()
+    }
     setEdits(settled)
     if (!isNew && pending && Object.keys(pending.patch).length === 0) return
     const idempotencyKey = saveKey
@@ -237,6 +283,12 @@ export function ProductEditPage() {
         const created = await createProduct.mutateAsync({ product: draft, idempotencyKey })
         // Rendered now, so the unsaved-changes guard already sees a clean form when the navigation reaches it.
         flushSync(() => setIsDirty(false))
+        setUnread((prev) =>
+          prev.flatMap((entry) => {
+            const line = lineOf({ ...entry, left: true })
+            return line === undefined ? [] : [{ ...entry, line, created: created.slug }]
+          }),
+        )
         navigate(`/products/${created.slug}`)
       } else if (existingProduct && pending) {
         await updateProduct.mutateAsync({
@@ -290,8 +342,8 @@ export function ProductEditPage() {
     <div className="space-y-4">
       <UnsavedChangesGuard when={unsaved} />
       {/* Header */}
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             to="/products"
             className="flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-700"
@@ -300,7 +352,7 @@ export function ProductEditPage() {
             Products
           </Link>
           <span className="text-zinc-300">/</span>
-          <h1 className="text-base font-semibold text-zinc-900">
+          <h1 className="min-w-0 text-base font-semibold text-zinc-900 [overflow-wrap:anywhere]">
             {isNew ? 'New Product' : form.name || 'Edit Product'}
           </h1>
           {unsaved && (
@@ -312,7 +364,7 @@ export function ProductEditPage() {
         <Button
           onClick={() => void handleSave()}
           disabled={isSaving || !form.name}
-          className="gap-1.5"
+          className="shrink-0 gap-1.5"
           data-testid={tid('product', 'save')}
         >
           {isSaving ? (
@@ -340,7 +392,7 @@ export function ProductEditPage() {
         {/* Main column */}
         <div className="md:col-span-2">
           {/* A tab opens on the press, which takes a box away before it is left: the typing in it ends here. */}
-          <Tabs defaultValue="general" onValueChange={() => setEdits(settled)}>
+          <Tabs defaultValue="general" onValueChange={leaveBox}>
             <TabsList className="mb-4">
               <TabsTrigger value="general">General</TabsTrigger>
               <TabsTrigger value="variants" data-testid={tid('product', 'tab', 'variants')}>
@@ -464,7 +516,7 @@ export function ProductEditPage() {
                     productId={productId}
                     variants={variants}
                     onChange={updateVariants}
-                    onTyped={() => setEdits(settled)}
+                    onTyped={leaveBox}
                     currency={currency}
                     existing={!isNew}
                   />
@@ -629,6 +681,21 @@ export function ProductEditPage() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Always here, so a screen reader hears a line when it comes; last on the page and stuck to the
+          window's foot, so it moves nothing above it and the page can scroll clear of it. */}
+      <div
+        role="status"
+        className={
+          lines.length > 0
+            ? 'sticky bottom-4 z-50 mx-auto max-h-[40vh] max-w-xl space-y-1 overflow-y-auto rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 shadow [overflow-wrap:anywhere]'
+            : 'sr-only'
+        }
+      >
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </div>
     </div>
   )

@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { parseMoney, toMoneyInput } from '@/lib/money'
 import { tid } from '@/lib/testid'
+import { parseWeight, type UnreadEntry } from '@/lib/variant-entry'
 import type { Variant } from '@nymbalhq/types'
 
 export interface VariantEdit {
@@ -19,10 +20,12 @@ export interface VariantEdit {
   /** The fields set. */
   fields: Partial<Variant>
   /**
-   * A price or weight still being typed: each such edit replaces the one before it, until `onTyped`. No fields means
-   * the text cannot be read now, and the value from before the typing stands.
+   * The price or weight box still being typed in: each such edit replaces the one before it, until `onTyped`. No
+   * fields means the text cannot be read now, and the value from before the typing stands.
    */
-  typing?: true
+  typing?: UnreadEntry['field']
+  /** With `typing`: the text now in the box when it cannot be read. An emptied price is not one. */
+  unread?: UnreadEntry
 }
 
 interface VariantTableProps {
@@ -66,17 +69,6 @@ interface Typing {
   text: string
   /** The row's price and weight from before the typing. */
   before: Pick<Variant, 'priceMinor' | 'weightGrams'>
-}
-
-const MAX_WEIGHT_GRAMS = 1_000_000
-
-/** Whole grams from 0 to 1,000,000, null for an empty field, undefined for anything else. */
-function parseWeight(text: string): number | null | undefined {
-  const trimmed = text.trim()
-  if (trimmed === '') return null
-  if (!/^\d+$/.test(trimmed)) return undefined
-  const grams = Number(trimmed)
-  return grams <= MAX_WEIGHT_GRAMS ? grams : undefined
 }
 
 const toWeightInput = (grams: number | null): string => (grams === null ? '' : String(grams))
@@ -134,7 +126,12 @@ export function VariantTable({
       field === 'price' ? { priceMinor: before.priceMinor } : { weightGrams: before.weightGrams }
     change(
       rows.map((v) => (v.id === id ? { ...v, ...previous, ...fields } : v)),
-      { id, fields, typing: true },
+      {
+        id,
+        fields,
+        typing: field,
+        ...(Object.keys(fields).length === 0 && text.trim() !== '' && { unread: { field, text } }),
+      },
     )
   }
 
