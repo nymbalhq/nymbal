@@ -1531,6 +1531,13 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
         .map((c) => `shard ${c.shard}: ${onlyOf(c.args).sort().join(',')}`),
       'the lint, typecheck and census trend call runs in shard 1 alone',
     ).toEqual(['shard 1: census trend,lint,typecheck'])
+    const packageTypechecks = execute(ci, DEV_PUSH).filter((r) =>
+      /^pnpm -r --no-bail typecheck$/m.test(r.script),
+    )
+    expect(
+      packageTypechecks.map((r) => `${r.job} ${r.matrix.shard}`),
+      "every package's own typecheck script runs once per push",
+    ).toEqual([`${SHARDED_JOB} 1`])
     const runsPerStep: Record<string, number> = {}
     for (const c of calls)
       for (const step of onlyOf(c.args)) runsPerStep[step] = (runsPerStep[step] ?? 0) + 1
