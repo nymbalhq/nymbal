@@ -84,10 +84,7 @@ function invokerAnswering(key: string, answer: ResponseEnvelope): ToolSurface {
     table,
     tools: [tool],
     proposals: {
-      propose: async () => {
-        throw new Error('no proposal in a read')
-      },
-      run: async () => {
+      submit: async () => {
         throw new Error('no proposal in a read')
       },
     },

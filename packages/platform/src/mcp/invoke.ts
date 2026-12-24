@@ -19,7 +19,7 @@ import { fail, renderError } from '../routes/envelope.js'
 import { routeSchemas, type RouteSchema } from '../routes/schemas.js'
 import { invalid, parseInput } from '../routes/validated-adapter.js'
 import { scrubDeep } from '../settings/secret-set.js'
-import { ProposalError, runKeyOf, type Executed, type Policy } from './proposals.js'
+import { ProposalError, runKeyOf, sameArguments, type Executed, type Policy } from './proposals.js'
 import { PARTS, partShape } from './registry.js'
 import type { RecordedRoute, RouteTable } from './route-table.js'
 import { withholdResult } from './withhold.js'
@@ -29,7 +29,7 @@ export type { Caller, ToolResult } from '@nymbalhq/types'
 export interface InvokerDeps {
   table: RouteTable
   tools: ToolDefinition[]
-  proposals: Pick<ProposalService, 'propose' | 'run'>
+  proposals: Pick<ProposalService, 'submit'>
   policy: Policy
   logger: Logger
   /** The customer fields an admin-scope tool's result never carries to the caller; [] sends them. */
@@ -285,30 +285,46 @@ export function createInvoker(deps: InvokerDeps): Invoker {
       )
       return resultOf({ status: 'proposed', id: null, tool: tool.name, command }, false)
     }
-    const view = await proposals.propose({
-      tool: tool.name,
-      command,
-      ...storedArgs(entry, args),
-      ...(key !== undefined && { idempotencyKey: key }),
-      caller,
-      correlationId: ctx.correlationId,
-      at: new Date().toISOString(),
-    })
-    if (decider === null) {
+    const stored = storedArgs(entry, args)
+    const { view, executed } = await proposals.submit(
+      {
+        tool: tool.name,
+        command,
+        ...stored,
+        ...(key !== undefined && { idempotencyKey: key }),
+        caller,
+        correlationId: ctx.correlationId,
+        at: new Date().toISOString(),
+      },
+      decider,
+      caller.auth,
+    )
+    if (executed !== undefined) return executed.result
+    if (!sameArguments(view.args, stored.args)) {
+      return resultOf(
+        {
+          code: 'idempotency.key_reused',
+          message:
+            'This idempotencyKey was already used with this tool for other arguments. Nothing was changed. Use a new key for a new write.',
+          id: view.id,
+        },
+        true,
+      )
+    }
+    // A row kept for a person stays a person's: a policy runs only the write its own call recorded.
+    if (decider === null || view.status === 'pending') {
       return resultOf({ status: 'proposed', id: view.id, tool: tool.name, command }, false)
     }
-    try {
-      return (await proposals.run(view.id, decider, caller.auth)).result
-    } catch (err) {
-      if (!(err instanceof ProposalError)) throw err
-      // The key's proposal was decided by an earlier call: once approved, the same request with the same key is
-      // the route's own replay; a rejected or failed one runs nothing again.
-      const status = err.context['status']
-      if (status === 'approved' || status === 'applied') {
-        return resultOfEnvelope(await run(route, ctx), entry)
-      }
-      return resultOf({ ...err.context, code: err.code, message: err.message }, true)
+    // Once approved as this caller (by its policy, or by this admin), the same request with the same key is the
+    // route's own replay. Another admin's approval ran under that admin's id, where no replay would find it.
+    const by = view.decision?.by
+    const ranAsCaller =
+      by?.kind === 'policy' || (by?.kind === 'admin' && by.id === caller.auth?.userId)
+    if ((view.status === 'approved' || view.status === 'applied') && ranAsCaller) {
+      return resultOfEnvelope(await run(route, ctx), entry)
     }
+    const decided = new ProposalError('proposal.decided', view.id, view.status)
+    return resultOf({ ...decided.context, code: decided.code, message: decided.message }, true)
   }
 
   return {
@@ -327,7 +343,15 @@ export function createInvoker(deps: InvokerDeps): Invoker {
       const ctx = contextOf(tool, entry, args ?? {}, caller, options.correlationId)
       const result =
         tool.kind === 'command'
-          ? await propose(tool, entry, route, args ?? {}, ctx, caller, options.proposeWrites === true)
+          ? await propose(
+              tool,
+              entry,
+              route,
+              args ?? {},
+              ctx,
+              caller,
+              options.proposeWrites === true,
+            )
           : resultOfEnvelope(await run(route, ctx), entry)
       // By the route's scope, never the caller: a shopper's own data and public answers reach every caller whole.
       return tool.scope === 'admin' ? withholdResult(result, withhold) : result

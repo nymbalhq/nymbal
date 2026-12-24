@@ -9,6 +9,7 @@ import {
   type ProposalStatus,
   type ToolResult,
 } from '@nymbalhq/types'
+import { canonical } from '../audit/idempotency.js'
 import type { EventPublisher } from '../events/publisher.js'
 import type {
   ProposalInsert,
@@ -57,6 +58,15 @@ export class ProposalError extends NymbalError {
     this.status = status === undefined ? 404 : 409
   }
 }
+
+/**
+ * Whether a call under a used key repeats the arguments its row keeps: key order does not count, array order does.
+ * `sent` goes through JSON first, as the stored arguments did.
+ */
+export const sameArguments = (
+  stored: Record<string, unknown>,
+  sent: Record<string, unknown>,
+): boolean => canonical(stored) === canonical(JSON.parse(JSON.stringify(sent)))
 
 /** The key a stored proposal's route runs under: its evidence in the audit log is found by this key. */
 export const runKeyOf = (row: Pick<ProposalRecord, 'id' | 'idempotencyKey'>): string =>

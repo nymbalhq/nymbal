@@ -81,6 +81,8 @@ agents: {
 `writes: 'apply'` approves every command at the call. `autoApprove` lists commands that run at once under
 `proposal`; a command that moves money (a refund, say) cannot be listed. Carts and orders an agent opened record it as
 their source, and the admin's Agents tile counts them.
+An `idempotencyKey` used again on the same tool with other arguments is refused, and nothing is changed. A write
+waiting in the Inbox is never run by a policy, even when an agent asks for it again under its key.
 
 The admin's own assistant (**Ask**) proposes its writes the same way. A write it asks for after reading any tool
 result, or in a follow-up message, always waits in the Inbox, whatever `autoApprove` lists, so text a shopper wrote (a

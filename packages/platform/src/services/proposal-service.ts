@@ -49,8 +49,15 @@ export interface ProposalService {
   /** Approves a pending proposal and runs it as the approving admin; answers the settled row. */
   approve(id: string, by: RequestAuth): Promise<ProposalView>
   reject(id: string, by: RequestAuth, reason?: string): Promise<ProposalView>
-  /** Approves a pending proposal by a policy and runs it as `executor`, answering what its route answered. */
-  run(id: string, by: ProposalDecider, executor: RequestAuth | undefined): Promise<Executed>
+  /**
+   * Keeps an agent's call: pending when `by` is null; else approved as it is inserted, in one transaction, and run as
+   * `executor`. A repeat under one key answers the row it already has and runs nothing: `executed` is then absent.
+   */
+  submit(
+    p: Proposal,
+    by: ProposalDecider | null,
+    executor: RequestAuth | undefined,
+  ): Promise<{ view: ProposalView; executed?: Executed }>
   get(id: string): Promise<ProposalView | null>
   list(q: ProposalQuery): Promise<ProposalPage>
 }
@@ -113,6 +120,12 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
     command?: string,
   ) {
     const row = await decide(id, { status: 'approved', by, at: new Date() }, command)
+    return runAndSettle(row, executor)
+  }
+
+  /** Runs an approved row as `executor` and settles it by what its route answered. */
+  async function runAndSettle(row: ProposalRecord, executor: RequestAuth | undefined) {
+    const id = row.id
     const executed = await execute(row, executor)
     const settlement = {
       status: executed.outcome.status < 400 ? ('applied' as const) : ('failed' as const),
@@ -176,8 +189,26 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
       )
     },
 
-    async run(id, by, executor) {
-      return (await approveAndRun(id, by, executor)).executed
+    async submit(p, by, executor) {
+      let inserted = false
+      const row = await store.transaction((tx) =>
+        insertOnce(tx, p, async (created) => {
+          inserted = true
+          const events = publisher.correlated(p.correlationId)
+          await events.publish(EVT_PROPOSAL_CREATED, about(created))
+          if (by === null) return created
+          if (
+            !(await proposals.decide(tx, created.id, { status: 'approved', by, at: new Date() }))
+          ) {
+            throw await refusal(tx, created.id)
+          }
+          const approved = (await proposals.findById(tx, created.id))!
+          await events.publish(EVT_PROPOSAL_APPROVED, { ...about(approved), decidedBy: by })
+          return approved
+        }),
+      )
+      if (!inserted || by === null) return { view: proposalView(row) }
+      return runAndSettle(row, executor)
     },
 
     async get(id) {

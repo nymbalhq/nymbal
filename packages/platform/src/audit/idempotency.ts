@@ -36,7 +36,8 @@ export function malformedKey(): ResponseEnvelope {
   )
 }
 
-function canonical(value: unknown): string {
+/** JSON with object keys sorted at every depth and undefined fields left out: equal for equal values. */
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(',')}]`
   if (value !== null && typeof value === 'object') {
     const fields = Object.entries(value as Record<string, unknown>)
