@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router'
 import { AlertCircle, Check, Sparkles, X } from 'lucide-react'
 import { useAssistant, type AssistantExchange } from '@/hooks/useAssistant'
 import { useCommandPalette } from '@/hooks/useCommandPalette'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router'
 import { Download, History, Loader2 } from 'lucide-react'
 import type { AuditEntry } from '@nymbalhq/types'
 import {

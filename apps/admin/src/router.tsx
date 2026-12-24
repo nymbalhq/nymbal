@@ -1,4 +1,4 @@
-import { createBrowserRouter, redirect } from 'react-router-dom'
+import { createBrowserRouter, redirect } from 'react-router'
 import { isAuthenticated, onSessionLost, restoreSession } from '@/lib/auth'
 import { queryClient } from '@/lib/query-client'
 import { AdminLayout } from '@/components/layout/AdminLayout'
@@ -20,6 +20,7 @@ import { HeartbeatPage, heartbeatHandle } from '@/pages/HeartbeatPage'
 import { ActivityPage, activityHandle } from '@/pages/ActivityPage'
 import { InboxPage, inboxHandle } from '@/pages/InboxPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PageCrashedPage } from '@/pages/PageCrashedPage'
 
 let restoreAttempt: Promise<boolean> | null = null
 
@@ -40,10 +41,14 @@ export const router: ReturnType<typeof createBrowserRouter> = createBrowserRoute
     {
       path: '/login',
       element: <LoginPage />,
+      errorElement: <PageCrashedPage />,
     },
     {
       path: '/',
       element: <AdminLayout />,
+      errorElement: <PageCrashedPage />,
+      // Nothing while the first session restore runs, as before; without it the router logs a warning at every load.
+      hydrateFallbackElement: <></>,
       loader: authLoader,
       handle: { breadcrumb: () => null },
       children: [

@@ -98,4 +98,35 @@ test.describe('Unsaved edits on the product page', () => {
     await expect(dialog).toHaveCount(0)
     expect(await storedName(request, token, created.id), 'the name after Save').toBe(saved)
   })
+
+  // Kills: the router showing its state in a low-priority render, which leaves the dialog up, holding the focus, for
+  // the merchant's next key.
+  test('Stay closes the dialog and gives Save its focus back before the next key can arrive', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    const token = await adminToken(request)
+    const created = await journeyProduct(request, token)
+    await signInAsAdmin(page)
+
+    await page.goto(`products/${created.slug}`)
+    const name = page.getByTestId('admin-product-name')
+    await expect(name).toHaveValue(created.name, { timeout: 15_000 })
+    await name.fill(`${created.name} typed`)
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    await goOrders(page)
+    await expect(page.getByTestId('admin-unsaved-stay')).toBeFocused()
+
+    // Read in the click's own task: no later key can be handled before it ends.
+    const after = await page.getByTestId('admin-unsaved-stay').evaluate(async (stay: HTMLElement) => {
+      stay.click()
+      await Promise.resolve()
+      return {
+        dialogOpen: document.querySelector('[data-testid="admin-unsaved-dialog"]') !== null,
+        focus: document.activeElement?.getAttribute('data-testid'),
+      }
+    })
+    expect(after).toEqual({ dialogOpen: false, focus: 'admin-product-save' })
+  })
 })

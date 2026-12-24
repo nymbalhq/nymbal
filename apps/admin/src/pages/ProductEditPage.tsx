@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { flushSync } from 'react-dom'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router'
 import { Save, ArrowLeft, Loader2, Package } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

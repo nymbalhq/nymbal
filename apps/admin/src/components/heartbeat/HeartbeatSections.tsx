@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import type { HeartbeatReport, HeartbeatRunRow, StoreNotificationRow } from '@nymbalhq/types'
 import { Badge } from '@/components/ui/badge'
 import {

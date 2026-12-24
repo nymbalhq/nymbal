@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import { MoreHorizontal, Search, Package, Trash2, CheckCheck } from 'lucide-react'
 import {
   Table,

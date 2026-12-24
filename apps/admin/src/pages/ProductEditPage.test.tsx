@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import type { ProductSnapshot, Variant } from '@nymbalhq/types'
 import { renderWithProviders } from '@/tests/render'
 import { ProductEditPage } from './ProductEditPage'

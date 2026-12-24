@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { ShoppingBag, Package, Users, Search, ArrowRight, Zap } from 'lucide-react'
 import {
   Command,

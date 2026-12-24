@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { useBlocker, type BlockerFunction } from 'react-router-dom'
+import { useBlocker, type BlockerFunction } from 'react-router'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,

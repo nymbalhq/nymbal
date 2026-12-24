@@ -1,6 +1,6 @@
 import { act, render, type RenderResult } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider, createMemoryRouter } from 'react-router-dom'
+import { RouterProvider, createMemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import { AdminLayout } from '@/components/layout/AdminLayout'
 import { CustomersListPage } from '@/pages/CustomersListPage'

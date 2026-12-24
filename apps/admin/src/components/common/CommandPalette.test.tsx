@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CommandPalette, CommandPaletteButton } from '@/components/common/CommandPalette'
 import { useCommandPalette } from '@/hooks/useCommandPalette'

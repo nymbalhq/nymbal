@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import fc from 'fast-check'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import type { ProductSnapshot } from '@nymbalhq/types'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { polyfillRadix } from '@/tests/order-page'

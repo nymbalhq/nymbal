@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { isAuthenticated, setToken, clearToken } from '@/lib/auth'
 import { api, fetchWithCsrf } from '@/lib/api'
 import { queryClient } from '@/lib/query-client'

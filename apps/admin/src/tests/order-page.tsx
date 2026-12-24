@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes } from 'react-router'
 import { vi } from 'vitest'
 import type { OrderStatus } from '@nymbalhq/types'
 import { OrderDetailPage } from '@/pages/OrderDetailPage'
