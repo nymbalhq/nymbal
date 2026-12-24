@@ -259,6 +259,8 @@ export default defineConfig({
           environment: 'happy-dom',
           include: ['packages/web-components/src/**/*.test.ts'],
           setupFiles: ['packages/web-components/tests/setup.ts'],
+          // Its property tests take up to 4.7 s on a CI runner, and runners differ by half: the default 5 s went red.
+          testTimeout: 15_000,
           pool: 'forks',
           isolate: true,
         },
