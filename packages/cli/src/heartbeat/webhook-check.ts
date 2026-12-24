@@ -91,15 +91,18 @@ export async function runWebhookCheck(
   }
 
   const p = pending.length
-  const unsettled = [...paid, ...unread].map((o) => o.orderNumber)
+  // The unread first, so the next run asks them before a long list of paid orders can use up its budget.
+  const unsettled = [...unread, ...paid].map((o) => o.orderNumber)
   if (paid.length > 0) {
+    // Newest first, so an order paid since the last alert is among those named.
+    const newest = paid.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
     return finish(
       'webhook_silent',
-      `${paid.length} of ${p} pending orders are paid at the provider and still pending here ${named(paid)}: ` +
+      `${paid.length} of ${p} pending orders are paid at the provider and still pending here ${named(newest)}: ` +
         "its webhooks are not arriving or not being applied. Fix the endpoint and replay them from the provider's " +
         `dashboard. If an order's history reads "captured payment not applied", refund it at the provider, then ` +
         'cancel the order',
-      { unsettled },
+      { unsettled, paid: newest.map((o) => o.orderNumber) },
     )
   }
   if (unread.length > 0) {

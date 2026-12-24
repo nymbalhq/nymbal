@@ -1,5 +1,6 @@
 import type { RaiseInput } from '@nymbalhq/platform'
 import type { HeartbeatRun, NotificationSeverity } from '@nymbalhq/types'
+import type { HeartbeatResult } from './result.js'
 
 // What a check's result says to the merchant: ok resolves the check's key; anything else raises it, as an outage or as
 // something to look at. Whether it is sent is the notifier's.
@@ -31,7 +32,7 @@ const CHECK_SEVERITY: Partial<Record<HeartbeatRun['check'], Partial<typeof SEVER
   webhooks: { failed: 'warning' },
 }
 
-export function notificationFor(result: HeartbeatRun): HeartbeatResolve | RaiseInput {
+export function notificationFor(result: HeartbeatResult): HeartbeatResolve | RaiseInput {
   const key = `heartbeat.${result.check}`
   const said = { key, summary: result.detail, source: 'heartbeat' }
   if (result.status === 'ok') {
@@ -49,5 +50,6 @@ export function notificationFor(result: HeartbeatRun): HeartbeatResolve | RaiseI
       ...(result.orderNumber !== undefined && { orderNumber: result.orderNumber }),
       ...(result.paymentId !== undefined && { paymentId: result.paymentId }),
     },
+    ...(result.paid !== undefined && { subjects: result.paid }),
   }
 }

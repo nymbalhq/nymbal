@@ -143,7 +143,8 @@ payment not applied", refund it at the provider, then cancel the order. The run 
 longer pending, or the provider says it is not paid: an order growing old does not clear it. A provider that cannot be
 asked within 30 s fails the run as well, raised as a warning; an order the provider will never know (one taken on keys
 you have since replaced) keeps it failing until you cancel the order. While one paid order keeps the alert firing, a
-further one is listed by the next runs and on the Heartbeat page but not pushed again, so settle each order a run names.
+further one is pushed too, at most once in six hours: the push lists every paid order, and the mail names the five
+newest and counts the rest.
 Set `heartbeat.webhooks: false` to turn the check off.
 
 Run it on the store's host, from the project directory, with the server's environment (its `.env` or your host's
@@ -176,7 +177,9 @@ listed under the page's notifications; the Activity log records that it was sent
 
 Each run records what it found and tells `commerce.notifications` when a check starts failing and once when it
 recovers, so you hear of an outage without reading cron mail. A push that does not arrive is retried by the running
-store; when the database is down too, the run pushes on its own every time, marked `data.recorded: false`.
+store; when the database is down too, the run pushes on its own every time, marked `data.recorded: false`. A
+`heartbeat.webhooks` push carries `data.subjects`, a JSON array, as a string, of every order the alert has named since
+it began firing.
 
 ```ts
 notifications: {

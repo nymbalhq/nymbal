@@ -20,8 +20,9 @@ import {
 import { scrub } from '../settings/secret-set.js'
 
 // The kernel's side of telling the merchant: which notifications are written, who they go to, and who may send each
-// attempt. A key is told `firing` once until it is `resolved`, unless nobody was told; every attempt is claimed and
-// leased, so a cron run and every server can deliver from one table without sending one attempt twice.
+// attempt. A key is told `firing` once until it is `resolved`, unless nobody was told or a raise names a subject the
+// firing has not told, at most once in six hours; every attempt is claimed and leased, so a cron run and every server
+// can deliver from one table without sending one attempt twice.
 
 export interface RaiseInput {
   key: string
@@ -31,6 +32,8 @@ export interface RaiseInput {
   source: string
   data?: Notification['data']
   occurredAt?: Date
+  /** What this raise is about, one by one: a further one is told while the key fires. */
+  subjects?: readonly string[]
 }
 
 export interface DeliveryReport {
@@ -43,7 +46,10 @@ export interface DeliveryReport {
 }
 
 export interface Notifier {
-  /** Null: the key is already firing at this severity or higher. */
+  /**
+   * Null: the key is already firing at a higher severity, or at this one with a notification that names every subject
+   * of this raise or is less than six hours old.
+   */
   raise(input: RaiseInput): Promise<DeliveryReport | null>
   /** Null: the key is not firing. */
   resolve(
@@ -86,6 +92,8 @@ const DUE_BATCH = 50
 const ADDRESS_REMOVED = '[address removed]'
 const EMAIL_CHANNEL = 'email:'
 const TEST_KEY = 'notifications.test'
+/** How long after a firing notification a raise with a subject it has not told is sent. */
+const FURTHER_AFTER_MS = 6 * 60 * 60 * 1000
 
 /** `text` with every address-shaped string replaced, cut to `max` characters. */
 function clean(text: string, max?: number): string {
@@ -105,6 +113,20 @@ function cleanData(data: Notification['data'] = {}): Notification['data'] {
       typeof value === 'string' ? clean(value) : value,
     ]),
   )
+}
+
+/** The subjects a firing row's data has told, as written by `withSubjects`. */
+function subjectsOf(row: NotificationRecord | null): string[] {
+  const value = row?.state === 'firing' ? row.data['subjects'] : undefined
+  return typeof value === 'string' ? (JSON.parse(value) as string[]) : []
+}
+
+/** `data` holding `subjects` as a JSON array, none when empty; each subject as it is stored, so they compare as such. */
+function withSubjects(
+  data: Notification['data'] = {},
+  subjects: readonly string[],
+): Notification['data'] {
+  return subjects.length === 0 ? data : { ...data, subjects: JSON.stringify(subjects) }
 }
 
 /** Wait after attempt `n` of a row left pending: 4^n seconds. */
@@ -311,7 +333,12 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       test,
       channels,
       async raise(input) {
-        const { notification } = draft('firing', input, { ...input.data, recorded: false })
+        const own = (input.subjects ?? []).map((subject) => clean(subject))
+        const { notification } = draft(
+          'firing',
+          input,
+          withSubjects({ ...input.data, recorded: false }, own),
+        )
         let attempted: Attempted = { channels: allPending(), lastError: null }
         let tries = 0
         for (;;) {
@@ -370,17 +397,34 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     return reportOf(row, status, row.attempts, attempted.lastError)
   }
 
-  /** Writes a claimed row when `writes(current)` says so, superseding the key's pending rows, and attempts it. */
+  /**
+   * Writes a claimed row when `writes` says so of the key's current row and of whether the raise names a subject that
+   * row has not told, superseding the key's pending rows, and attempts it. A firing row keeps its own subjects and those
+   * the current firing row told.
+   */
   async function write(
     state: NotificationState,
     input: RaiseInput,
-    writes: (current: NotificationRecord | null) => boolean,
+    writes: (current: NotificationRecord | null, further: boolean) => boolean,
   ): Promise<DeliveryReport | null> {
     // Drafted once the write lock is held: a row is never older than one committed before it, and a wait for the
     // lock does not use up the lease.
     const written = await store!.transaction(async (tx) => {
-      if (!writes(await repo.current(tx, input.key))) return null
-      const { at, notification } = draft(state, input, state === 'firing' ? (input.data ?? {}) : {})
+      const current = await repo.current(tx, input.key)
+      const told = subjectsOf(current)
+      const own = (input.subjects ?? []).map((subject) => clean(subject))
+      if (
+        !writes(
+          current,
+          own.some((subject) => !told.includes(subject)),
+        )
+      )
+        return null
+      const data =
+        state === 'firing'
+          ? withSubjects(input.data, [...own, ...told.filter((subject) => !own.includes(subject))])
+          : {}
+      const { at, notification } = draft(state, input, data)
       const row: NotificationRecord = {
         ...notification,
         createdAt: at.toISOString(),
@@ -403,11 +447,12 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     test,
     channels,
     raise(input) {
-      return write(
-        'firing',
-        input,
-        (current) => current?.state !== 'firing' || RANK[current.severity] < RANK[input.severity],
-      )
+      return write('firing', input, (current, further) => {
+        if (current?.state !== 'firing') return true
+        const [was, is] = [RANK[current.severity], RANK[input.severity]]
+        if (was !== is) return was < is
+        return further && now().getTime() - Date.parse(current.createdAt) >= FURTHER_AFTER_MS
+      })
     },
     resolve(key, input) {
       return write(

@@ -334,5 +334,29 @@ export function notifierClaimsSuite(
       expect([first.status, first.deliveredAt]).toEqual(['pending', taken])
       expect([second.status, second.attempts, second.deliveredAt]).toEqual(['delivered', 2, taken])
     }, 60_000)
+
+    // Kills: the row's time or what it named read wrongly from this dialect's columns, so that a further subject is
+    // never told, or is told again every six hours.
+    it(`AC-2: a further subject is told once six hours have passed, with those told before it, and then not again (${dialect})`, async () => {
+      const key = nextKey()
+      const sixHours = 6 * 60 * 60 * 1000
+      const notifier = bench.notifier({ push: pushChannel(), clock })
+      const raise = async (after: number, subjects: string[]) => {
+        clock.advance(after)
+        return (await notifier.raise(fault(key, { subjects })))?.status ?? null
+      }
+
+      expect([
+        await raise(0, ['NYM-1']),
+        await raise(sixHours - 1, ['NYM-2']),
+        await raise(1, ['NYM-2']),
+        await raise(sixHours, ['NYM-2', 'NYM-1']),
+      ]).toEqual(['delivered', null, 'delivered', null])
+      const told = (await notificationRows(bench.raw, key)).filter((row) => row.key === key)
+      expect(told.map((row) => JSON.parse(String(row.data['subjects'])))).toEqual([
+        ['NYM-1'],
+        ['NYM-2', 'NYM-1'],
+      ])
+    }, 60_000)
   })
 }

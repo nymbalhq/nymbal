@@ -71,3 +71,41 @@ describe('AC-11: what a check’s result raises', () => {
     )
   })
 })
+
+describe('AC-4: the orders a result was raised for', () => {
+  // Kills: the check finding the paid orders and the notifier not being given them, so a further one is never told; a
+  // check that names no orders raising some.
+  it('AC-4: property: a webhook_silent with paid orders raises with them as its subjects, in order; a result of any check without them raises with none', () => {
+    const failing = RESULTS.filter((r) => r.severity !== null)
+    const arbPaid = fc.uniqueArray(fc.stringMatching(/^[A-Z,"-]{1,4}\d{1,6}$/), {
+      minLength: 1,
+      maxLength: 12,
+    })
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.record({
+            result: fc.constant({ check: 'webhooks', status: 'webhook_silent' } as const),
+            paid: arbPaid,
+          }),
+          fc.record({ result: fc.constantFrom(...failing), paid: fc.constant(undefined) }),
+        ),
+        arbSet,
+        ({ result: { check, status }, paid }, set) => {
+          const said = notificationFor({
+            check,
+            status,
+            detail: 'orders are held',
+            startedAt: '2026-07-14T10:00:00.000Z',
+            durationMs: 12,
+            ...set,
+            ...(paid !== undefined && { paid }),
+          })
+
+          expect('severity' in said ? said.subjects : 'not raised').toEqual(paid)
+        },
+      ),
+      { numRuns: 300 },
+    )
+  })
+})

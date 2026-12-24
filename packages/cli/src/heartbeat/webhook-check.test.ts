@@ -1,7 +1,8 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { HeartbeatRun, PaymentIntent, PaymentStatus } from '@nymbalhq/types'
 import { runWebhookCheck } from './index.js'
+import { settling } from './webhook-check.js'
 
 // The heartbeat's webhook check at the payments adapter, with a provider the test scripts: each pending order's intent
 // answers a status, throws, or never answers. A paid order is reported before anything else, an order the provider
@@ -187,5 +188,74 @@ describe('AC-1: what the webhook check reports', () => {
     expect(seen.mostOpen).toBe(1)
     expect(seen.asked).toEqual(pending.slice(0, seen.asked.length).map((o) => o.paymentIntentId))
     expect(seen.asked.length - read).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('AC-3: which orders the webhook check says are paid', () => {
+  const wait = settling.ms
+  beforeAll(() => {
+    settling.ms = 0
+  })
+  afterAll(() => {
+    settling.ms = wait
+  })
+
+  /** Orders, what the provider answers of each, and whether its webhook lands before the orders are read again. */
+  const arbHeld = (answer: fc.Arbitrary<Answer>) =>
+    fc.array(
+      // A few minutes for up to sixteen orders, so some share one.
+      fc.record({ minute: fc.integer({ min: 0, max: 11 }), answer, settles: fc.boolean() }),
+      { maxLength: 16 },
+    )
+  const arbPending = fc.oneof(
+    {
+      weight: 3,
+      arbitrary: arbHeld(fc.oneof(fc.constant('succeeded' as const), arbAnswer)),
+    },
+    { weight: 1, arbitrary: arbHeld(fc.oneof(arbUnpaid, arbThrows)) },
+  )
+
+  // Kills: an unread order counted as told, so never told once it is paid; an order whose webhook landed meanwhile
+  // reported as paid; a second alert naming the same five orders as the first; many paid orders asked first next time,
+  // so an unread one never is.
+  it('AC-3: property: for orders of any age in any order, paid holds exactly the orders reported paid and is there only on webhook_silent, the line names the five newest of them and counts the rest, and unsettled puts the unread before the paid', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        arbPending,
+        fc.constantFrom('read again', 'not read again'),
+        async (held, reread) => {
+          const pending = held.map(({ minute }, i) => ({
+            orderNumber: `NYM-${1000 + i}`,
+            paymentIntentId: `pi_${i}`,
+            createdAt: new Date(Date.UTC(2026, 6, 14, 10, minute)).toISOString(),
+          }))
+          const { payments } = provider(held.map((h) => h.answer))
+
+          const run = await runWebhookCheck(pending, payments, {
+            stillPending: async () =>
+              reread === 'read again' ? pending.filter((_, i) => !held[i]!.settles) : undefined,
+          })
+
+          const anyPaid = held.some((h) => h.answer === 'succeeded')
+          const left = (i: number) =>
+            !(anyPaid && reread === 'read again') || held[i]!.settles === false
+          const numbers = (orders: readonly Pending[]) => orders.map((o) => o.orderNumber).sort()
+          const paid = pending.filter((_, i) => held[i]!.answer === 'succeeded' && left(i))
+          const unread = pending.filter((_, i) => typeof held[i]!.answer === 'object' && left(i))
+          const newestFirst = paid.toSorted(
+            (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+          )
+          const status = paid.length > 0 ? 'webhook_silent' : unread.length > 0 ? 'failed' : 'ok'
+          expect(run.status).toBe(status)
+          expect(run.paid?.toSorted()).toEqual(paid.length > 0 ? numbers(paid) : undefined)
+          const named5 = status === 'webhook_silent' ? newestFirst : unread
+          expect(/\(.*?\)/.exec(run.detail)?.[0]).toBe(status === 'ok' ? undefined : named(named5))
+          const unsettled = run.unsettled ?? []
+          expect(unsettled.slice(0, unread.length).sort()).toEqual(numbers(unread))
+          expect(unsettled.slice(unread.length).sort()).toEqual(numbers(paid))
+        },
+      ),
+      { numRuns: 400 },
+    )
   })
 })

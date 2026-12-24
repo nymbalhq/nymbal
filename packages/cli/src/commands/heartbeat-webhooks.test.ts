@@ -124,6 +124,17 @@ async function pendingOrder(db: string, intent: string): Promise<string> {
 
 const nowhere = async () => `http://127.0.0.1:${await closedPort()}`
 
+/** A payment intent at the provider that nobody has paid; its id. */
+async function createIntent(): Promise<string> {
+  const res = await fetch(`${stripe.url}/v1/payment_intents`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${STRIPE_SECRET}` },
+    body: new URLSearchParams({ amount: '1200', currency: 'gbp' }),
+  })
+  if (res.status !== 200) throw new Error(`create an intent: ${res.status} ${await res.text()}`)
+  return ((await res.json()) as { id: string }).id
+}
+
 /** The shopper's card step, as Stripe.js sends it: the intent is captured and no webhook goes out. */
 async function pay(intent: string): Promise<void> {
   const res = await fetch(`${stripe.url}/v1/payment_intents/${intent}/confirm`, {
@@ -264,12 +275,7 @@ describe('AC-4: the webhook check runs only where it can', () => {
   it(
     'AC-4: over one database with an order paid at the provider and pending here: native payments, or heartbeat.webhooks false, print no webhooks line, record no such row and exit 0; Stripe with no switch set reports it',
     async () => {
-      const created = await fetch(`${stripe.url}/v1/payment_intents`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${STRIPE_SECRET}` },
-        body: new URLSearchParams({ amount: '1200', currency: 'gbp' }),
-      })
-      const { id } = (await created.json()) as { id: string }
+      const id = await createIntent()
       await pay(id)
       const payments = stripeAt(stripe.port)
       const native = project({})
@@ -439,6 +445,106 @@ describe('AC-5: a payments key set nowhere', () => {
       }
     },
     RUN_MS * 2,
+  )
+})
+
+describe('AC-5: a further paid order while the first is unsettled', () => {
+  // Kills: the merchant told of the first stuck order and never of the rest, or told of them at every run; the
+  // orders left, once one is settled, taken for news.
+  it(
+    'AC-5: a second paid order is in the run’s line at once and is pushed once the first push is six hours old, naming it and keeping both; the runs after it, one with the first order cancelled, send nothing; with both cancelled a run is ok and sends one resolved',
+    async () => {
+      const received = await startNotificationReceiver()
+      const wait = settling.ms
+      settling.ms = 50
+      try {
+        const shop = project(
+          { payments: stripeAt(stripe.port), notifications: webhookTo(received) },
+          STRIPE,
+        )
+        const db = await ownDatabase(shop)
+        const intents = [await createIntent(), await createIntent()] as const
+        const first = await pendingOrder(db, intents[0])
+        const second = await pendingOrder(db, intents[1])
+        const run = async () => {
+          const result = await runInProcess(['heartbeat'], { cwd: shop.dir, env: runEnv(db) })
+          return {
+            said: said(result),
+            code: result.code,
+            webhooks: linesOf(result).filter((l) => WEBHOOKS.test(l)),
+            pushes: received.requests.length,
+          }
+        }
+        /** The newest notification as if it had been sent seven hours ago. */
+        const age = () =>
+          writeUnserved(
+            'sqlite',
+            db,
+            'UPDATE notifications SET created_at = ? WHERE id = (SELECT max(id) FROM notifications)',
+            [new Date(Date.now() - 7 * HOUR).toISOString()],
+          )
+        const cancel = (orderNumber: string) =>
+          writeUnserved(
+            'sqlite',
+            db,
+            "UPDATE orders SET status = 'cancelled' WHERE order_number = ?",
+            [orderNumber],
+          )
+
+        await pay(intents[0])
+        const alone = await run()
+        await pay(intents[1])
+        const soon = await run()
+        await age()
+        const later = await run()
+        const next = await run()
+        await age()
+        await cancel(first)
+        const fewer = await run()
+        await cancel(second)
+        const back = await run()
+
+        const runs = [alone, soon, later, next, fewer, back]
+        const silent = (paid: number, of: number, ...orders: string[]) => [
+          expect.stringMatching(
+            new RegExp(
+              `^heartbeat: webhooks FAILED webhook_silent: ${paid} of ${of} pending orders are paid .*\\(${orders.join(', ')}\\)`,
+            ),
+          ),
+        ]
+        expect(
+          runs.map(({ code, webhooks, pushes }) => ({ code, webhooks, pushes })),
+          runs.map((r) => r.said).join('\n\n'),
+        ).toEqual([
+          { code: 1, webhooks: silent(1, 2, first), pushes: 1 },
+          { code: 1, webhooks: silent(2, 2, second, first), pushes: 1 },
+          { code: 1, webhooks: silent(2, 2, second, first), pushes: 2 },
+          { code: 1, webhooks: silent(2, 2, second, first), pushes: 2 },
+          { code: 1, webhooks: silent(1, 1, second), pushes: 2 },
+          {
+            code: 0,
+            webhooks: [
+              expect.stringMatching(/^heartbeat: webhooks ok: no pending payment to check /),
+            ],
+            pushes: 3,
+          },
+        ])
+        expect(told(received)).toEqual([
+          { key: 'heartbeat.webhooks', state: 'firing', severity: 'critical', signed: true },
+          { key: 'heartbeat.webhooks', state: 'firing', severity: 'critical', signed: true },
+          expect.objectContaining({ key: 'heartbeat.webhooks', state: 'resolved', signed: true }),
+        ])
+        const { summary, data } = pushOf(received.requests[1]!).notification
+        expect(summary).toContain(second)
+        expect((JSON.parse(String(data['subjects'])) as string[]).sort()).toEqual(
+          [first, second].sort(),
+        )
+      } finally {
+        settling.ms = wait
+        await received.close()
+      }
+    },
+    RUN_MS,
   )
 })
 
