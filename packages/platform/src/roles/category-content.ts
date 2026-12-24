@@ -148,7 +148,7 @@ const INSTRUCTIONS = (store: string, fields: readonly CategoryRoleField[]) => {
     `Answer with one JSON object and nothing else: {"skip": boolean, ${fields.map((f) => `"${f}": string`).join(', ')}}.`,
     `Give only the keys ${['skip', ...fields].join(', ')}; leave out a field you would not change.`,
     ...fields.map((f) => FIELD_RULES[f]),
-    'Use only facts the category and product text state. Never claim a material, origin, certification, number, award, guarantee, free offer or superlative it does not state.',
+    'Use only facts the category and product text state. Never claim a material, origin, certification, number, award, guarantee, free offer or superlative it does not state. Never write "best" or "made in", in any sense, unless that text uses those words.',
     'No emoji, markup, all-caps words, or stock phrases such as "look no further" or "must-have".',
     ...(seo.length === 0
       ? []

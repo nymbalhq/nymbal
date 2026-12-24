@@ -59,6 +59,7 @@ Return ONLY a JSON object with these four string fields, none of them blank:
 {"description": "...", "shortDescription": "...", "seoTitle": "...", "seoDescription": "..."}
 
 - Use only the facts stated. Never add a material, origin, certification, number, result or offer the facts do not state.
+- Never write "best" or "made in", in any sense, unless the facts use those words.
 - Write no more than the facts allow: one short paragraph is fine.
 - Plain text only, in the language of the product text. Keep any stated condition, such as refurbished or a flaw.
 - seoTitle: at most ${SEO_TITLE_MAX} characters, and it holds the product name exactly as given.
