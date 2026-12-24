@@ -87,6 +87,10 @@ jobs:
           name: build-output
       - name: Gate — lint, typecheck, census trend
         if: matrix.shard == 3
+        # Formatting is judged on a push to dev alone: main receives only what dev has judged. The base cannot tell the
+        # two apart, since after a release dev's old tip is an ancestor of main.
+        env:
+          GATE_FORMAT: ${{ github.event_name == 'push' && github.ref_name == 'dev' && 'on' || 'off' }}
         # Then each package's own typecheck script, whose settings differ from the root's; --no-bail names every red one.
         run: |
           pnpm exec tsx scripts/gate.ts --full --only "lint,typecheck,census trend" --no-build --base "$GATE_BASE"

@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { availableParallelism, loadavg } from 'node:os'
 import { dirname, matchesGlob, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -724,6 +726,38 @@ export function changedFiles(
   return [...new Set([...tracked, ...untracked])].sort()
 }
 
+/**
+ * Prettier's verdict on the files changed since `base`: their whole text, so a file's old shape is fixed by the change
+ * that touches it, and code nobody touched is left alone. .prettierignore holds; a deleted file and a link have no
+ * text of their own to judge. On a root commit every file would count as changed, so none is judged. CI sets
+ * GATE_FORMAT=off for every event but a push to dev, since main receives only what dev has judged.
+ */
+function formatCheckStep(root: string, base: string): number {
+  if (process.env.GATE_FORMAT === 'off') {
+    process.stdout.write('warning: formatting was not judged (GATE_FORMAT=off)\n')
+    return 0
+  }
+  if (base === emptyTree(root)) return 0
+  const files = changedFiles(root, base).filter((path) =>
+    lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile(),
+  )
+  if (files.length === 0) return 0
+  const prettier = createRequire(import.meta.url).resolve('prettier/bin/prettier.cjs')
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [prettier, '--list-different', '--ignore-unknown', '--', ...files],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  )
+  process.stdout.write(stderr)
+  const unformatted = lines(stdout)
+  if (unformatted.length > 0) {
+    process.stdout.write(
+      `${unformatted.map((path) => `not formatted: ${path}\n`).join('')}fix: pnpm exec prettier --write ${unformatted.map(shellWord).join(' ')}\n`,
+    )
+  }
+  return status === 0 ? 0 : 1
+}
+
 function isCensusFile(path: string): boolean {
   return TEST_FILE.test(path) && !EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
 }
@@ -1348,6 +1382,14 @@ export type RunRecord = LastRun & {
 }
 
 const SCRIPT = 'node_modules/.bin/tsx scripts/gate.ts'
+/**
+ * ESLint with its results kept between runs, for the plain gate. No rule here reads another file or a type, so a file's
+ * content decides its result. ESLint's own key leaves out the code of the installed plugins and parser: the directory
+ * is named by the installed lockfile and the configuration, and an install or a rule change starts an empty one.
+ */
+const CACHED_LINT =
+  'pnpm lint --cache --cache-strategy content --cache-location "reports/eslint-cache/$(cat eslint.config.js node_modules/.pnpm/lock.yaml | git hash-object --stdin)/"'
+
 /** The `test` script's filters (package.json), which the plain gate's `vitest related` run repeats. */
 const TEST_SCRIPT_FILTERS =
   "--project '!integration-*' --exclude 'packages/proof-kit/tests/services/**'"
@@ -1593,7 +1635,11 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
             ...buildNeeds,
           }
   const steps: StepSpec[] = [
-    { name: 'lint', command: 'pnpm lint' },
+    {
+      name: 'lint',
+      // Both verdicts in one run: an ESLint error does not hide an unformatted file.
+      command: `${full ? 'pnpm lint' : CACHED_LINT}; eslint=$?; ${SCRIPT} format-check ${base} && exit $eslint`,
+    },
     // Every mutate-set file has a ratchet entry and every entry names a file, before anything slow runs: a missing
     // entry found by gate:full's stryker step costs the whole run (two 16-minute runs on 2026-10-22). With the base,
     // a measured file changed without a change to its unit test prints a warning here; it does not fail the step.
@@ -2184,6 +2230,7 @@ async function main(argv: string[]): Promise<number> {
     // A step judges against the base the gate passed it, never one looked up again from origin/*.
     if (subBase === undefined) throw new Error(`usage: gate.ts ${subcommand} <base>`)
     const stepBase = resolveBase(root, subBase)
+    if (subcommand === 'format-check') return formatCheckStep(root, stepBase)
     if (subcommand === 'census-trend') return censusTrendStep(root, stepBase)
     if (subcommand === 'test-quality') {
       return testQualityStep(root, stepBase, Number(values.started ?? 0))

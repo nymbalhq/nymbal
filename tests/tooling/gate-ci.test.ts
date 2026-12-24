@@ -127,6 +127,8 @@ describe('AC-1: --only runs exactly the named steps, in plan order', () => {
         cwd: REPO,
         encoding: 'utf8',
         timeout: 60_000,
+        // Named, so a machine whose every slot is held by other worktrees does not refuse the gate first.
+        env: { ...process.env, NYMBAL_STACK_SLOT: '0' },
       },
     )
     const output = `${child.stdout}${child.stderr}`
@@ -371,21 +373,21 @@ describe('AC-8: an --only run is red when any selected step is skipped for a fai
   }> = [
     {
       why: 'NYMBAL_TEST_POSTGRES_URL unset under --services external',
-      args: ['--only', 'lint,integration-postgres', '--services', 'external'],
+      args: ['--only', 'typecheck,integration-postgres', '--services', 'external'],
       env: {},
       skipped: 'integration-postgres',
       detail: /NYMBAL_TEST_POSTGRES_URL/,
     },
     {
       why: 'the artefact missing under --no-build',
-      args: ['--only', 'lint,e2e astro', '--services', 'external', '--no-build'],
+      args: ['--only', 'typecheck,e2e astro', '--services', 'external', '--no-build'],
       env: { NYMBAL_TEST_POSTGRES_URL: CI_URL },
       skipped: 'e2e astro',
       detail: /artefact|artifact/i,
     },
     {
       why: 'a need that --only leaves out',
-      args: ['--only', 'lint,integration-postgres'],
+      args: ['--only', 'typecheck,integration-postgres'],
       env: {},
       skipped: 'integration-postgres',
       detail: /compose up/,
@@ -396,7 +398,7 @@ describe('AC-8: an --only run is red when any selected step is skipped for a fai
     'AC-8: one green step plus one skipped for $why exits non-zero',
     async ({ args, env, skipped, detail }, { expect }) => {
       const { code, output, steps } = await gateCli(repo, [...COMMON, ...args], env)
-      expect(stepNamed(steps, 'lint')?.status, output).toBe('ok')
+      expect(stepNamed(steps, 'typecheck')?.status, output).toBe('ok')
       const skip = stepNamed(steps, skipped)
       expect(skip?.status, output).toBe('skipped')
       expect(skip?.detail ?? '', output).toMatch(detail)
@@ -405,8 +407,12 @@ describe('AC-8: an --only run is red when any selected step is skipped for a fai
   )
 
   it('AC-8: one green step plus one idle skip (nothing to mutate) stays green', async () => {
-    const { code, output, steps } = await gateCli(repo, [...COMMON, '--only', 'lint,stryker'], {})
-    expect(stepNamed(steps, 'lint')?.status, output).toBe('ok')
+    const { code, output, steps } = await gateCli(
+      repo,
+      [...COMMON, '--only', 'typecheck,stryker'],
+      {},
+    )
+    expect(stepNamed(steps, 'typecheck')?.status, output).toBe('ok')
     expect(stepNamed(steps, 'stryker')?.status, output).toBe('skipped')
     expect(code, output).toBe(0)
   })

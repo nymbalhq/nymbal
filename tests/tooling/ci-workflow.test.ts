@@ -1550,6 +1550,21 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
   })
 })
 
+// main receives only what a push to dev has judged, and its range is a whole release, which holds files from before
+// the check.
+describe('CI judges formatting on a push to dev alone', () => {
+  it.each([
+    { label: 'a push to dev', github: DEV_PUSH, format: 'on' },
+    { label: 'a push to main', github: MAIN_PUSH, format: 'off' },
+    { label: 'a dispatch on dev', github: DEV_DISPATCH, format: 'off' },
+  ])('$label runs lint once with GATE_FORMAT $format, and no other step carries it', (event) => {
+    const runs = execute(loadWorkflow(WORKFLOW), event.github)
+    const lints = runs.filter((run) => /--only "lint,/.test(run.script))
+    expect(lints.map((run) => run.env.GATE_FORMAT)).toEqual([event.format])
+    expect(runs.filter((run) => run.env.GATE_FORMAT !== undefined)).toEqual(lints)
+  })
+})
+
 describe('AC-4: each shard uses the build artefact and full history', () => {
   it('AC-4: every gate-tests combination needs build, downloads build-output before its first gate.ts call, checks out with fetch-depth 0, and uploads reports/vitest.json as vitest-shard-<i> always, overwriting; the job keeps a timeout of at most 15 minutes and does not fail fast', () => {
     const ci = loadWorkflow(WORKFLOW)
