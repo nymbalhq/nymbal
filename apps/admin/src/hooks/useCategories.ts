@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { Category } from '@nymbalhq/types'
 import { useIntentWrites } from '@/hooks/useIntentWrites'
 import { api } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 const PATH = '/api/admin/categories'
 const REFRESH = [['categories']] as const
@@ -42,7 +43,7 @@ export function useCategories() {
   })
 }
 
-const pathOf = (id: string) => `${PATH}/${encodeURIComponent(id)}`
+const pathOf = (id: string) => urlPath`/api/admin/categories/${id}`
 
 export function useCreateCategory() {
   const { run, pending } = useIntentWrites(REFRESH)

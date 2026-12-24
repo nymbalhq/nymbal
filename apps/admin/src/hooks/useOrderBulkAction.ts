@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '@/lib/api'
 import type { OrderBulkAction } from '@/lib/order-bulk'
 import type { AdminOrder } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 export interface OrderBulkOutcome {
   succeeded: string[]
@@ -26,7 +27,7 @@ export function useOrderBulkAction() {
       setProgress({ done: 0, total })
       for (const [index, order] of orders.entries()) {
         try {
-          await api.post(`/api/admin/orders/${order.id}/${action}`)
+          await api.post(urlPath`/api/admin/orders/${order.id}/${action}`)
           outcome.succeeded.push(order.id)
         } catch (err) {
           outcome.failed.push({

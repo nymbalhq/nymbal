@@ -18,6 +18,7 @@ import {
 import { formatDate, formatRelative } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import type { NoteEntry } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 function NotesList({ notes }: { notes: NoteEntry[] }) {
   return (
@@ -302,7 +303,7 @@ function CustomerDetail({ id }: { id: string }) {
             <HistoryTab
               collection="customers"
               id={customer.id}
-              detailPath={`/api/admin/customers/${encodeURIComponent(customer.id)}`}
+              detailPath={urlPath`/api/admin/customers/${customer.id}`}
             />
           </div>
         </TabsContent>

@@ -8,6 +8,7 @@ import { useStoreCurrency } from '@/hooks/useMe'
 import { ApiError } from '@/lib/api'
 import { formatMoney } from '@/lib/money'
 import { tid } from '@/lib/testid'
+import { urlPath } from '@/lib/url-path'
 
 const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
@@ -46,7 +47,7 @@ function OrderCard({ orderNumber }: { orderNumber: string }) {
     <Card testId={testId}>
       <p className="flex flex-wrap items-baseline justify-between gap-2">
         <Link
-          to={`/orders/${encodeURIComponent(order.orderNumber)}`}
+          to={urlPath`/orders/${order.orderNumber}`}
           className="font-mono text-xs font-semibold text-blue-600 hover:underline"
           onClick={close}
         >
@@ -89,7 +90,7 @@ function CustomerCard({ id }: { id: string }) {
   return (
     <Card testId={testId}>
       <Link
-        to={`/customers/${encodeURIComponent(customer.id)}`}
+        to={urlPath`/customers/${customer.id}`}
         className="font-medium text-blue-600 hover:underline"
         onClick={close}
       >

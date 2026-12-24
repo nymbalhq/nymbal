@@ -39,6 +39,7 @@ import { tid } from '@/lib/testid'
 import { cn } from '@/lib/utils'
 import { paymentState, type OrderStatus, type PaymentState } from '@nymbalhq/types'
 import type { AdminOrder } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 const STATUS_FILTERS: { label: string; value: OrderStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -275,7 +276,7 @@ export function OrdersListPage() {
                   </TableCell>
                   <TableCell className="font-mono text-sm font-medium text-blue-600">
                     <Link
-                      to={`/orders/${order.orderNumber}`}
+                      to={urlPath`/orders/${order.orderNumber}`}
                       data-row-link
                       className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                     >
@@ -284,36 +285,36 @@ export function OrdersListPage() {
                   </TableCell>
                   <TableCell
                     className="text-zinc-600 cursor-pointer"
-                    onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                    onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                   >
                     <div className="truncate max-w-[180px]">{order.email}</div>
                   </TableCell>
-                  <TableCell onClick={() => navigate(`/orders/${order.orderNumber}`)}>
+                  <TableCell onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}>
                     <OrderStatusBadge status={order.status} />
                   </TableCell>
                   {/* From the stored amounts: a row a realtime event placed has no payment read yet. */}
                   <TableCell
                     className="text-sm text-zinc-600"
-                    onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                    onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                     data-testid={tid('orders', 'payment', order.orderNumber)}
                   >
                     {PAYMENT_LABELS[paymentState(order)]}
                   </TableCell>
                   <TableCell
                     className="text-center text-zinc-500"
-                    onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                    onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                   >
                     {order.lineItems.length}
                   </TableCell>
                   <TableCell
                     className="text-right font-mono text-sm"
-                    onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                    onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                   >
                     {formatMoney(order.totalMinor, order.currency)}
                   </TableCell>
                   <TableCell
                     className="text-right text-sm text-zinc-400"
-                    onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                    onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                   >
                     {formatRelative(order.createdAt)}
                   </TableCell>
@@ -330,7 +331,7 @@ export function OrdersListPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => navigate(`/orders/${order.orderNumber}`)}>
+                        <DropdownMenuItem onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}>
                           View details
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />

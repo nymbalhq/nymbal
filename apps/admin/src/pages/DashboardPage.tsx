@@ -13,6 +13,7 @@ import { tid } from '@/lib/testid'
 import { cn } from '@/lib/utils'
 import type { AgentSurfaceCapabilities, Order } from '@nymbalhq/types'
 import type { AgentsDashboard, InventoryRow } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 /** Live only while the realtime stream is confirmed, as the top bar's badge. */
 function LiveIndicator() {
@@ -358,7 +359,7 @@ export function DashboardPage() {
                       <tr
                         key={order.id}
                         className="cursor-pointer border-b border-zinc-50 last:border-0 hover:bg-zinc-50 transition-colors"
-                        onClick={() => navigate(`/orders/${order.orderNumber}`)}
+                        onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
                       >
                         <td className="px-4 py-2.5">
                           <span className="font-mono text-sm font-medium text-blue-600">

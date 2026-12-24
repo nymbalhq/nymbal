@@ -19,6 +19,7 @@ import { useGlobalSearch } from '@/hooks/useGlobalSearch'
 import { usePageCommands } from '@/hooks/usePageCommands'
 import { NAVIGATION_COMMANDS, matchCommands } from '@/lib/palette-commands'
 import { tid } from '@/lib/testid'
+import { urlPath } from '@/lib/url-path'
 
 type PaletteTab = 'search' | 'ask'
 
@@ -160,7 +161,7 @@ export function CommandPalette() {
                       <CommandItem
                         key={order.id}
                         value={`order-${order.orderNumber}`}
-                        onSelect={() => runCommand(() => navigate(`/orders/${order.orderNumber}`))}
+                        onSelect={() => runCommand(() => navigate(urlPath`/orders/${order.orderNumber}`))}
                       >
                         <ShoppingBag className="h-4 w-4 text-zinc-400 shrink-0" />
                         <div className="flex flex-col min-w-0">
@@ -182,7 +183,7 @@ export function CommandPalette() {
                         <CommandItem
                           key={product.id}
                           value={`product-${product.id}`}
-                          onSelect={() => runCommand(() => navigate(`/products/${product.slug}`))}
+                          onSelect={() => runCommand(() => navigate(urlPath`/products/${product.slug}`))}
                         >
                           <Package className="h-4 w-4 text-zinc-400 shrink-0" />
                           <div className="flex flex-col min-w-0">
@@ -205,7 +206,7 @@ export function CommandPalette() {
                         <CommandItem
                           key={customer.id}
                           value={`customer-${customer.id}`}
-                          onSelect={() => runCommand(() => navigate(`/customers/${customer.id}`))}
+                          onSelect={() => runCommand(() => navigate(urlPath`/customers/${customer.id}`))}
                         >
                           <Users className="h-4 w-4 text-zinc-400 shrink-0" />
                           <div className="flex flex-col min-w-0">

@@ -55,6 +55,7 @@ import type {
   OrderSource,
   OrderStatus,
 } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 /** No confirmation is due before payment, and a cancelled order was never paid: the server refuses both. */
 const NO_CONFIRMATION_DUE: readonly OrderStatus[] = ['pending', 'cancelled']
@@ -624,7 +625,7 @@ function OrderDetail({ orderNumber }: { orderNumber: string }) {
                 <HistoryTab
                   collection="orders"
                   id={order.id}
-                  detailPath={`/api/admin/orders/${encodeURIComponent(order.orderNumber)}`}
+                  detailPath={urlPath`/api/admin/orders/${order.orderNumber}`}
                 />
               </TabsContent>
             </Tabs>
@@ -648,7 +649,7 @@ function OrderDetail({ orderNumber }: { orderNumber: string }) {
                 </p>
                 {order.customerId && (
                   <Link
-                    to={`/customers/${order.customerId}`}
+                    to={urlPath`/customers/${order.customerId}`}
                     className="text-xs text-blue-600 hover:underline"
                   >
                     View customer →

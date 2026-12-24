@@ -36,6 +36,7 @@ import { slugify } from '@/lib/slug'
 import { tid } from '@/lib/testid'
 import { unreadLine, type UnreadEntry } from '@/lib/variant-entry'
 import type { ProductSnapshot, ProductStatus, Variant, ProductMedia } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
   name: '',
@@ -289,7 +290,7 @@ export function ProductEditPage() {
             return line === undefined ? [] : [{ ...entry, line, created: created.slug }]
           }),
         )
-        navigate(`/products/${created.slug}`)
+        navigate(urlPath`/products/${created.slug}`)
       } else if (existingProduct && pending) {
         await updateProduct.mutateAsync({
           id: existingProduct.id,
@@ -603,7 +604,7 @@ export function ProductEditPage() {
                   <HistoryTab
                     collection="products"
                     id={existingProduct.id}
-                    detailPath={`/api/admin/products/${encodeURIComponent(existingProduct.id)}`}
+                    detailPath={urlPath`/api/admin/products/${existingProduct.id}`}
                   />
                 </div>
               </TabsContent>

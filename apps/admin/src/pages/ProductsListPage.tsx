@@ -29,6 +29,7 @@ import { formatRelative } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import { cn } from '@/lib/utils'
 import type { ProductSnapshot, ProductStatus } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 const STATUS_FILTERS: { label: string; value: ProductStatus | 'all' }[] = [
   { label: 'All', value: 'all' },
@@ -161,7 +162,7 @@ export function ProductsListPage() {
             <>
               Duplicated as{' '}
               <Link
-                to={`/products/${outcome.copy.slug}`}
+                to={urlPath`/products/${outcome.copy.slug}`}
                 className="font-medium text-zinc-900 underline"
                 data-testid={tid('products', 'row', 'result', 'link')}
               >
@@ -223,7 +224,7 @@ export function ProductsListPage() {
                     className="cursor-pointer"
                     onClick={(e) => {
                       if ((e.target as Element).closest('a')) return
-                      navigate(`/products/${product.slug}`)
+                      navigate(urlPath`/products/${product.slug}`)
                     }}
                   >
                     <TableCell>
@@ -242,7 +243,7 @@ export function ProductsListPage() {
                     <TableCell>
                       <div>
                         <Link
-                          to={`/products/${product.slug}`}
+                          to={urlPath`/products/${product.slug}`}
                           data-row-link
                           className="block font-medium text-zinc-800 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                         >
@@ -290,7 +291,7 @@ export function ProductsListPage() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem
-                            onSelect={() => navigate(`/products/${product.slug}`)}
+                            onSelect={() => navigate(urlPath`/products/${product.slug}`)}
                             data-testid={tid('products', 'row', 'edit', product.id)}
                           >
                             Edit

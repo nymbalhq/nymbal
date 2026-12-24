@@ -13,6 +13,7 @@ import {
 import { formatDate } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import { checkLabel, deliveryWords, formatDuration, statusWords } from './words'
+import { urlPath } from '@/lib/url-path'
 
 /** Long unbroken text (a URL, an error) wraps inside its cell instead of widening the table. */
 const WRAPS = 'min-w-48 [overflow-wrap:anywhere]'
@@ -141,7 +142,7 @@ export function RunsTable({ runs }: { runs: HeartbeatRunRow[] }) {
                 <TableCell className="whitespace-nowrap">
                   {run.orderNumber !== undefined && (
                     <Link
-                      to={`/orders/${encodeURIComponent(run.orderNumber)}`}
+                      to={urlPath`/orders/${run.orderNumber}`}
                       data-testid={tid('heartbeat', 'run', run.id, 'order')}
                       className="text-blue-600 hover:underline"
                     >

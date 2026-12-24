@@ -11,6 +11,7 @@ import { formatMoney } from '@/lib/money'
 import { formatDate, formatRelative } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import { cn } from '@/lib/utils'
+import { urlPath } from '@/lib/url-path'
 
 export function CustomersListPage() {
   const navigate = useNavigate()
@@ -81,7 +82,7 @@ export function CustomersListPage() {
                     className="cursor-pointer"
                     onClick={(e) => {
                       if ((e.target as Element).closest('a')) return
-                      navigate(`/customers/${customer.id}`)
+                      navigate(urlPath`/customers/${customer.id}`)
                     }}
                   >
                     <TableCell>
@@ -91,7 +92,7 @@ export function CustomersListPage() {
                         </div>
                         <div>
                           <Link
-                            to={`/customers/${customer.id}`}
+                            to={urlPath`/customers/${customer.id}`}
                             data-row-link
                             className={cn(
                               'block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2',

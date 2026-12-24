@@ -1,6 +1,7 @@
-import { createBrowserRouter, redirect } from 'react-router'
+import { createBrowserRouter, redirect, type LoaderFunctionArgs } from 'react-router'
 import { isAuthenticated, onSessionLost, restoreSession } from '@/lib/auth'
-import { queryClient } from '@/lib/query-client'
+import { forgetSession } from '@/lib/forget-session'
+import { ADMIN_BASE, signInPath } from '@/lib/sign-in-target'
 import { AdminLayout } from '@/components/layout/AdminLayout'
 import { LoginPage } from '@/pages/LoginPage'
 import { DashboardPage } from '@/pages/DashboardPage'
@@ -28,11 +29,11 @@ let restoreAttempt: Promise<boolean> | null = null
  * The first protected route waits for one session restore from the refresh cookie before it renders; afterwards only
  * the token in memory counts, so a logout or a lost session is not restored behind the merchant's back.
  */
-async function authLoader() {
+async function authLoader({ request }: LoaderFunctionArgs) {
   if (isAuthenticated()) return null
   restoreAttempt ??= restoreSession()
   await restoreAttempt
-  return isAuthenticated() ? null : redirect('/login')
+  return isAuthenticated() ? null : redirect(signInPath(new URL(request.url)))
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -160,12 +161,11 @@ export const router: ReturnType<typeof createBrowserRouter> = createBrowserRoute
     },
   ],
   {
-    basename: '/admin',
+    basename: ADMIN_BASE,
   },
 )
 
 onSessionLost(() => {
-  // As logout does: the next sign-in must not see the lost session's cached data.
-  queryClient.clear()
-  void router.navigate('/login')
+  forgetSession()
+  void router.navigate(signInPath(router.state.location))
 })

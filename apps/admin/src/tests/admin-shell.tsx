@@ -223,8 +223,8 @@ export function fakeShellApi(seed: Partial<ShellData> = {}): ShellApi {
   return data
 }
 
-/** Holds every PATCH until `release`, as a slow server would; `waiting` counts those sent so far. */
-export function holdPatches() {
+/** Holds every PATCH (or `method`) until `release`, as a slow server would; `waiting` counts those sent so far. */
+export function holdPatches(method = 'PATCH') {
   const answer = globalThis.fetch
   let open!: () => void
   const released = new Promise<void>((resolve) => {
@@ -232,7 +232,7 @@ export function holdPatches() {
   })
   let waiting = 0
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
-    if ((init.method ?? 'GET').toUpperCase() === 'PATCH') {
+    if ((init.method ?? 'GET').toUpperCase() === method) {
       waiting += 1
       await released
     }

@@ -6,6 +6,7 @@ import type {
   ProposalView,
 } from '@nymbalhq/types'
 import { api, ApiError } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 type FrameData<E extends AssistantFrame['event']> = Extract<AssistantFrame, { event: E }>['data']
 
@@ -111,7 +112,7 @@ export const useAssistant = create<AssistantStore>((set, get) => {
 
   const stream = (id: number, issued: AssistantTurnIssued) => {
     const es = new EventSource(
-      `/api/admin/assistant/turns/${encodeURIComponent(issued.turnId)}/stream?ticket=${encodeURIComponent(issued.ticket)}`,
+      urlPath`/api/admin/assistant/turns/${issued.turnId}/stream?ticket=${issued.ticket}`,
     )
     source = es
     const live = () => source === es

@@ -3,6 +3,7 @@ import { api } from '@/lib/api'
 import { useIntentKey } from '@/hooks/useIntentKey'
 import type { Customer, Order } from '@nymbalhq/types'
 import type { CustomerStats, NoteEntry } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 interface CustomerFilters {
   q?: string | undefined
@@ -27,7 +28,7 @@ export function useCustomer(id: string) {
   return useQuery({
     queryKey: ['customers', 'detail', id],
     queryFn: () =>
-      api.get<{ customer: Customer; stats: CustomerStats }>(`/api/admin/customers/${id}`),
+      api.get<{ customer: Customer; stats: CustomerStats }>(urlPath`/api/admin/customers/${id}`),
     enabled: !!id,
   })
 }
@@ -35,7 +36,7 @@ export function useCustomer(id: string) {
 export function useCustomerOrders(id: string) {
   return useQuery({
     queryKey: ['customers', 'orders', id],
-    queryFn: () => api.get<Order[]>(`/api/admin/customers/${id}/orders`),
+    queryFn: () => api.get<Order[]>(urlPath`/api/admin/customers/${id}/orders`),
     enabled: !!id,
   })
 }
@@ -46,7 +47,7 @@ export function useSendVerification() {
   return useMutation({
     mutationFn: ({ customerId }: { customerId: string }) =>
       api.post<{ sent: boolean }>(
-        `/api/admin/customers/${customerId}/send-verification`,
+        urlPath`/api/admin/customers/${customerId}/send-verification`,
         undefined,
         { idempotencyKey },
       ),
@@ -64,7 +65,7 @@ export function useMarkVerified() {
   return useMutation({
     mutationFn: ({ customerId }: { customerId: string }) =>
       api.post<{ customer: Customer }>(
-        `/api/admin/customers/${customerId}/mark-verified`,
+        urlPath`/api/admin/customers/${customerId}/mark-verified`,
         undefined,
         { idempotencyKey },
       ),
@@ -82,7 +83,7 @@ export function useAddCustomerNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ customerId, body }: { customerId: string; body: string }) =>
-      api.post<{ note: NoteEntry }>(`/api/admin/customers/${customerId}/notes`, { body }),
+      api.post<{ note: NoteEntry }>(urlPath`/api/admin/customers/${customerId}/notes`, { body }),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['customers', 'detail', vars.customerId] })
     },

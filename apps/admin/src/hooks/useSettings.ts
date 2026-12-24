@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SettingsListing, SettingWriteResult } from '@nymbalhq/types'
 import { api } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 const fieldUrl = (slot: string, path: string) =>
-  `/api/admin/settings/${encodeURIComponent(slot)}/${encodeURIComponent(path)}`
+  urlPath`/api/admin/settings/${slot}/${path}`
 
 export function useSettings() {
   return useQuery({

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ProductSnapshot } from '@nymbalhq/types'
-import { fakeShellApi, renderAdminShell, type ShellApi } from '@/tests/admin-shell'
+import { fakeShellApi, holdPatches, renderAdminShell, type ShellApi } from '@/tests/admin-shell'
 import { polyfillRadix } from '@/tests/order-page'
 
 // A price or weight that cannot be read keeps the value before it, and the page says so in one announced line by its
@@ -213,10 +213,13 @@ describe('on a new product', () => {
       await user.click(screen.getByTestId('admin-product-tab-variants'))
       await user.click(await screen.findByRole('button', { name: /Add Variant/ }))
       await typeOver(user, boxes('price')[0]!, '1,200.00')
+      // Held, so the new product's page, which says nothing while it loads, is not reached before the look.
+      const create = holdPatches('POST')
       await press(user)
 
       const line = '"1,200.00" is not a price, so 0.00 was kept. Type 1200.00.'
       expect(said(), 'at the press').toEqual([line])
+      await create.release()
       await waitFor(() => expect(shell.path()).toBe('/products/teapot-2'))
       await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue('Teapot'))
       expect(said(), 'on the new product’s page').toEqual([line])
@@ -255,10 +258,12 @@ describe('on a new product', () => {
     const shell = await newProduct(user, 1)
     await typeOver(user, boxes('price')[0]!, '1,200.00')
     await typeOver(user, boxes('weight')[0]!, '300')
+    const create = holdPatches('POST')
     await user.click(saveButton())
 
     const line = '"1,200.00" is not a price, so 0.00 was kept. Type 1200.00.'
     expect(said(), 'at the press').toEqual([line])
+    await create.release()
     await waitFor(() => expect(shell.path()).toBe('/products/teapot-2'))
     await waitFor(() => expect(screen.getByTestId('admin-product-name')).toHaveValue('Teapot'))
     expect(said(), 'on the new product’s page').toEqual([line])
@@ -272,12 +277,14 @@ describe('on a new product', () => {
     await newProduct(user, 2)
     await typeOver(user, boxes('price')[0]!, '1,200.00')
     await typeOver(user, boxes('price')[1]!, '1,300.00')
+    const create = holdPatches('POST')
     await user.click(saveButton())
 
     expect(said()).toEqual([
       'Variant 1: "1,200.00" is not a price, so 0.00 was kept. Type 1200.00.',
       'Variant 2: "1,300.00" is not a price, so 0.00 was kept. Type 1300.00.',
     ])
+    await create.release()
     await waitFor(() =>
       expect(sent(api)).toMatchObject([{ variants: [{ priceMinor: 0 }, { priceMinor: 0 }] }]),
     )

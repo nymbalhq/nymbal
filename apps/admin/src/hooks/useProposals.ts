@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import type { ProposalPage, ProposalView } from '@nymbalhq/types'
 import { api } from '@/lib/api'
 import { useIntentKey } from '@/hooks/useIntentKey'
+import { urlPath } from '@/lib/url-path'
 
 export type ProposalTab = 'pending' | 'decided'
 
@@ -22,7 +23,7 @@ export function useProposals(status: ProposalTab) {
 export function useProposal(id: string, enabled: boolean) {
   return useQuery({
     queryKey: ['proposals', 'one', id],
-    queryFn: () => api.get<ProposalView>(`/api/admin/proposals/${encodeURIComponent(id)}`),
+    queryFn: () => api.get<ProposalView>(urlPath`/api/admin/proposals/${id}`),
     enabled,
   })
 }
@@ -43,7 +44,7 @@ export function useApproveProposal() {
   const [idempotencyKey, renewKey] = useIntentKey()
   return useMutation({
     mutationFn: (id: string) =>
-      api.post<ProposalView>(`/api/admin/proposals/${encodeURIComponent(id)}/approve`, undefined, {
+      api.post<ProposalView>(urlPath`/api/admin/proposals/${id}/approve`, undefined, {
         idempotencyKey,
       }),
     onSettled: () => {
@@ -59,7 +60,7 @@ export function useRejectProposal() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       api.post<ProposalView>(
-        `/api/admin/proposals/${encodeURIComponent(id)}/reject`,
+        urlPath`/api/admin/proposals/${id}/reject`,
         reason === '' ? {} : { reason },
         { idempotencyKey },
       ),

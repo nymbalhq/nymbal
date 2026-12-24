@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useIntentWrites } from '@/hooks/useIntentWrites'
 import { api } from '@/lib/api'
 import type { AdminPromotion } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 /** What a create sends: every field, a cleared one as null. An edit sends only the fields it changes. */
 export interface PromotionFields {
@@ -47,7 +48,7 @@ export function useUpdatePromotion() {
   const update = useCallback(
     (id: string, fields: Partial<PromotionFields>) =>
       run(id, (idempotencyKey) =>
-        api.patch<AdminPromotion>(`/api/admin/promotions/${encodeURIComponent(id)}`, fields, {
+        api.patch<AdminPromotion>(urlPath`/api/admin/promotions/${id}`, fields, {
           idempotencyKey,
         }),
       ),
@@ -61,7 +62,7 @@ export function useDeletePromotion() {
   const remove = useCallback(
     (id: string) =>
       run(id, (idempotencyKey) =>
-        api.delete<{ ok: true }>(`/api/admin/promotions/${encodeURIComponent(id)}`, {
+        api.delete<{ ok: true }>(urlPath`/api/admin/promotions/${id}`, {
           idempotencyKey,
         }),
       ),
