@@ -11,7 +11,9 @@ export function timed(check: HeartbeatResult['check']) {
   return (
     status: HeartbeatResult['status'],
     detail: string,
-    extra: Partial<Pick<HeartbeatResult, 'step' | 'orderNumber' | 'paymentId' | 'refund'>> = {},
+    extra: Partial<
+      Pick<HeartbeatResult, 'step' | 'orderNumber' | 'paymentId' | 'refund' | 'unsettled'>
+    > = {},
   ): HeartbeatResult => ({
     check,
     status,

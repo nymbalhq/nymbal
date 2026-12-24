@@ -189,7 +189,7 @@ Check the project without changing it: config, packages, command store, migratio
 
 ## `nymbal heartbeat`
 
-Check once that the store takes an order (placed and cancelled) and the saved card is charged and refunded
+Check once that the store takes an order (placed and cancelled), the saved card is charged and refunded, and no paid order is left pending
 
 ## `nymbal security:plan`
 

@@ -18,9 +18,17 @@ const SEVERITY: Record<Exclude<HeartbeatRun['status'], 'ok'>, NotificationSeveri
   provider_unreachable: 'critical',
   key_refused: 'critical',
   refund_failed: 'critical',
+  // Orders paid at the provider and pending here: money taken, nothing confirmed.
+  webhook_silent: 'critical',
   // A real order placed every run, or a card the issuer declined: to look at, not an outage.
   unrecognised: 'warning',
   card_refused: 'warning',
+}
+
+/** Where a check's status is raised otherwise. */
+const CHECK_SEVERITY: Partial<Record<HeartbeatRun['check'], Partial<typeof SEVERITY>>> = {
+  // The provider could not be asked about pending payments, which says nothing about money.
+  webhooks: { failed: 'warning' },
 }
 
 export function notificationFor(result: HeartbeatRun): HeartbeatResolve | RaiseInput {
@@ -32,7 +40,7 @@ export function notificationFor(result: HeartbeatRun): HeartbeatResolve | RaiseI
   return {
     ...said,
     title: `The ${result.check} check failed: ${result.status.replaceAll('_', ' ')}`,
-    severity: SEVERITY[result.status],
+    severity: CHECK_SEVERITY[result.check]?.[result.status] ?? SEVERITY[result.status],
     occurredAt: new Date(result.startedAt),
     data: {
       check: result.check,

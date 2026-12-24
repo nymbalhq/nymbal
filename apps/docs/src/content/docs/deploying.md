@@ -134,6 +134,18 @@ With `heartbeat.card.customer` and `heartbeat.card.paymentMethod` set, each run 
 `heartbeat.card.amountMinor` (100 by default, in the store's currency) and refunds it in full. On Stripe, use a card
 kept for this: create a customer, attach the card to it, and copy the `cus_…` and `pm_…` ids from the dashboard.
 
+Where your payments provider delivers webhooks (Stripe does), each run also asks it about the store's pending
+orders: the ones created 15 minutes to 24 hours ago, newest 50 first, and every order an earlier run found paid or
+could not ask about. An order the provider has been paid for and the store still holds as pending fails the run with
+`webhook_silent`: the shopper was charged, but the webhook that confirms the order did not arrive or was not applied.
+Fix the webhook endpoint, then replay the events from the provider's dashboard. If an order's history reads "captured
+payment not applied", refund it at the provider, then cancel the order. The run keeps failing until every order it named is no
+longer pending, or the provider says it is not paid: an order growing old does not clear it. A provider that cannot be
+asked within 30 s fails the run as well, raised as a warning; an order the provider will never know (one taken on keys
+you have since replaced) keeps it failing until you cancel the order. While one paid order keeps the alert firing, a
+further one is listed by the next runs and on the Heartbeat page but not pushed again, so settle each order a run names.
+Set `heartbeat.webhooks: false` to turn the check off.
+
 Run it on the store's host, from the project directory, with the server's environment (its `.env` or your host's
 variables), so it reaches the API on `127.0.0.1` and charges with the server's keys. Run it once by hand first:
 

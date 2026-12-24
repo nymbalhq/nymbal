@@ -16,6 +16,9 @@
 // methods do (SAVED_CARD_OUTCOMES); any other method is captured in full. A request carrying `restrictedKey` (an option)
 // is refused 403, and every request is kept in `received`, in arrival order.
 //
+// Started with no webhook URL it is a provider whose webhooks do not arrive: `deliver` then sends an intent's event late,
+// as a replay from the dashboard does. `unreadable` makes the read of one intent fail.
+//
 // Stripe takes ISK and UGX with two decimals that must be 00, so a create in either whose amount is not divisible by
 // 100 is refused.
 //
@@ -115,6 +118,8 @@ export async function startStripeFake(options = {}) {
   const signer = new Stripe(secretKey)
 
   const intents = new Map()
+  /** The intents whose read fails, each with the error's message. */
+  const unreadable = new Map()
   /** What has been refunded of each intent, in minor units. */
   const refunded = new Map()
   /** Each intent's refunds, oldest first, as `GET /v1/refunds` lists them (newest first). */
@@ -143,7 +148,7 @@ export async function startStripeFake(options = {}) {
   }
 
   /** Posts a signed `payment_intent.succeeded` for `intent`; the store's answer, or the reason none came. */
-  async function deliverSucceeded(intent) {
+  async function deliverSucceeded(intent, url, secret) {
     eventSeq += 1
     const payload = JSON.stringify({
       id: `evt_fake_${eventSeq}_${intent.id}`,
@@ -154,9 +159,9 @@ export async function startStripeFake(options = {}) {
       type: 'payment_intent.succeeded',
       data: { object: { ...intent } },
     })
-    const signature = signer.webhooks.generateTestHeaderString({ payload, secret: webhookSecret })
+    const signature = signer.webhooks.generateTestHeaderString({ payload, secret })
     try {
-      const answer = await fetch(webhookUrl, {
+      const answer = await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature },
         body: payload,
@@ -190,7 +195,7 @@ export async function startStripeFake(options = {}) {
     intent.status = 'succeeded'
     intent.amount_received = intent.amount
     if (webhookUrl !== undefined) {
-      const delivery = await deliverSucceeded(intent)
+      const delivery = await deliverSucceeded(intent, webhookUrl, webhookSecret)
       if (!delivery.ok) {
         sendJson(res, 502, {
           error: {
@@ -313,6 +318,11 @@ export async function startStripeFake(options = {}) {
         sendStripeError(res, 404, `No such payment_intent: '${retrieveMatch[1]}'`)
         return
       }
+      const fault = unreadable.get(intent.id)
+      if (fault !== undefined) {
+        sendJson(res, 500, { error: { type: 'api_error', message: fault } })
+        return
+      }
       sendJson(res, 200, intent)
       return
     }
@@ -419,6 +429,18 @@ export async function startStripeFake(options = {}) {
     port,
     url: `http://${urlHost}:${port}`,
     received,
+    unreadable(intentId, message) {
+      unreadable.set(intentId, message)
+    },
+    async deliver(intentId, to) {
+      const intent = intents.get(intentId)
+      if (intent?.status !== 'succeeded') {
+        throw new Error(
+          `stripe-api fake: ${intentId} is ${intent?.status ?? 'unknown'}, not succeeded`,
+        )
+      }
+      return deliverSucceeded(intent, to.url, to.secret)
+    },
     async close() {
       server.closeAllConnections()
       server.close()

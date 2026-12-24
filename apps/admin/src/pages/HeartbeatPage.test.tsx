@@ -272,6 +272,24 @@ describe('AC-2: every check, and every run', () => {
   })
 })
 
+describe('AC-8: the payment webhooks check', () => {
+  // Kills: the check and its failure shown as the keys the server writes, on its card or in its run's row.
+  it('AC-8: a webhook_silent run’s card is labelled Payment webhooks and reads Paid, not applied, and so does its row', async () => {
+    const last = run({ check: 'webhooks', status: 'webhook_silent' })
+    fakeApi({
+      report: report({ checks: [{ check: 'webhooks', last, lastOkAt: null }], runs: [last] }),
+    })
+    show()
+
+    const card = await find('check', 'webhooks')
+    const row = screen.getByTestId(id('run', last.id))
+    for (const shown of [card, row]) {
+      expect(textOf(shown)).toContain('Payment webhooks')
+      expect(statusIn(shown)).toEqual([{ status: 'webhook_silent', words: 'Paid, not applied' }])
+    }
+  })
+})
+
 describe('AC-3: a heartbeat that is off, has not run, or cannot be read', () => {
   it('AC-3: off with nothing recorded, the page says how to turn it on, not that no run was recorded, and still sends a test', async () => {
     const api = fakeApi({

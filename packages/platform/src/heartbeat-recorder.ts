@@ -8,6 +8,7 @@ import {
   type HeartbeatRun,
   type Logger,
   type NotificationsAdapter,
+  type Order,
 } from '@nymbalhq/types'
 import { createCommandStore, sqliteFile, type CommandStore } from './db/command-store.js'
 import { failureReason } from './db/query-error.js'
@@ -19,6 +20,7 @@ import {
   type InjectedAdapters,
 } from './adapters/registry.js'
 import { createHeartbeatRunRepository } from './repositories/heartbeat-run.js'
+import { createOrderRepository } from './repositories/order.js'
 import { createNotificationRepository } from './repositories/notification.js'
 import { createNotifier, outgoingText, type Notifier } from './notifications/notifier.js'
 import { loadBootSettings } from './settings/load.js'
@@ -53,8 +55,29 @@ export interface HeartbeatRecorder {
   notifier: Notifier
   /** Store mode: one row; direct mode: nothing. */
   recordRun(run: HeartbeatRun): Promise<void>
+  /**
+   * The payments the webhook check asks the provider about: the orders the newest `webhooks` run left unsettled that
+   * are still pending, at any age, then the newest 50 others that are pending, hold a payment intent, are not the
+   * heartbeat's own and were created 24 hours to 15 minutes before `now`. Direct mode, or a database error (which
+   * makes it direct): none.
+   */
+  pendingPayments(now: Date): Promise<PendingPayment[]>
   close(): Promise<void>
 }
+
+/** An order the webhook check asks the provider about. */
+export interface PendingPayment {
+  orderNumber: string
+  paymentIntentId: string
+  createdAt: string
+}
+
+const MINUTE_MS = 60_000
+/** A checkout younger than this may still be at the provider's payment page. */
+const PENDING_FROM_MS = 15 * MINUTE_MS
+const PENDING_TO_MS = 24 * 60 * MINUTE_MS
+const PENDING_LIMIT = 50
+const PENDING_PAGE = 100
 
 const OPEN_TIMEOUT_MS = 10_000
 const CLOSE_TIMEOUT_MS = 5_000
@@ -279,6 +302,54 @@ export async function openHeartbeatRecorder(
         await open.transaction((tx) => createHeartbeatRunRepository(open).insert(tx, run))
       } catch (error) {
         toDirect(error)
+      }
+    },
+    async pendingPayments(now) {
+      const open = store
+      if (open === undefined) return []
+      const orders = createOrderRepository(open)
+      const held = (order: Order | null): PendingPayment | undefined =>
+        order?.status === 'pending' && order.paymentIntentId !== null
+          ? {
+              orderNumber: order.orderNumber,
+              paymentIntentId: order.paymentIntentId,
+              createdAt: order.createdAt,
+            }
+          : undefined
+      try {
+        // In sequence: a Postgres transaction is one connection, which runs one query at a time.
+        return await open.read(async (tx) => {
+          const last = await createHeartbeatRunRepository(open).newestOf(tx, 'webhooks')
+          const found: PendingPayment[] = []
+          const seen = new Set<string>()
+          for (const orderNumber of last?.unsettled ?? []) {
+            if (seen.has(orderNumber)) continue
+            seen.add(orderNumber)
+            const followed = held(await orders.findByOrderNumber(tx, orderNumber))
+            if (followed !== undefined) found.push(followed)
+          }
+          const window = {
+            status: 'pending' as const,
+            from: new Date(now.getTime() - PENDING_TO_MS).toISOString(),
+            to: new Date(now.getTime() - PENDING_FROM_MS).toISOString(),
+          }
+          let others = 0
+          for (let offset = 0; others < PENDING_LIMIT; offset += PENDING_PAGE) {
+            const page = await orders.list(tx, { ...window, limit: PENDING_PAGE, offset })
+            for (const order of page) {
+              const other = held(order)
+              if (other === undefined || seen.has(other.orderNumber)) continue
+              found.push(other)
+              others += 1
+              if (others === PENDING_LIMIT) break
+            }
+            if (page.length < PENDING_PAGE) break
+          }
+          return found
+        })
+      } catch (error) {
+        toDirect(error)
+        return []
       }
     },
     async close() {

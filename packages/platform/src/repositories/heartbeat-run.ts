@@ -25,6 +25,8 @@ export interface HeartbeatRunRepository extends StoreRepository {
   listSince(tx: ReadTx, since: Date): Promise<HeartbeatRunRecord[]>
   /** The newest `limit` runs, by `startedAt` then `id`, newest first. */
   listNewest(tx: ReadTx, limit: number): Promise<HeartbeatRunRecord[]>
+  /** The newest run of `check`, by `startedAt` then `id`; null when it has none. */
+  newestOf(tx: ReadTx, check: HeartbeatRun['check']): Promise<HeartbeatRunRecord | null>
   /** Each check that has a run, by name: its newest run, and when its newest `ok` run started (null: never). */
   checks(
     tx: ReadTx,
@@ -115,6 +117,16 @@ export function createHeartbeatRunRepository(store: CommandStore): HeartbeatRunR
       const { db, t } = reads(tx)
       const rows = await db.select().from(t).orderBy(desc(t.startedAt), desc(t.id)).limit(limit)
       return rows.map((row) => toRecord(tx.kind, row))
+    },
+    async newestOf(tx, check) {
+      const { db, t } = reads(tx)
+      const [row] = await db
+        .select()
+        .from(t)
+        .where(eq(t.checkName, check))
+        .orderBy(desc(t.startedAt), desc(t.id))
+        .limit(1)
+      return row === undefined ? null : toRecord(tx.kind, row)
     },
     async checks(tx) {
       // A handful of checks, each read on the (check, started) index: its newest run, and its newest ok one.

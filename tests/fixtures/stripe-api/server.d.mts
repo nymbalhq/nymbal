@@ -26,6 +26,16 @@ export interface StripeFake {
   url: string
   /** Every request so far, in arrival order. */
   received: ReceivedRequest[]
+  /** From now on a read of the intent answers 500 with `message`. */
+  unreadable(intentId: string, message: string): void
+  /**
+   * Posts the intent's `payment_intent.succeeded` to `to.url`, signed with `to.secret`: the webhook that had not
+   * arrived. The store's answer; throws for an intent that has not succeeded.
+   */
+  deliver(
+    intentId: string,
+    to: { url: string; secret: string },
+  ): Promise<{ ok: boolean; status: number; body: string }>
   close(): Promise<void>
 }
 

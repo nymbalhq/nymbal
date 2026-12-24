@@ -17,6 +17,10 @@ const RESULTS = [
   { check: 'card', status: 'failed', severity: 'critical' },
   { check: 'card', status: 'refund_failed', severity: 'critical' },
   { check: 'card', status: 'card_refused', severity: 'warning' },
+  { check: 'webhooks', status: 'ok', severity: null },
+  { check: 'webhooks', status: 'webhook_silent', severity: 'critical' },
+  // The provider could not be asked, which says nothing about money: the card check's failed is the outage.
+  { check: 'webhooks', status: 'failed', severity: 'warning' },
 ] as const
 
 /** The fields of a result that are there only when set. */
@@ -31,7 +35,7 @@ const arbSet = fc.record(
 
 describe('AC-11: what a check’s result raises', () => {
   // Kills: a failure that raises nothing, a recovery said of a check that did not pass, a card that needs attention
-  // paged as an outage, and a notification with nothing to look up.
+  // paged as an outage, orders paid and left pending raised as a warning, and a notification with nothing to look up.
   it('AC-11: ok resolves the check’s key; every other status raises it once at its severity, with the detail as the summary and each set field in data', () => {
     fc.assert(
       fc.property(

@@ -883,6 +883,11 @@ export const heartbeatSchema = z.object({
       amountMinor: z.number().int().positive().default(100),
     })
     .prefault({}),
+  /**
+   * Asks the payments provider about the store's pending orders and fails when one is paid there: its webhook never
+   * arrived or was not applied. Runs only where the provider delivers webhooks.
+   */
+  webhooks: z.boolean().default(true),
 })
 
 /**

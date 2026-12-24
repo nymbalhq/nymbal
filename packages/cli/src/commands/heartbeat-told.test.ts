@@ -101,6 +101,8 @@ describe('AC-12: a payments outage reaches the channel in the run that meets it'
           card: { customer: 'cus_heartbeat', paymentMethod: 'pm_card_visa' },
           payments: stripeAt(port),
           notifications: webhookTo(inbox),
+          // The rows asked about are the store's and the card's.
+          heartbeat: { webhooks: false },
         },
         workspace('@nymbalhq/payments-stripe'),
       )

@@ -216,9 +216,11 @@ export {
   openHeartbeatRecorder,
   type HeartbeatRecorder,
   type OpenHeartbeatRecorderOptions,
+  type PendingPayment,
 } from './heartbeat-recorder.js'
 export {
   createNotifier,
+  outgoingText,
   type DeliveryReport,
   type Notifier,
   type NotifierDeps,

@@ -131,12 +131,36 @@ describe('AC-15: the heartbeat block', () => {
           }
           const read = parsed(block)
           expect(read.store).toEqual(block.store)
-          expect([read.card['customer'], read.card['paymentMethod']]).toEqual(card ?? [undefined, undefined])
+          expect([read.card['customer'], read.card['paymentMethod']]).toEqual(
+            card ?? [undefined, undefined],
+          )
         },
       ),
     )
     expect(refusedAt({}, false)).toEqual([])
     expect(refusedAt(undefined, false)).toEqual([])
     expect(parsed({}, false).card['amountMinor']).toBe(100)
+  })
+})
+
+describe('AC-6: heartbeat.webhooks', () => {
+  // Kills: the webhook check off unless a store asks for it, a store's false read as true, and a string that says
+  // "false" taken as on.
+  it('AC-6: is true when the block does not say, keeps the boolean given, and refuses anything else at its path', () => {
+    const read = (block: Record<string, unknown>, on = true) =>
+      (parsed(block, on) as unknown as Record<string, unknown>)['webhooks']
+
+    expect([read({ store: STORE }), read({}, false)]).toEqual([true, true])
+    for (const webhooks of [true, false]) {
+      expect(read({ store: STORE, webhooks })).toBe(webhooks)
+    }
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.constantFrom('true', 'false', 'yes'), fc.integer(), fc.constant(null)),
+        (webhooks) => {
+          expect(refusedAt({ store: STORE, webhooks })).toEqual(['heartbeat.webhooks'])
+        },
+      ),
+    )
   })
 })

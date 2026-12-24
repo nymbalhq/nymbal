@@ -21,6 +21,8 @@ export interface OrderSpec {
   refundedMinor?: number
   /** Where the order came from; the column's default when absent. */
   source?: OrderSource
+  /** The provider's intent for its payment; none when absent. */
+  paymentIntentId?: string
 }
 
 export interface WrittenOrder {
@@ -82,7 +84,7 @@ export async function insertOrders(
           currency: 'GBP',
           notes: '',
           metadata: {},
-          paymentIntentId: null,
+          paymentIntentId: spec.paymentIntentId ?? null,
           ...(spec.source !== undefined && { source: spec.source }),
           ...((spec.capturedMinor ?? 0) > 0 && {
             capture: {

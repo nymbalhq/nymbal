@@ -103,7 +103,8 @@ export default defineConfig({
 
   features: {
     staging: false,
-    // true needs a `heartbeat` block: the store check's address, and optionally a saved card to charge and refund.
+    // true needs a `heartbeat` block: the store check's address, and optionally a saved card to charge and refund. Its
+    // webhook check (heartbeat.webhooks, on by default) asks the payments provider about orders left pending.
     heartbeat: false,
   },
 

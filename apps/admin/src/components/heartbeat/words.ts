@@ -8,6 +8,7 @@ const STATUS_WORDS: Record<string, string> = {
   key_refused: 'Key refused',
   provider_unreachable: 'Provider unreachable',
   refund_failed: 'Refund failed',
+  webhook_silent: 'Paid, not applied',
 }
 
 /** A run's status in words; one this admin does not know, as the server wrote it. */
@@ -15,7 +16,11 @@ export function statusWords(status: string): string {
   return STATUS_WORDS[status] ?? status
 }
 
-const CHECK_LABELS: Record<string, string> = { store: 'Store check', card: 'Card check' }
+const CHECK_LABELS: Record<string, string> = {
+  store: 'Store check',
+  card: 'Card check',
+  webhooks: 'Payment webhooks',
+}
 
 export function checkLabel(check: string): string {
   return CHECK_LABELS[check] ?? check

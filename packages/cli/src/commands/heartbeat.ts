@@ -3,21 +3,28 @@ import {
   createLogger,
   failureReason,
   openHeartbeatRecorder,
+  outgoingText,
   resolveStorePayments,
   type DeliveryReport,
   type HeartbeatRecorder,
 } from '@nymbalhq/platform'
 import { ConfigError, errorText, type Address, type PaymentsAdapter } from '@nymbalhq/types'
 import { loadProject } from '../utils/project.js'
-import { runCardCheck, runStoreCheck, type HeartbeatResult } from '../heartbeat/index.js'
+import {
+  runCardCheck,
+  runStoreCheck,
+  runWebhookCheck,
+  type HeartbeatResult,
+} from '../heartbeat/index.js'
 import { notificationFor } from '../heartbeat/notify.js'
 import { timed } from '../heartbeat/result.js'
 
-// One heartbeat run, as cron runs it: the store check, then the card check when both card ids are set. A line per
-// check (stdout when ok, stderr when not); each result is recorded in the store's database and raised or resolved, so
-// the merchant is told when a check starts failing and when it recovers. Exit 0 when every check is ok, 1 when one
-// failed, 2 when the heartbeat is misconfigured or the store placed a real order for it. A misconfiguration found
-// once the store can be checked is refused last, after the store's result has been told.
+// One heartbeat run, as cron runs it: the store check, then the card check when both card ids are set, then the webhook
+// check where the payments provider delivers webhooks and the store's database can be read. A line per check (stdout
+// when ok, stderr when not); each result is recorded in the store's database and raised or resolved, so the merchant
+// is told when a check starts failing and when it recovers. Exit 0 when every check is ok, 1 when one failed, 2 when
+// the heartbeat is misconfigured or the store placed a real order for it. A misconfiguration found once the store can
+// be checked is refused last, after the store's result has been told.
 
 /** How long building the payments adapter may take: it reads the settings saved in the command store. */
 const PAYMENTS_BUILD_MS = 10_000
@@ -104,7 +111,7 @@ export const heartbeatCommand = defineCommand({
   meta: {
     name: 'heartbeat',
     description:
-      'Check once that the store takes an order (placed and cancelled) and the saved card is charged and refunded',
+      'Check once that the store takes an order (placed and cancelled), the saved card is charged and refunded, and no paid order is left pending',
   },
   async run() {
     const loaded = await loadProject().catch((err: unknown) => misconfigured(errorText(err)))
@@ -116,18 +123,22 @@ export const heartbeatCommand = defineCommand({
     }
     // Every outcome is a heartbeat line; a log line from building an adapter would only repeat one.
     const silent = createLogger({ level: 'silent', pretty: false })
-    const { store, card } = config.heartbeat
+    const { store, card, webhooks } = config.heartbeat
     const saved =
       card.customer !== undefined && card.paymentMethod !== undefined
         ? { customer: card.customer, paymentMethod: card.paymentMethod }
         : undefined
     let payments: PaymentsAdapter | undefined
     // Building the adapter reads the settings saved in the command store, which can be down while the store's API is
-    // up: that fails this run's card check. A ConfigError (a key set nowhere, the wrong secrets key) and a provider
-    // that cannot charge a saved card are misconfiguration: the card check does not run, and the run refuses last.
-    let unbuilt: HeartbeatResult | undefined
+    // up: that fails this run's card check, and leaves every lookup of the webhook check unread. A ConfigError (a key
+    // set nowhere, the wrong secrets key) is misconfiguration, refused last; so is a provider that cannot charge a
+    // saved card, which stops only the card check. With no card to charge it is built only once the store's result
+    // has been told, which never waits on it.
+    let unbuilt: string | undefined
+    let unbuiltCard: HeartbeatResult | undefined
+    let misconfiguredPayments: string | undefined
     let cardRefusal: string | undefined
-    if (saved !== undefined) {
+    const buildPayments = async () => {
       const finish = timed('card')
       try {
         payments = await bounded(
@@ -139,15 +150,30 @@ export const heartbeatCommand = defineCommand({
           }),
         )
       } catch (err) {
-        if (err instanceof ConfigError) {
-          cardRefusal = `the payments adapter for heartbeat.card is misconfigured: ${errorText(err)}`
-        } else {
-          unbuilt = finish('failed', `the payments adapter did not build: ${failureReason(err)}`)
+        if (err instanceof ConfigError) misconfiguredPayments = errorText(err)
+        else {
+          unbuilt = `the payments adapter did not build: ${oneLine(outgoingText(failureReason(err)))}`
+          unbuiltCard = finish('failed', unbuilt)
         }
       }
-      if (payments !== undefined && !payments.capabilities().includes('saved-card')) {
+    }
+    // Whether the provider would have delivered webhooks, built or not: native never does, and an injected adapter
+    // says so itself.
+    const deliversWebhooks = () => {
+      if (payments !== undefined) return payments.capabilities().includes('webhook')
+      const { provider } = config.commerce.payments
+      if (provider === 'native') return false
+      if (provider === 'custom') {
+        return loaded.adapters?.payments?.capabilities().includes('webhook') ?? true
+      }
+      return true
+    }
+    if (saved !== undefined) {
+      await buildPayments()
+      if (misconfiguredPayments !== undefined) {
+        cardRefusal = `the payments adapter for heartbeat.card is misconfigured: ${misconfiguredPayments}`
+      } else if (payments !== undefined && !payments.capabilities().includes('saved-card')) {
         cardRefusal = `heartbeat.card is set, but the payments provider ${payments.providerName} cannot charge a saved card`
-        payments = undefined
       }
     }
 
@@ -187,7 +213,7 @@ export const heartbeatCommand = defineCommand({
     if (saved !== undefined && cardRefusal === undefined) {
       cardCheck =
         payments === undefined
-          ? unbuilt
+          ? unbuiltCard
           : await runCardCheck(payments, {
               ...saved,
               amountMinor: card.amountMinor,
@@ -199,17 +225,57 @@ export const heartbeatCommand = defineCommand({
       await run.tell(cardCheck)
     }
 
+    // Asked only of a store whose orders can be read, and of a provider that would have delivered the webhooks. A
+    // provider that did not build is asked nothing: each of its lookups is unread for that reason.
+    let webhookCheck: HeartbeatResult | undefined
+    let webhookRefusal: string | undefined
+    if (webhooks && recorder.mode === 'store' && deliversWebhooks()) {
+      if (saved === undefined) await buildPayments()
+      if (misconfiguredPayments !== undefined) {
+        // With card ids set the card's refusal already names it.
+        if (saved === undefined) {
+          webhookRefusal = `the payments adapter for heartbeat.webhooks is misconfigured: ${misconfiguredPayments}`
+        }
+      } else if (deliversWebhooks()) {
+        const now = new Date()
+        const pending = await recorder.pendingPayments(now)
+        await run.sayDirect()
+        if (recorder.mode === 'store') {
+          const reason = new Error(unbuilt)
+          webhookCheck = await runWebhookCheck(
+            pending,
+            payments ?? { getPaymentIntent: () => Promise.reject(reason) },
+            {
+              // With the same `now` the window is the same: only an order settled since drops out.
+              stillPending: async () => {
+                const again = await recorder.pendingPayments(now)
+                return recorder.mode === 'store' ? again : undefined
+              },
+            },
+          )
+        }
+      }
+    }
+    if (webhookCheck !== undefined) {
+      await report(webhookCheck)
+      await run.tell(webhookCheck)
+    }
+
     await run.retries()
     await recorder.close()
 
     const refusals = [
       ...(cardRefusal === undefined ? [] : [cardRefusal]),
+      ...(webhookRefusal === undefined ? [] : [webhookRefusal]),
       ...(recorder.misconfigured === undefined
         ? []
         : [`commerce.notifications is misconfigured: ${recorder.misconfigured}`]),
     ]
     if (refusals.length > 0) return misconfigured(...refusals)
     if (storeCheck.status === 'unrecognised') process.exit(2)
-    process.exit(storeCheck.status === 'ok' && (cardCheck?.status ?? 'ok') === 'ok' ? 0 : 1)
+    const failing = [storeCheck, cardCheck, webhookCheck].some(
+      (result) => result !== undefined && result.status !== 'ok',
+    )
+    process.exit(failing ? 1 : 0)
   },
 })

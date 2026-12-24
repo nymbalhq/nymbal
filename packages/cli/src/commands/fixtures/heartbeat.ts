@@ -20,6 +20,8 @@ import { openRaw } from '../../../../platform/tests/support/raw.js'
 // database, so only the run delivers from it. Rows are read back on a connection of the test's.
 
 export const STRIPE_SECRET = 'sk_test_heartbeat_told'
+/** The secret Stripe signs its webhooks to the store with. */
+export const STRIPE_WEBHOOK_SECRET = 'whsec_heartbeat_stripe'
 /** The secret pushes are signed with, unless a case leaves it out. */
 export const PUSH_SECRET = 'whsec_heartbeat_told'
 
@@ -78,7 +80,7 @@ export const stripeAt = (port: number, secretKey: string | undefined = STRIPE_SE
   provider: 'stripe',
   config: {
     ...(secretKey !== undefined && { secretKey }),
-    webhookSecret: 'whsec_heartbeat_told',
+    webhookSecret: STRIPE_WEBHOOK_SECRET,
     host: '127.0.0.1',
     port,
     protocol: 'http',
@@ -87,18 +89,29 @@ export const stripeAt = (port: number, secretKey: string | undefined = STRIPE_SE
 
 export interface HeartbeatStore {
   port: number
+  /** Its project, and the SQLite file it serves from. */
+  project: StoreProject
+  db: string
   output(): string
   stop(): Promise<void>
 }
 
-/** The store the checks go to, up and answering; its project is one of `projects`, which the caller removes. */
-export async function startHeartbeatStore(projects: StoreProject[]): Promise<HeartbeatStore> {
+/**
+ * The store the checks go to, up and answering, on native commerce unless `options` says otherwise (`installed` holds
+ * the packages it names); its project is one of `projects`, which the caller removes.
+ */
+export async function startHeartbeatStore(
+  projects: StoreProject[],
+  options: HeartbeatOptions = {},
+  installed: Record<string, string> = {},
+): Promise<HeartbeatStore> {
   const port = await freePort()
-  const project = storeProject(heartbeatConfig(port))
+  const project = storeProject(heartbeatConfig(port, options), installed)
   projects.push(project)
+  const db = join(project.dir, 'nymbal.db')
   const child = spawn(process.execPath, [CLI_BIN, 'dev', '--api-only', '--port', String(port)], {
     cwd: project.dir,
-    env: cliEnv({ NYMBAL_SQLITE_PATH: join(project.dir, 'nymbal.db') }),
+    env: cliEnv({ NYMBAL_SQLITE_PATH: db }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''
@@ -120,7 +133,7 @@ export async function startHeartbeatStore(projects: StoreProject[]): Promise<Hea
     const up = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) })
       .then((r) => r.ok)
       .catch(() => false)
-    if (up) return { port, output: () => stripAnsi(out), stop }
+    if (up) return { port, project, db, output: () => stripAnsi(out), stop }
     if (gone || Date.now() > deadline) {
       await stop()
       throw new Error(`the heartbeat's store did not come up:\n${stripAnsi(out).slice(-3000)}`)
@@ -164,8 +177,10 @@ export function spawnHeartbeat(project: StoreProject, env: NodeJS.ProcessEnv) {
   let out = ''
   child.stdout?.on('data', (b: Buffer) => (out += b.toString()))
   child.stderr?.on('data', (b: Buffer) => (out += b.toString()))
-  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve))
   return {
+    /** Its exit code; null when a signal ended it. */
+    exited,
     output: () => stripAnsi(out),
     running: () => child.exitCode === null && child.signalCode === null,
     async stop() {

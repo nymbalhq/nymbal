@@ -42,7 +42,7 @@ export default defineConfig({
 | `http`                             | The API's port, CORS origins, the proxies in front (`trustedProxies`) and a client-address header (`clientIpHeader`).          |
 | `agents`                           | MCP and UCP, whether an agent's admin writes apply or wait as proposals, and what crawlers may read. See [Agents](../agents/). |
 | `events`, `deployment`, `features` | Event retention and archiving, the deployment strategy, optional features.                                                     |
-| `heartbeat`                        | What `nymbal heartbeat` checks once `features.heartbeat` is on: the address its store check uses, and the saved card it charges and refunds. See [Deploying](../deploying/#heartbeat). |
+| `heartbeat`                        | What `nymbal heartbeat` checks once `features.heartbeat` is on: the address its store check uses, the saved card it charges and refunds, and `webhooks` (on by default), which asks the payments provider about pending orders. See [Deploying](../deploying/#heartbeat). |
 | `nightShift`                       | Whether the nightly look at the store's figures runs (`enabled`, on by default), from what store time (`at`, `'03:00'`), and how many insights a night get AI guidance (`ai.maxInsightsPerNight`, 5; 0 turns it off). |
 
 `store.timezone` must be an IANA time zone, such as `Europe/London`, `America/New_York` or `UTC`; a name like

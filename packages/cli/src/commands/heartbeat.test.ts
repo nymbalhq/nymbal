@@ -200,14 +200,18 @@ describe('AC-13: nymbal heartbeat against the running local store', () => {
     RUN_MS,
   )
 
-  // Kills: payments resolved (and its provider's keys read or its process touched) on every run with no card set.
+  // Kills: payments resolved (and its provider's keys read or its process touched) on a run whose checks need none.
   it(
-    'AC-13: with no card ids, only the store line is printed and the project’s payments adapter is never used; with both ids the same adapter is charged',
+    'AC-13: with no card ids and the webhook check off, only the store line is printed and the project’s payments adapter is never used; with both ids the same adapter is charged',
     async () => {
       const write = (dir: string, marker: string, card: Record<string, string> | undefined) => {
         const config = heartbeatConfig(
           storePort,
-          { store: { email: HEARTBEAT, address: ADDRESS }, ...(card !== undefined && { card }) },
+          {
+            store: { email: HEARTBEAT, address: ADDRESS },
+            webhooks: false,
+            ...(card !== undefined && { card }),
+          },
           { payments: { provider: 'custom' } },
         )
         writeFileSync(
