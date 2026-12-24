@@ -1,6 +1,10 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { isMissingSettingsTable } from './load.js'
+import type { NymbalConfig } from '@nymbalhq/config'
+import type { AdapterSetting, Logger } from '@nymbalhq/types'
+import type { SettingRow } from '../repositories/settings.js'
+import { isMissingSettingsTable, settingValues, unusedSettings } from './load.js'
+import { fillFromSettings } from './resolve.js'
 
 // AC-5: a store from before the settings table boots with no settings on either dialect. drizzle-orm wraps a
 // node-postgres error in its own (message `Failed query: <sql>\nparams: <values>`, the driver's error as `cause`), while
@@ -80,5 +84,79 @@ describe('AC-5: a missing settings table is recognised raw or wrapped, on either
         },
       ),
     )
+  })
+})
+
+describe('a saved value the provider does not take from Settings', () => {
+  it('property: whatever ai.baseUrl an earlier release saved, the block keeps the address its config gives or none, and one warning names the config path and the clear command, never the address', () => {
+    const declared: AdapterSetting[] = [
+      { path: 'apiKey', label: 'API key', secret: true, optionalWith: 'baseUrl' },
+    ]
+    fc.assert(
+      fc.property(
+        fc.webUrl({ withQueryParameters: true }),
+        fc.option(fc.webUrl(), { nil: undefined }),
+        (saved, configured) => {
+          const block = {
+            apiKey: 'from-config',
+            ...(configured !== undefined && { baseUrl: configured }),
+          }
+          const row: SettingRow = {
+            slot: 'ai',
+            path: 'baseUrl',
+            plain: saved,
+            ciphertext: null,
+            iv: null,
+            tag: null,
+            keyId: null,
+            updatedAt: new Date(0),
+            updatedBy: null,
+          }
+          const warned: string[] = []
+          const logger = {
+            warn: (fields: unknown, message: string) =>
+              void warned.push(`${JSON.stringify(fields)} ${message}`),
+          } as unknown as Logger
+
+          const values = settingValues(
+            { commerce: { ai: { provider: 'openai', config: block } } } as unknown as NymbalConfig,
+            [{ slot: 'ai', provider: 'openai', declared }],
+            [row],
+            {},
+            logger,
+          )
+
+          expect(fillFromSettings('ai', block, declared, values, {})).toEqual(block)
+          expect(warned).toHaveLength(1)
+          expect(warned[0]).toContain('commerce.ai.config.baseUrl')
+          expect(warned[0]).toContain('nymbal secrets clear --slot ai --path baseUrl')
+          expect(warned[0]).not.toContain(saved)
+        },
+      ),
+    )
+  })
+
+  it('an encrypted row another provider saved is named with its clear command, and the notice never says to put it in nymbal.config.ts', () => {
+    const row: SettingRow = {
+      slot: 'email',
+      path: 'webhookSigningKey',
+      plain: null,
+      ciphertext: Buffer.from('sealed'),
+      iv: Buffer.alloc(12),
+      tag: Buffer.alloc(16),
+      keyId: 'k1',
+      updatedAt: new Date(0),
+      updatedBy: null,
+    }
+    const declared: AdapterSetting[] = [{ path: 'apiKey', label: 'API key', secret: true }]
+
+    const [notice, ...rest] = unusedSettings({ slot: 'email', provider: 'resend', declared }, [row])
+
+    expect(rest).toEqual([])
+    expect(notice?.path).toBe('webhookSigningKey')
+    expect(notice?.detail).toContain('the saved value is not used')
+    expect(notice?.detail).toContain('nymbal secrets clear --slot email --path webhookSigningKey')
+    expect(notice?.detail).not.toContain('nymbal.config.ts')
+    expect(notice?.detail).not.toContain('commerce.email.config')
   })
 })

@@ -330,7 +330,7 @@ describe(
       expect(changedPaths(before, listing(dir))).toEqual([])
     })
 
-    it("AC-3: `add ai anthropic --no-install` sets commerce.ai to { provider: 'anthropic' } alone, appends one ANTHROPIC_API_KEY line under its label, and names the setting with no env in Next: as set in the admin's Settings", async () => {
+    it("AC-3: `add ai anthropic --no-install` sets commerce.ai to { provider: 'anthropic' } alone, appends one ANTHROPIC_API_KEY line under its label, and Next: offers the key alone to the admin's Settings, never baseUrl", async () => {
       const dir = projectFrom('ai-run')
       const before = listing(dir)
       const exampleBefore = read(dir, '.env.example')
@@ -350,7 +350,7 @@ describe(
         'ANTHROPIC_API_KEY=',
       ])
       expect(run.out).toContain("set ANTHROPIC_API_KEY in .env or in the admin's Settings")
-      expect(run.out).toMatch(/set (\S+\.)?baseUrl in the admin's Settings/)
+      expect(run.out).not.toContain('baseUrl')
     })
   },
 )
@@ -407,6 +407,27 @@ describe('AC-4: nymbal add <package> for a third-party adapter', { timeout: 30_0
     expect(added.filter((l) => /^#\s*ACME_SEARCH_REGION=$/.test(l))).toHaveLength(1)
     expect(added.filter((l) => l.startsWith('ACME_SEARCH_REGION='))).toEqual([])
     expect(run.out).toContain("set ACME_SEARCH_KEY in .env or in the admin's Settings")
+  })
+
+  it("a setting that names no variable is left out of .env.example and Next: says to set it in the admin's Settings", async () => {
+    const dir = projectFrom('package-no-env')
+    writeModule(
+      dir,
+      '@acme/nymbal-no-env',
+      [
+        "export const slot = 'search'",
+        "export const provider = 'acme-no-env'",
+        "export const settings = [{ path: 'token', label: 'Acme token', secret: true }]",
+        'export function createAdapter() {}',
+      ].join('\n'),
+    )
+    const exampleBefore = read(dir, '.env.example')
+
+    const run = await nymbalAdd(dir, ['@acme/nymbal-no-env'], { install: false })
+
+    expect(run.code, run.out).toBe(0)
+    expect(run.out).toContain("set token in the admin's Settings (Acme token)")
+    expect(read(dir, '.env.example')).toBe(exampleBefore)
   })
 
   it.each([

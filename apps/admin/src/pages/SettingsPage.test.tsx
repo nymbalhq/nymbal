@@ -4,7 +4,8 @@ import type { SettingsListing } from '@nymbalhq/types'
 import { renderWithProviders } from '@/tests/render'
 import { SettingsPage } from './SettingsPage'
 
-// A field's save sends one PUT however fast it is clicked, and a refused PUT's message is shown on the page.
+// A field's save sends one PUT however fast it is clicked, a refused PUT's message is shown on the page, and a field
+// the config or the environment sets has no input.
 
 const LISTING: SettingsListing = {
   slots: [
@@ -19,6 +20,15 @@ const LISTING: SettingsListing = {
           state: 'unset',
           source: null,
           updatedAt: null,
+        },
+        {
+          path: 'model',
+          label: 'Model',
+          secret: false,
+          state: 'set',
+          source: 'config',
+          updatedAt: null,
+          value: 'claude-from-config',
         },
       ],
     },
@@ -101,5 +111,15 @@ describe('Settings save', () => {
     expect(alert.textContent).toBe(message)
     expect(alert.textContent).not.toContain('abc1234')
     expect(screen.queryByTestId('settings-restart-note')).toBeNull()
+  })
+
+  it('a field the config sets reads "Set by environment" and offers no input, beside a field Settings may set', async () => {
+    fakeApi(() => json({}))
+    renderWithProviders(<SettingsPage />)
+    await screen.findByTestId('settings-input-ai-apiKey')
+
+    expect(screen.getByTestId('settings-state-ai-model').textContent).toBe('Set by environment')
+    expect(screen.queryByTestId('settings-input-ai-model')).toBeNull()
+    expect(screen.queryByTestId('settings-save-ai-model')).toBeNull()
   })
 })

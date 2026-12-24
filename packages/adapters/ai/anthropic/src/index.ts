@@ -13,10 +13,9 @@ export const provider = 'anthropic'
 
 export { createAnthropicAiAdapter, type AnthropicAiAdapterConfig }
 
-/** The fields the admin's Settings may fill when the config (and, for the key, ANTHROPIC_API_KEY) leaves them unset. */
+/** The fields the admin's Settings may fill: the API key alone, so no saved value can send it to another host. */
 export const settings: AdapterSetting[] = [
   { path: 'apiKey', label: 'API key', secret: true, env: 'ANTHROPIC_API_KEY' },
-  { path: 'baseUrl', label: 'API base URL', secret: false },
 ]
 
 /**

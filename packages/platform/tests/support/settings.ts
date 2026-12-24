@@ -164,7 +164,7 @@ export function stripeBlock(stub: Stub, extra: Record<string, unknown> = {}) {
   }
 }
 
-/** An Anthropic ai block whose declared `baseUrl` is `stub`. */
+/** An Anthropic ai block whose `baseUrl` is `stub`. */
 export function anthropicBlock(stub: Stub, extra: Record<string, unknown> = {}) {
   return { provider: 'anthropic', config: { baseUrl: stub.url, ...extra } }
 }

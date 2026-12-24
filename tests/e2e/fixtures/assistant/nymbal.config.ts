@@ -1,6 +1,6 @@
 import { env } from '@nymbalhq/config'
 
-// The assistant store: the repository root's config with `ai` on Anthropic, its declared `baseUrl` the scripted provider
+// The assistant store: the repository root's config with `ai` on Anthropic, its `baseUrl` the scripted provider
 // stand-in the journey starts (NYMBAL_E2E_AI_BASE_URL) and its key the journey's ANTHROPIC_API_KEY. `nymbal dev --api-only`
 // runs from this directory, seeding the demo store, on a port and database of the journey's own
 // (tests/e2e/journeys/admin/assistant.spec.ts), never 3001.

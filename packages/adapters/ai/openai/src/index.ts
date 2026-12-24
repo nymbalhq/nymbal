@@ -17,7 +17,10 @@ export const provider = 'openai'
 
 export { createOpenAiAdapter, DEFAULT_BASE_URL, type OpenAiAdapterConfig }
 
-/** The fields the admin's Settings may fill when the config (and, for the key, OPENAI_API_KEY) leaves them unset. */
+/**
+ * The fields the admin's Settings may fill: the API key alone, so no saved value can send it to another host. A server
+ * at the config's `baseUrl` may take no key.
+ */
 export const settings: AdapterSetting[] = [
   {
     path: 'apiKey',
@@ -26,7 +29,6 @@ export const settings: AdapterSetting[] = [
     env: 'OPENAI_API_KEY',
     optionalWith: 'baseUrl',
   },
-  { path: 'baseUrl', label: 'API base URL', secret: false },
 ]
 
 /**
