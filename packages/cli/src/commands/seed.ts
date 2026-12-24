@@ -1,4 +1,5 @@
 import { defineCommand } from 'citty'
+import { exitOnConfigError } from '../utils/config-error.js'
 import { loadProject } from '../utils/project.js'
 import { createPlatform, resolveChoice, resolvePrimitives, runSeed } from '@nymbalhq/platform'
 import { getCliVersion } from '../utils/version.js'
@@ -40,12 +41,14 @@ export const seedCommand = defineCommand({
         logger: platform.logger,
         version: getCliVersion(),
         ...(args.localImages && { media: platform.media }),
-      })
+      }).catch(exitOnConfigError)
       // eslint-disable-next-line no-console
       console.log(
-        result.alreadySeeded
-          ? '✓ demo content already present, nothing to seed'
-          : `✓ seeded ${result.products} products across ${result.categories} categories`,
+        !result.alreadySeeded
+          ? `✓ seeded ${result.products} products across ${result.categories} categories`
+          : result.live
+            ? "✓ demo content already present, nothing to seed; the admin's password was not changed: change it while signed in as the admin, on the storefront's /account/profile"
+            : '✓ demo content already present, nothing to seed',
       )
       // Seed fills only the native index; a package's index is filled by a replay.
       const search = config.commerce.search

@@ -2,7 +2,8 @@ import { resolve } from 'node:path'
 import { defineCommand } from 'citty'
 import pc from 'picocolors'
 import { KNOWN_PROVIDERS, type NymbalConfig } from '@nymbalhq/config'
-import { ConfigError, type CommerceSlot } from '@nymbalhq/types'
+import type { CommerceSlot } from '@nymbalhq/types'
+import { exitOnConfigError } from '../utils/config-error.js'
 import { loadProject } from '../utils/project.js'
 import {
   createApp,
@@ -123,13 +124,6 @@ export function devListenHost(config: NymbalConfig, env: NodeJS.ProcessEnv): str
   const host = config.http.host
   if (host !== WILDCARD_HOST) return host
   return resolveAuthSecret(config, env).source === 'default' ? LOOPBACK_HOST : host
-}
-
-/** A config mistake is the store developer's to fix: its message says how, a stack would bury it. */
-function exitOnConfigError(error: unknown): never {
-  if (!(error instanceof ConfigError)) throw error
-  process.stderr.write(`${pc.red(`${error.message} [${error.code}]`)}\n`)
-  process.exit(1)
 }
 
 function exitOnMailpitError(error: unknown): never {
@@ -266,7 +260,7 @@ export const devCommand = defineCommand({
           logger: platform.logger,
           version,
           search: app.adapters.search,
-        })
+        }).catch(exitOnConfigError)
       }
     }
 

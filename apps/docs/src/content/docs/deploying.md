@@ -42,8 +42,11 @@ user with `nymbal start` as its command. `--tag` names the image; arguments afte
 | `PORT`                                                                 | Optional: the port to listen on (default 3001).                        |
 
 Run `nymbal migrate` (and, for demo content, `nymbal seed`) against the database before the first start, or start with
-`--migrate` on a single host. `GET /ready` answers 200 while the store takes traffic, and 503 while it drains or a
-store it depends on is down. On `SIGTERM` the store stops taking new requests, finishes the ones in flight, and exits 0.
+`--migrate` on a single host. `nymbal seed` also creates the first admin: set `NYMBAL_ADMIN_EMAIL` and
+`NYMBAL_ADMIN_PASSWORD` on the host before you run it, since with `NODE_ENV=production`, or a `NYMBAL_PUBLIC_URL` on a
+host other than this machine, it refuses to run without a password of your own. `GET /ready` answers 200 while the store
+takes traffic, and 503 while it drains or a store it depends on is down. On `SIGTERM` the store stops taking new
+requests, finishes the ones in flight, and exits 0.
 
 ## Fly and Railway
 
@@ -53,9 +56,10 @@ npx nymbal deploy railway --dry-run
 ```
 
 Each writes the platform's file (`fly.toml` or `railway.json`: the Dockerfile build, a migrate step before each
-release, the `/ready` health check, the drain time) and prints the steps it would run: the app, its Postgres and
-Redis, the secrets from your `.env`, and the deploy. Without `--dry-run` it runs them with `flyctl` or `railway`, which
-must be installed and logged in. Set your Stripe keys on the platform yourself, as its secrets.
+release, the `/ready` health check, the drain time) and prints the steps it would run: the app, its Postgres and Redis,
+the secrets and the admin's email and password from your `.env`, and the deploy. Without `--dry-run` it runs them with
+`flyctl` or `railway`, which must be installed and logged in. Set your Stripe keys on the platform yourself, as its
+secrets.
 
 ## Behind a proxy
 

@@ -25,9 +25,13 @@ const FROM_ENV = '<from .env>'
 /** One argument of a step: quoted, a `KEY=<from .env>` (whose placeholder holds a space), or a plain word. */
 const STEP_ARGUMENT = /'[^']*'|\S*<from \.env>|\S+/g
 const FROM_ENV_KEY = /([A-Z][A-Z0-9_]*)=<from \.env>/g
+/** What `nymbal seed`, run on the host, makes the first admin from. */
+const ADMIN_ENV = ['NYMBAL_ADMIN_EMAIL', 'NYMBAL_ADMIN_PASSWORD'] as const
 /** What a store does about a variable a step takes from .env and .env lacks. */
 const MAKE_IT: Readonly<Record<string, string>> = {
   NYMBAL_JWT_SECRET: 'add one made by `openssl rand -base64 32`',
+  NYMBAL_ADMIN_EMAIL: "the first admin's sign-in, which `nymbal seed` creates",
+  NYMBAL_ADMIN_PASSWORD: 'add one made by `openssl rand -base64 24`',
   [ORIGIN_SECRET_ENV]: 'nymbal security:apply creates it once the zone holds its rule',
   [LEGACY_REMOTE_SECRET_ENV]:
     "set it to the secret the old platform's endpoint expects, at least 32 characters (`openssl rand -base64 32`)",
@@ -145,6 +149,7 @@ export function flyRecipe(project: DeployProject): { file: string; toml: string;
         ]
       : []),
     `flyctl secrets set NYMBAL_SECRETS_KEY=${FROM_ENV} --app ${name} --stage`,
+    ...ADMIN_ENV.map((key) => `flyctl secrets set ${key}=${FROM_ENV} --app ${name} --stage`),
     ...(jwtFromEnv(config)
       ? [`flyctl secrets set NYMBAL_JWT_SECRET=${FROM_ENV} --app ${name} --stage`]
       : []),
@@ -197,6 +202,7 @@ export function railwayRecipe(project: DeployProject): {
       ? `railway variables ${service} --set NYMBAL_PUBLIC_URL=${FROM_ENV}`
       : `railway variables ${service} --set 'NYMBAL_PUBLIC_URL=https://\${{RAILWAY_PUBLIC_DOMAIN}}'`,
     `railway variables ${service} --set NYMBAL_SECRETS_KEY=${FROM_ENV}`,
+    ...ADMIN_ENV.map((key) => `railway variables ${service} --set ${key}=${FROM_ENV}`),
     ...(jwtFromEnv(config)
       ? [`railway variables ${service} --set NYMBAL_JWT_SECRET=${FROM_ENV}`]
       : []),

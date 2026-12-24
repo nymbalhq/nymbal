@@ -1,24 +1,13 @@
-import { TRUSTED_PROXIES_ENV, resolveTrustedProxies, type NymbalConfig } from '@nymbalhq/config'
+import {
+  TRUSTED_PROXIES_ENV,
+  isPublicOrigin,
+  resolveTrustedProxies,
+  type NymbalConfig,
+} from '@nymbalhq/config'
 import type { DiagnosisCheck, DiagnosisReport } from '@nymbalhq/platform'
 import { ConfigError, type NetworkSource, type ResolvedNetwork } from '@nymbalhq/types'
 
 const NAME = 'trust proxy'
-
-/** Whether `value` is an http(s) origin on a host other than this machine: one a reverse proxy may sit in front of. */
-function isPublicOrigin(value: string | undefined): boolean {
-  if (value === undefined || value.trim() === '') return false
-  try {
-    const { protocol, hostname } = new URL(value.trim())
-    if (protocol !== 'http:' && protocol !== 'https:') return false
-    return !(
-      hostname === 'localhost' ||
-      hostname === '[::1]' ||
-      /^127(\.\d{1,3}){3}$/.test(hostname)
-    )
-  } catch {
-    return false
-  }
-}
 
 function from(source: NetworkSource): string {
   if (source.kind === 'default') return 'the default'

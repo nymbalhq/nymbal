@@ -11,12 +11,17 @@ import type {
   Role,
   SearchAdapter,
 } from '@nymbalhq/types'
-import type { NymbalConfig } from '@nymbalhq/config'
+import { PUBLIC_URL_ENV, isPublicOrigin, type NymbalConfig } from '@nymbalhq/config'
 import { rawClients, type CommandStore } from '../db/command-store.js'
 import { createCategoryRepository } from '../db/repositories/categories.js'
 import { createProductRepository } from '../db/repositories/products.js'
 import { createEventBuilder } from '../events/builder.js'
-import { EVT_CATEGORY_CREATED, EVT_PRODUCT_CREATED, EVT_CUSTOMER_CREATED } from '@nymbalhq/types'
+import {
+  ConfigError,
+  EVT_CATEGORY_CREATED,
+  EVT_PRODUCT_CREATED,
+  EVT_CUSTOMER_CREATED,
+} from '@nymbalhq/types'
 import * as sqliteSchema from '../db/schema/sqlite.js'
 import * as postgresSchema from '../db/schema/postgres.js'
 import { seedCategories, seedImage, seedProducts, type SeedProduct } from './data.js'
@@ -47,6 +52,33 @@ export interface SeedResult {
   admins: number
   /** True when any demo row was already in the command store, so nothing was inserted. */
   alreadySeeded: boolean
+  /** True when the store is in production or has a public NYMBAL_PUBLIC_URL, where the admin password matters. */
+  live: boolean
+}
+
+const ADMIN_PASSWORD_ENV = 'NYMBAL_ADMIN_PASSWORD'
+/** Published in this source, so an admin holding it is open to anyone. */
+const DEV_ADMIN_PASSWORD = 'nymbal-admin-dev'
+
+/**
+ * A store in production, or one whose NYMBAL_PUBLIC_URL is a public origin, is reachable by others, so an admin there
+ * must not hold the published development password. `nymbal start` sets NODE_ENV but `nymbal seed` may run without it.
+ */
+function isLiveStore(env: NodeJS.ProcessEnv): boolean {
+  return env['NODE_ENV'] === 'production' || isPublicOrigin(env[PUBLIC_URL_ENV])
+}
+
+function assertSeedAdminPassword(env: NodeJS.ProcessEnv): void {
+  if (!isLiveStore(env)) return
+  const password = env[ADMIN_PASSWORD_ENV]
+  if (password !== undefined && password.trim() !== '' && password !== DEV_ADMIN_PASSWORD) return
+  throw new ConfigError(
+    `${ADMIN_PASSWORD_ENV} is not set to a password of your own, so nothing was seeded; set it (and NYMBAL_ADMIN_EMAIL) for the store's admin, then run the seed again.`,
+    {
+      code: 'config.production_default_admin_password',
+      context: { variable: ADMIN_PASSWORD_ENV },
+    },
+  )
 }
 
 async function insertVariants(
@@ -245,8 +277,18 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
   const adminEmail = process.env['NYMBAL_ADMIN_EMAIL'] ?? 'admin@nymbal.local'
   if (await demoRowsPresent(commandStore, [demoEmail, adminEmail])) {
     logger.info({}, 'Demo content already present, seed skipped')
-    return { categories: 0, products: 0, variants: 0, customers: 0, admins: 0, alreadySeeded: true }
+    return {
+      categories: 0,
+      products: 0,
+      variants: 0,
+      customers: 0,
+      admins: 0,
+      alreadySeeded: true,
+      live: isLiveStore(process.env),
+    }
   }
+  // After the skip above, so a store seeded earlier re-runs cleanly; before any insert, so a refusal writes nothing.
+  assertSeedAdminPassword(process.env)
 
   const now = new Date()
 
@@ -329,7 +371,7 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
   await insertCustomer(commandStore, demoCustomer)
 
   // Admin user — email and password from env, defaults for dev
-  const adminPassword = process.env['NYMBAL_ADMIN_PASSWORD'] ?? 'nymbal-admin-dev'
+  const adminPassword = process.env[ADMIN_PASSWORD_ENV] ?? DEV_ADMIN_PASSWORD
   const adminRoles: Role[] = ['admin']
   const adminCustomer = {
     id: uuidv7(),
@@ -429,7 +471,9 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
   logger.info({ adminEmail }, 'Admin user seeded')
   if (!process.env['NYMBAL_ADMIN_EMAIL']) {
     console.log(
-      `Admin seeded: ${adminEmail} / ${adminPassword} (change NYMBAL_ADMIN_PASSWORD to override)`,
+      adminPassword === DEV_ADMIN_PASSWORD
+        ? `Admin seeded: ${adminEmail} / ${adminPassword} (change ${ADMIN_PASSWORD_ENV} to override)`
+        : `Admin seeded: ${adminEmail}, with the password ${ADMIN_PASSWORD_ENV} holds`,
     )
   }
 
@@ -464,5 +508,6 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
     customers: 1,
     admins: 1,
     alreadySeeded: false,
+    live: isLiveStore(process.env),
   }
 }

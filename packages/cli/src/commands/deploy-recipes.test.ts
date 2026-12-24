@@ -334,6 +334,36 @@ describe('AC-10: the recipes list the platform proxy', () => {
   })
 })
 
+describe('the first admin', () => {
+  it('each recipe sets NYMBAL_ADMIN_EMAIL and NYMBAL_ADMIN_PASSWORD from .env as platform secrets, once each and before its deploy step, and neither file names them', () => {
+    fc.assert(
+      fc.property(appName, (name) => {
+        const root = projectDir(name)
+        const fly = flyRecipe({ name, root, config })
+        const railway = railwayRecipe({ name, root, config })
+        const beforeDeploy = (steps: string[], deploy: RegExp) =>
+          steps
+            .slice(
+              0,
+              steps.findIndex((step) => deploy.test(step)),
+            )
+            .filter((step) => step.includes('NYMBAL_ADMIN_'))
+
+        expect(beforeDeploy(fly.steps, /^flyctl deploy\b/)).toEqual([
+          `flyctl secrets set NYMBAL_ADMIN_EMAIL=<from .env> --app ${name} --stage`,
+          `flyctl secrets set NYMBAL_ADMIN_PASSWORD=<from .env> --app ${name} --stage`,
+        ])
+        expect(beforeDeploy(railway.steps, /^railway up\b/)).toEqual([
+          `railway variables --service ${name} --set NYMBAL_ADMIN_EMAIL=<from .env>`,
+          `railway variables --service ${name} --set NYMBAL_ADMIN_PASSWORD=<from .env>`,
+        ])
+        expect([fly.toml, railway.json].filter((t) => t.includes('NYMBAL_ADMIN_'))).toEqual([])
+      }),
+      { numRuns: 20 },
+    )
+  })
+})
+
 describe('the old-platform secret', () => {
   it('with security.auth.legacy.remote set each recipe sets NYMBAL_LEGACY_AUTH_SECRET=<from .env> as a platform secret before its deploy step, and with it unset no step or file names it; the secret from .env is in neither', () => {
     fc.assert(
