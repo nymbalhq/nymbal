@@ -137,6 +137,9 @@ function wrapperFor(queryClient: QueryClient) {
 /** One event-loop turn: the promise chains an act started run first. */
 const aTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
+/** Waits for `check`, looking every millisecond: the default 50 ms, over 85 generated runs, is ten seconds. */
+const soon = (check: () => void) => waitFor(check, { interval: 1 })
+
 /** Waits until no query is fetching. */
 async function fetchesSettled(qc: QueryClient): Promise<void> {
   await aTurn()
@@ -211,7 +214,7 @@ describe('AC-5: the optimistic write reaches every cached inventory list the pag
               idempotencyKey: 'k-1',
             })
           })
-          await waitFor(() => expect(server.posts.length, 'the POST is sent').toBe(1))
+          await soon(() => expect(server.posts.length, 'the POST is sent').toBe(1))
 
           const takes = stock + delta >= 0
           // The adjusted row is judged on its stock and status alone; every other row whole.
@@ -239,7 +242,7 @@ describe('AC-5: the optimistic write reaches every cached inventory list the pag
           ).toBe(true)
 
           server.post('v-a').answer('applied')
-          await waitFor(() => expect(qc.isMutating()).toBe(0))
+          await soon(() => expect(qc.isMutating()).toBe(0))
           unmount()
           qc.clear()
           vi.unstubAllGlobals()
@@ -288,7 +291,7 @@ describe('AC-6: a refusal rolls back its own row, and only the last adjust to se
           ]
           unobserved.forEach((key) => qc.setQueryData(key, []))
           const { result, unmount } = renderHook(() => useAdjustStock(), { wrapper })
-          await waitFor(() =>
+          await soon(() =>
             expect(filters.every((f) => qc.getQueryData(listKey(f)) !== undefined)).toBe(true),
           )
           await fetchesSettled(qc)
@@ -304,7 +307,7 @@ describe('AC-6: a refusal rolls back its own row, and only the last adjust to se
               idempotencyKey: 'k-a',
             })
           })
-          await waitFor(() => expect(server.posts.length).toBe(1))
+          await soon(() => expect(server.posts.length).toBe(1))
           act(() => {
             settledB = result.current.mutateAsync({
               variantId: 'v-b',
@@ -313,7 +316,7 @@ describe('AC-6: a refusal rolls back its own row, and only the last adjust to se
               idempotencyKey: 'k-b',
             })
           })
-          await waitFor(() => expect(server.posts.length).toBe(2))
+          await soon(() => expect(server.posts.length).toBe(2))
 
           server.post('v-a').answer('refused')
           await act(async () => {
@@ -386,7 +389,7 @@ describe('AC-7: an applied adjust reads its new stock throughout, whichever of i
           const wrapper = wrapperFor(qc)
           const view = renderHook(() => useInventory(filters), { wrapper })
           const { result, unmount } = renderHook(() => useAdjustStock(), { wrapper })
-          await waitFor(() => expect(qc.getQueryData(listKey(filters))).not.toBeUndefined())
+          await soon(() => expect(qc.getQueryData(listKey(filters))).not.toBeUndefined())
           await fetchesSettled(qc)
           server.hold(true)
 
@@ -423,7 +426,7 @@ describe('AC-7: an applied adjust reads its new stock throughout, whichever of i
               idempotencyKey: 'k-a',
             })
           })
-          await waitFor(() => expect(server.posts.length).toBe(1))
+          await soon(() => expect(server.posts.length).toBe(1))
           look('after the click')
 
           server.commit('v-a')

@@ -1014,6 +1014,7 @@ describe('AC-14: an outcome the store cannot prove reaches the merchant', () => 
           handle('proposal.failed.v1', failed(command, otherCode))
           expect(invalidated()).toBe(true)
           const toastsAfterOther = notifications().length
+          expect(toastsAfterOther, otherCode).toBe(0)
 
           qc.setQueryData(KEY, { items: [] })
           handle('proposal.failed.v1', failed(command, 'proposal.outcome_unknown'))
@@ -1125,5 +1126,80 @@ describe('AC-8: the night shift reaches an open Inbox', () => {
     expect(qc.getQueryData(['insights', 'list'])).toEqual({ items: [], read: reads })
     unsubscribe()
     qc.clear()
+  })
+})
+
+describe('what an event leaves stale, and what a placed order never enters', () => {
+  // Kills: an order written at the top of page two, or of an oldest-first list, where the server would not put it; a
+  // dashboard that keeps the takings from before the order.
+  it('a placed order is not written into a later page or a list not newest first: both are left stale, as is the dashboard', () => {
+    const elsewhere: Filters[] = [
+      { limit: 20, offset: 20 },
+      { limit: 20, sort: 'createdAt:asc' },
+    ]
+    const qc = freshClient()
+    const rows = [order('o-1', 'pending', 1)]
+    for (const f of elsewhere) qc.setQueryData(listKey(f), rows)
+    qc.setQueryData(['dashboard'], { orderCount: rows.length })
+
+    createEventHandlers(qc)('order.placed.v1', { order: order('placed', 'pending', 2) })
+
+    for (const f of elsewhere) {
+      expect(qc.getQueryData(listKey(f)), JSON.stringify(f)).toBe(rows)
+      expect(qc.getQueryState(listKey(f))?.isInvalidated, JSON.stringify(f)).toBe(true)
+    }
+    expect(qc.getQueryState(['dashboard'])?.isInvalidated).toBe(true)
+  })
+
+  const proposal = {
+    proposalId: 'p-1',
+    tool: 'order_refund',
+    command: 'order.refund',
+    proposerId: 'admin-1',
+    agentName: 'nymbal-assistant',
+  }
+  const decidedBy = { kind: 'admin', id: 'admin-1' } as const
+  type Handle = ReturnType<typeof createEventHandlers>
+  const EVENTS: Array<[string, QueryKey, (handle: Handle) => void]> = [
+    ['proposal.created.v1', ['proposals', 'count'], (h) => h('proposal.created.v1', proposal)],
+    [
+      'proposal.approved.v1',
+      ['proposals', 'count'],
+      (h) => h('proposal.approved.v1', { ...proposal, decidedBy }),
+    ],
+    [
+      'proposal.rejected.v1',
+      ['proposals', 'count'],
+      (h) => h('proposal.rejected.v1', { ...proposal, decidedBy, reason: null }),
+    ],
+    [
+      'proposal.applied.v1',
+      ['proposals', 'count'],
+      (h) => h('proposal.applied.v1', { ...proposal, outcome: { status: 200 } }),
+    ],
+    [
+      'inventory.low_stock.v1',
+      ['inventory', 'list', {}],
+      (h) => h('inventory.low_stock.v1', { variantId: 'v-1', currentQty: 1, threshold: 2 }),
+    ],
+    [
+      'inventory.out_of_stock.v1',
+      ['inventory', 'list', {}],
+      (h) => h('inventory.out_of_stock.v1', { variantId: 'v-1' }),
+    ],
+  ]
+
+  // Kills: a proposal decided in another tab still offered for approval here; a stock alert beside a list that shows
+  // the old stock; an event that refetches every open page.
+  it.each(EVENTS)('%s leaves %j stale and the orders lists as they were', (_type, key, fire) => {
+    const qc = freshClient()
+    qc.setQueryData(key, { shown: 1 })
+    qc.setQueryData(listKey({}), [])
+    const orders = stateOf(qc, listKey({}))
+
+    fire(createEventHandlers(qc))
+
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(stateOf(qc, listKey({}))).toEqual(orders)
   })
 })

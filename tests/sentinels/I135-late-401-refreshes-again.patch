@@ -1,0 +1,17 @@
+# id: I135
+# kind: injected
+# defect: a 401 that lands after another call already renewed or lost the session starts a refresh of its own, sending a rotated refresh token that gets the session revoked
+# where: apps/admin/src/lib/api.ts:101
+# killed-by: apps/admin/src/lib/api.requests.test.ts (a 401 that lands once the session is already renewed or lost starts no refresh of its own)
+# suite: pnpm vitest run --project admin apps/admin/src/lib/api.requests.test.ts
+diff --git a/apps/admin/src/lib/api.ts b/apps/admin/src/lib/api.ts
+--- a/apps/admin/src/lib/api.ts
++++ b/apps/admin/src/lib/api.ts
+@@ -98,7 +98,6 @@ function buildUrl(path: string, query?: UrlQuery): string {
+  */
+ async function renewedAfter401(sentToken: string | null): Promise<boolean> {
+   const current = getToken()
+-  if (current !== sentToken) return current !== null
+   return refreshSession()
+ }
+ 

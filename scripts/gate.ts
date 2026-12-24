@@ -1071,6 +1071,16 @@ const STRYKER_INPUTS = [
   'vitest.stryker.setup.ts',
   'packages/platform/src/**/*.test.ts',
   'packages/importers/tests/mappers/**/*.test.ts',
+  'apps/admin/src/hooks/**/*.test.tsx',
+  'apps/admin/src/lib/**/*.test.ts',
+  'apps/admin/src/lib/**/*.test.tsx',
+  'apps/admin/src/realtime/**/*.test.ts',
+  'apps/admin/src/components/orders/**/*.test.tsx',
+  'apps/admin/src/pages/OrderDetailPage.actions.test.tsx',
+  'apps/admin/src/pages/OrderDetailPage.ship.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.live.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.weight.test.tsx',
 ].map(globToRegExp)
 
 function isStrykerInput(path: string): boolean {

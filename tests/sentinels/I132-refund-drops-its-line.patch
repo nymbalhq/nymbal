@@ -1,0 +1,17 @@
+# id: I132
+# kind: injected
+# defect: a refund of one order line is sent without the line it is for, so the refund leaves the line's stock and totals as if nothing came back
+# where: apps/admin/src/hooks/useOrders.ts:223
+# killed-by: apps/admin/src/hooks/saves.test.tsx (a refund of one line sends its fields once, leaves stale the views it changes and none it cannot)
+# suite: pnpm vitest run --project admin apps/admin/src/hooks/saves.test.tsx
+diff --git a/apps/admin/src/hooks/useOrders.ts b/apps/admin/src/hooks/useOrders.ts
+--- a/apps/admin/src/hooks/useOrders.ts
++++ b/apps/admin/src/hooks/useOrders.ts
+@@ -220,7 +220,6 @@ export function useRefundOrder() {
+         amountMinor,
+         requestId,
+         ...(reason && { reason }),
+-        ...(variantId !== undefined && { variantId }),
+       }),
+     onSuccess: async (answer) => {
+       await Promise.all([

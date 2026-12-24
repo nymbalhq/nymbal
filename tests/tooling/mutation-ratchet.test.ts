@@ -821,14 +821,21 @@ describe('a Timeout only the time allowance ended', () => {
 describe('check --static: unit test files beside the mutate set', () => {
   it('names exactly the mutate-set files that have no unit test file beside them', async () => {
     const set = await mutateSet()
-    const expected = set.filter((p) => !existsSync(join(REPO, unitTestOf(p))))
+    const expected = set.filter(
+      (p) =>
+        !existsSync(join(REPO, unitTestOf(p))) &&
+        !existsSync(join(REPO, p.replace(/\.ts$/, '.test.tsx'))),
+    )
     const { output } = await cliIn(REPO, ['check', '--static'])
     const line = output.split('\n').find((l) => l.startsWith('no unit test file'))
     expect(line, output).toBeDefined()
     expect(set.filter((p) => whole(line!, p))).toEqual(expected)
   })
 
-  /** A git repository holding a small mutate set: two services with unit tests, one repository without. */
+  /**
+   * A git repository holding a small mutate set: two services with unit tests, a hook whose unit test is a `.test.tsx`,
+   * and one repository without.
+   */
   function gitScratch(entries: Scores): string {
     const dir = scratch()
     const files: Record<string, string> = {
@@ -841,6 +848,8 @@ describe('check --static: unit test files beside the mutate set', () => {
         'export const y = (a: number): number => a + 2\n',
       'packages/platform/src/services/y-service.test.ts': "it('y', () => {})\n",
       'packages/platform/src/repositories/r.ts': 'export const r = (a: number): number => a + 3\n',
+      'packages/platform/src/services/use-h.ts': 'export const h = (a: number): number => a + 4\n',
+      'packages/platform/src/services/use-h.test.tsx': "it('h', () => {})\n",
       'mutation-ratchet.json': `${JSON.stringify({ measuredAt: '2026-10-01T00:00:00.000Z', command: 'fixture', total: 40, files: entries }, null, 2)}\n`,
     }
     for (const [path, text] of Object.entries(files)) {
@@ -862,7 +871,8 @@ describe('check --static: unit test files beside the mutate set', () => {
   const X = 'packages/platform/src/services/x-service.ts'
   const Y = 'packages/platform/src/services/y-service.ts'
   const R = 'packages/platform/src/repositories/r.ts'
-  const ENTRIES: Scores = { [X]: 50, [Y]: 0, [R]: 40 }
+  const H = 'packages/platform/src/services/use-h.ts'
+  const ENTRIES: Scores = { [X]: 50, [Y]: 0, [R]: 40, [H]: 60 }
   const touch = (dir: string, path: string): void => {
     writeFileSync(join(dir, path), `${readFileSync(join(dir, path), 'utf8')}// changed\n`)
   }
@@ -903,8 +913,29 @@ describe('check --static: unit test files beside the mutate set', () => {
     expect(whole(line, R), named.output).toBe(true)
   })
 
+  it('a .test.tsx beside a file is its unit test: the file is not named as having none, and it warns when the file changes alone', async () => {
+    const alone = gitScratch(ENTRIES)
+    touch(alone, H)
+    const warned = await cliIn(alone, ['check', '--static', '--base', 'HEAD'])
+    expect(warned.code, warned.output).toBe(0)
+    const line = warned.output.split('\n').find((l) => l.startsWith('no unit test file')) ?? ''
+    expect(whole(line, R), warned.output).toBe(true)
+    expect(whole(line, H), warned.output).toBe(false)
+    expect(warnings(warned.output), warned.output).toHaveLength(1)
+    expect(whole(warnings(warned.output)[0]!, H), warned.output).toBe(true)
+    expect(whole(warnings(warned.output)[0]!, H.replace(/\.ts$/, '.test.tsx')), warned.output).toBe(
+      true,
+    )
+
+    const withTest = gitScratch(ENTRIES)
+    touch(withTest, H)
+    touch(withTest, H.replace(/\.ts$/, '.test.tsx'))
+    const both = await cliIn(withTest, ['check', '--static', '--base', 'HEAD'])
+    expect(warnings(both.output), both.output).toEqual([])
+  })
+
   it('a missing entry still fails the static check beside the warning', async () => {
-    const dir = gitScratch({ [X]: 50, [R]: 40 }) // y-service.ts has no entry
+    const dir = gitScratch({ [X]: 50, [R]: 40, [H]: 60 }) // y-service.ts has no entry
     touch(dir, X)
     const r = await cliIn(dir, ['check', '--static', '--base', 'HEAD'])
     expect(r.code, r.output).toBe(1)

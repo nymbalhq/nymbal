@@ -1,4 +1,4 @@
-// Reads: stryker.config.mjs, vitest.stryker.config.ts, packages/platform/src/**/*.test.ts, packages/importers/tests/mappers/**/*.test.ts
+// Reads: stryker.config.mjs, vitest.stryker.config.ts, packages/platform/src/**/*.test.ts, packages/importers/tests/mappers/**/*.test.ts, apps/admin/src/**/*.test.ts, apps/admin/src/**/*.test.tsx
 import { globSync, readFileSync } from 'node:fs'
 import { join, matchesGlob, posix, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -31,7 +31,7 @@ const MAPPER_TESTS = 'packages/importers/tests/mappers/'
 function testsMutatedCode(file: string, config: Config): boolean {
   if (file.startsWith(MAPPER_TESTS)) return true
   const globs = config.mutate.filter((g) => !g.startsWith('!'))
-  const source = file.replace(/\.test\.ts$/, '.ts')
+  const source = file.replace(/\.test\.tsx?$/, '.ts')
   return globs.some((g) => matchesGlob(file, g) || matchesGlob(source, g))
 }
 
@@ -52,10 +52,17 @@ const loadConfig = async (): Promise<Config> =>
     .default
 
 const KEEP_MEASURED =
-  'import a helper the sandbox keeps (packages/platform/src/tests, packages/importers/tests), or move the test to packages/platform/tests/integration and its source to stryker.integration.config.mjs'
+  'import a helper the sandbox keeps (packages/platform/src/tests, packages/importers/tests, apps/admin/src/tests), or move the test to packages/platform/tests/integration and its source to stryker.integration.config.mjs'
 
-const included = strykerVitest.test?.include ?? []
-const excluded = strykerVitest.test?.exclude ?? []
+// The root's settings and each inline project's: the admin project brings its own `include`.
+const projects = [
+  strykerVitest.test ?? {},
+  ...(strykerVitest.test?.projects ?? []).flatMap((p) =>
+    typeof p === 'object' && 'test' in p && p.test ? [p.test] : [],
+  ),
+]
+const included = [...new Set(projects.flatMap((p) => p.include ?? []))]
+const excluded = [...new Set(projects.flatMap((p) => p.exclude ?? []))]
 
 /** Each import that cannot load in the sandbox, with its fix. A test of mutated code is refused even when excluded. */
 function offenders(
@@ -95,6 +102,8 @@ describe('the unit tests Stryker runs load in its sandbox', () => {
         "import { store } from '../fixtures/store.js'",
         "import { order } from '../../../../tests/fixtures/order.js'",
       ].join('\n'),
+      'apps/admin/src/hooks/useOrders.test.tsx':
+        "import { orders } from '../../../../tests/fixtures/orders.js'",
     }
     const exclude = [
       'packages/platform/src/services/planted.test.ts',
@@ -109,6 +118,7 @@ describe('the unit tests Stryker runs load in its sandbox', () => {
         `packages/platform/src/routes/planted.test.ts imports ../../tests/support/kernel.js, ${leftOut}: add 'packages/platform/src/routes/planted.test.ts' to exclude in vitest.stryker.config.ts`,
         `packages/platform/src/agents/planted.test.ts imports ../../../../tests/fixtures/ucp/validate.js, ${leftOut}: add 'packages/platform/src/agents/planted.test.ts' to exclude in vitest.stryker.config.ts`,
         `packages/importers/tests/mappers/planted.test.ts imports ../../../../tests/fixtures/order.js, ${leftOut}: ${KEEP_MEASURED}`,
+        `apps/admin/src/hooks/useOrders.test.tsx imports ../../../../tests/fixtures/orders.js, ${leftOut}: ${KEEP_MEASURED}`,
       ],
     )
   })
@@ -118,8 +128,10 @@ describe('the unit tests Stryker runs load in its sandbox', () => {
     const files = included.flatMap((glob) =>
       globSync(glob, { cwd: REPO_ROOT }).map((file) => file.split(sep).join('/')),
     )
-    // The scan reaches the tests beside the mutated code, so an empty result is not an empty scan.
-    expect(files.filter((file) => testsMutatedCode(file, config)).length).toBeGreaterThan(0)
+    // The scan reaches the tests beside the mutated code in each project, so an empty result is not an empty scan.
+    const mutated = files.filter((file) => testsMutatedCode(file, config))
+    expect(mutated.filter((file) => file.startsWith('packages/')).length).toBeGreaterThan(0)
+    expect(mutated.filter((file) => file.startsWith('apps/admin/')).length).toBeGreaterThan(0)
     expect(
       offenders(config, files, excluded, (file) => readFileSync(join(REPO_ROOT, file), 'utf8')),
     ).toEqual([])

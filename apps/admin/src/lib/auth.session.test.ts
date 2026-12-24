@@ -256,3 +256,59 @@ describe('AC-7b: every refresh is role-checked', () => {
     expect(fake.refreshes).toBe(afterTokenless + 1)
   })
 })
+
+describe('a session restored or lost', () => {
+  // Kills: a refresh sent as anything but a POST, which the API does not route: every reload would sign the admin out.
+  it('a boot restore sends one POST to the refresh route, then one role check', async () => {
+    const fake = fakeApi()
+    const { restoreSession, getToken } = await load()
+
+    expect(await restoreSession()).toBe(true)
+    expect(fake.traffic()).toEqual(['POST /api/auth/refresh', 'GET /api/admin/me'])
+    expect(getToken()).toBe(`fresh-${fake.refreshes}`)
+  })
+
+  // Kills: a signed-out boot reported as a lost session; an unsubscribe that leaves its listener called.
+  it('a refused refresh is a lost session for the listeners still subscribed, and at boot for none', async () => {
+    fakeApi({ refreshStatus: 401 })
+    const { restoreSession, refreshSession, onSessionLost } = await load()
+    const lost = { kept: 0, dropped: 0 }
+    onSessionLost(() => {
+      lost.kept += 1
+    })
+    const unsubscribe = onSessionLost(() => {
+      lost.dropped += 1
+    })
+
+    await restoreSession()
+    const atBoot = { ...lost }
+    unsubscribe()
+    await refreshSession()
+
+    expect(atBoot).toEqual({ kept: 0, dropped: 0 })
+    expect(lost).toEqual({ kept: atBoot.kept + 1, dropped: atBoot.dropped })
+  })
+
+  // Kills: a role check that could not be made read as a yes, which signs in a storefront customer's cookie; a refresh
+  // that throws instead of answering no, which leaves the boot hanging.
+  it.each(['/api/auth/refresh', '/api/admin/me'])(
+    'when %s cannot be reached nothing is restored, and the next restore can still succeed',
+    async (path) => {
+      fakeApi()
+      const online = globalThis.fetch
+      const { restoreSession, getToken } = await load()
+      vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+        if (String(input) === path) throw new TypeError('Failed to fetch')
+        return online(input, init)
+      })
+      const offline = [await restoreSession(), getToken()]
+
+      // Back online: the role check answers for the first token alone, so a fresh fake serves the second restore.
+      fakeApi()
+
+      expect(offline).toEqual([false, null])
+      expect(await restoreSession()).toBe(true)
+      expect(getToken()).toBe('fresh-1')
+    },
+  )
+})
