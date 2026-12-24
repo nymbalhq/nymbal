@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { formatMoney, parseMoney, toMoneyInput } from '@/lib/money'
+import { toPercentInput } from '@/lib/percent'
 import { polyfillRadix } from '@/tests/order-page'
 import { renderWithProviders } from '@/tests/render'
 import type { AdminPromotion } from '@/types'
@@ -10,8 +11,10 @@ import { PromotionsPage } from './PromotionsPage'
 
 // The promotions page against a fake admin API (fetch stubbed): `GET /api/admin/me` names the store's currency,
 // `GET /api/admin/promotions` answers the promotions it holds, a POST creates one, a PATCH merges its body over the
-// stored one (a field left out is kept, a null clears it), and a DELETE removes one no order has used. A write takes the
-// next of the test's answers (applied when none is left) and waits while the test holds it.
+// stored one (a field left out is kept, a null clears it), and a DELETE removes one no order has used. Both writes keep
+// only the kind's own amount and refuse a fixed amount or a minimum with no currency. A write takes the next of the
+// test's answers (applied when none is left) and waits while the test holds it. `elsewhere` changes a row as another
+// person would, with nothing told to the page.
 //
 // The browser's zone is Asia/Kolkata (UTC+5:30) for the file, so a time shown or sent in UTC instead of local time
 // reads differently from the local one.
@@ -51,6 +54,24 @@ function promotion(
     updatedAt: AT,
     usedCount: 0,
     ...over,
+  }
+}
+
+/** What the server stores of a promotion's fields, or the sentence it refuses them with. */
+function accepted(p: AdminPromotion): AdminPromotion | string {
+  const { kind, percentBps, amountOffMinor, currency, minimumSubtotalMinor } = p
+  if (kind === 'percent' && (percentBps === null || percentBps < 1 || percentBps > 9999)) {
+    return 'percentBps is 1 to 9999'
+  }
+  if (kind === 'fixed' && (amountOffMinor === null || amountOffMinor <= 0)) {
+    return 'amountOffMinor is above 0'
+  }
+  if (kind === 'fixed' && currency === null) return 'a fixed promotion needs a currency'
+  if (minimumSubtotalMinor !== null && currency === null) return 'a minimum needs a currency'
+  return {
+    ...p,
+    percentBps: kind === 'percent' ? percentBps : null,
+    amountOffMinor: kind === 'fixed' ? amountOffMinor : null,
   }
 }
 
@@ -135,13 +156,19 @@ function fakeApi(
     if (method === 'POST' && url.pathname === '/api/admin/promotions') {
       created += 1
       const fields = body as Partial<AdminPromotion>
-      const made = promotion({
-        id: `promo-new-${created}`,
-        code: String(fields.code),
-        ...fields,
-        active: fields.active ?? true,
-        usedCount: 0,
-      })
+      const made = accepted(
+        promotion({
+          id: `promo-new-${created}`,
+          code: String(fields.code),
+          percentBps: null,
+          ...fields,
+          active: fields.active ?? true,
+          usedCount: 0,
+        }),
+      )
+      if (typeof made === 'string') {
+        return json({ error: { code: 'promotion.invalid', message: made } }, 400)
+      }
       list = [made, ...list]
       return json({ data: made }, 201)
     }
@@ -154,7 +181,10 @@ function fakeApi(
       const kept = Object.fromEntries(
         Object.entries(body as Record<string, unknown>).filter(([, v]) => v !== undefined),
       )
-      const updated = { ...stored, ...kept, updatedAt: AT }
+      const updated = accepted({ ...stored, ...kept, updatedAt: AT })
+      if (typeof updated === 'string') {
+        return json({ error: { code: 'promotion.invalid', message: updated } }, 400)
+      }
       list = list.map((p) => (p.id === id ? updated : p))
       return json({ data: updated })
     }
@@ -175,6 +205,12 @@ function fakeApi(
     /** The writes of one method, as [path, body]. */
     of: (method: string) => sent.filter((s) => isWrite(s) && s.method === method),
     listGets: () => sent.filter((s) => s.method === 'GET' && s.path === '/api/admin/promotions'),
+    /** The row as the server holds it now. */
+    stored: (id: string) => list.find((p) => p.id === id),
+    /** Another person's change to a row: stored, and not told to the page. */
+    elsewhere: (id: string, changes: Partial<AdminPromotion>) => {
+      list = list.map((p) => (p.id === id ? { ...p, ...changes } : p))
+    },
     release: () => {
       holding = false
       held.splice(0).forEach((open) => open())
@@ -258,6 +294,19 @@ async function typeInto(user: ReturnType<typeof userEvent.setup>, name: string, 
   await user.clear(input)
   if (value !== '') await user.type(input, value)
 }
+
+/** Sets a control's whole value at once. */
+const put = (name: string, value: string) => fireEvent.change(field(name), { target: { value } })
+
+async function openEdit(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await rowOf(id)
+  await user.click(editOf(id))
+  await screen.findByTestId('admin-promotion-dialog')
+}
+
+const dialogGone = () =>
+  waitFor(() => expect(screen.queryByTestId('admin-promotion-dialog'), 'the dialog').toBeNull())
+const resultText = () => text(screen.queryByTestId('admin-promotions-result'))
 
 /** A `datetime-local` value, as the browser's picker sets it. */
 const setExpires = (value: string) => fireEvent.change(field('expires'), { target: { value } })
@@ -693,9 +742,9 @@ describe('a value the page or the server refuses is said in the dialog', () => {
 })
 
 describe('one click is one command', () => {
-  // Kills: a second Save or an Enter while the POST is open making a second POST, which the server answers "The code X
-  // is taken" over a create that worked.
-  it('AC-6: Save clicked, the POST held open, Save clicked again and Enter pressed in the code field send one POST in all; once answered the result reads "Created <code>" and no error shows', async () => {
+  // Kills: a second Save, or the form submitted again, while the POST is open making a second POST, which the server
+  // answers "The code X is taken" over a create that worked.
+  it('AC-6: Save clicked, the POST held open, Save clicked again and the form submitted again send one POST in all; once answered the result reads "Created <code>" and no error shows', async () => {
     const api = fakeApi([TEN], { hold: (s) => s.method === 'POST' })
     const user = userEvent.setup()
     renderPage()
@@ -706,8 +755,7 @@ describe('one click is one command', () => {
     await user.click(field('save'))
     await waitFor(() => expect(api.of('POST')).toHaveLength(1))
     fireEvent.click(field('save'))
-    field('code').focus()
-    await user.keyboard('{Enter}')
+    fireEvent.submit(field('save').closest('form')!)
     await aTurn()
 
     expect(api.of('POST'), 'POSTs while the first is open').toHaveLength(1)
@@ -915,7 +963,6 @@ const EDIT_CASES = [
       usedCount: 2,
     }),
     value: '12.5',
-    sent: { kind: 'percent', percentBps: 1250, amountOffMinor: null, currency: null },
   },
   {
     kind: 'fixed',
@@ -932,16 +979,15 @@ const EDIT_CASES = [
       usedCount: 2,
     }),
     value: toMoneyInput(750, 'GBP'),
-    sent: { kind: 'fixed', percentBps: null, amountOffMinor: 750, currency: 'GBP' },
   },
 ]
 
-describe('an edit is a full replace of what the form holds', () => {
+describe('an edit sends what was changed, a cleared field as null', () => {
   // Kills: a form that opens on other values (basis points as the percent, minor units, a UTC expiry); a cleared field
   // left out of the PATCH, so the server keeps the old value and the form lies.
   it.each(EDIT_CASES)(
-    'AC-7: Edit of a $kind code opens with its values; clearing the minimum, expiry and cap sends one PATCH holding every field with those null, and the row then shows "None", "Never" and the bare count',
-    async ({ p, value, sent }) => {
+    'AC-7: Edit of a $kind code opens with its values; clearing the minimum, expiry and cap sends one PATCH holding those three as null and nothing else, and the row then shows "None", "Never" and the bare count',
+    async ({ p, value }) => {
       const api = fakeApi([p])
       const user = userEvent.setup()
       renderPage()
@@ -972,14 +1018,7 @@ describe('an edit is a full replace of what the form holds', () => {
         [
           'PATCH',
           `/api/admin/promotions/${p.id}`,
-          {
-            code: p.code,
-            ...sent,
-            minimumSubtotalMinor: null,
-            expiresAt: null,
-            usageCap: null,
-            active: true,
-          },
+          { minimumSubtotalMinor: null, expiresAt: null, usageCap: null },
         ],
       ])
       await waitFor(() =>
@@ -1051,19 +1090,21 @@ const EXPIRY_REFUSAL =
   'Enter the expiry as a full date and time with a four-digit year, or clear it.'
 
 /** Opens the Edit dialog of `p`, sets its cap to 7 (an edit that leaves the expiry alone), saves, and returns the
- * PATCH body once sent. */
-async function saveCapOnlyEdit(p: AdminPromotion): Promise<{ expiresAt: unknown }> {
+ * keys the PATCH named and the expiry then stored. */
+async function saveCapOnlyEdit(p: AdminPromotion) {
   const api = fakeApi([p])
   const user = userEvent.setup()
   const { unmount } = renderPage()
   try {
-    await rowOf(p.id)
-    await user.click(editOf(p.id))
-    await screen.findByTestId('admin-promotion-dialog')
+    await openEdit(user, p.id)
     await typeInto(user, 'cap', '7')
     await user.click(field('save'))
-    await waitFor(() => expect(api.of('PATCH')).toHaveLength(1))
-    return api.of('PATCH')[0]!.body as { expiresAt: unknown }
+    await waitFor(() => expect(resultText()).toBe(`Saved ${p.code}`))
+    expect(api.of('PATCH')).toHaveLength(1)
+    return {
+      sent: Object.keys(api.of('PATCH')[0]!.body as object),
+      expiresAt: api.stored(p.id)!.expiresAt,
+    }
   } finally {
     unmount()
     vi.unstubAllGlobals()
@@ -1073,9 +1114,10 @@ async function saveCapOnlyEdit(p: AdminPromotion): Promise<{ expiresAt: unknown 
 const STORED = (id: string, expiresAt: string) =>
   promotion({ id, code: 'KEEPEXPIRY', expiresAt, usageCap: 5 })
 
-describe('an expiry the merchant did not change is sent back as stored', () => {
-  // Kills: the stored expiry round-tripped through the minute-long input text, which drops its seconds and milliseconds.
-  it('AC-6: property: an edit that leaves the field alone sends expiresAt equal to the stored string, whatever its seconds and milliseconds', async () => {
+describe('an expiry the merchant did not change is not sent, and stays as stored', () => {
+  // Kills: an untouched expiry sent at all, or round-tripped through the minute-long input text, which drops its seconds
+  // and milliseconds.
+  it('AC-6: property: an edit that leaves the field alone sends no expiresAt, and the stored one keeps its seconds and milliseconds', async () => {
     const minute = 60_000
     await fc.assert(
       fc.asyncProperty(
@@ -1086,8 +1128,8 @@ describe('an expiry the merchant did not change is sent back as stored', () => {
         fc.integer({ min: 0, max: minute - 1 }),
         async (minutes, withinMs) => {
           const stored = new Date(minutes * minute + withinMs).toISOString()
-          const body = await saveCapOnlyEdit(STORED('promo-keep', stored))
-          expect(body.expiresAt, `stored ${stored}`).toBe(stored)
+          const saved = await saveCapOnlyEdit(STORED('promo-keep', stored))
+          expect(saved, `stored ${stored}`).toEqual({ sent: ['usageCap'], expiresAt: stored })
         },
       ),
       {
@@ -1099,7 +1141,7 @@ describe('an expiry the merchant did not change is sent back as stored', () => {
   }, 60_000)
 
   // Kills: the field's local text parsed back as the first of the two 01:30s, which moves the expiry an hour earlier.
-  it('AC-6: in Europe/London, an untouched expiry in the repeated autumn hour is sent back as stored', async () => {
+  it('AC-6: in Europe/London, an untouched expiry in the repeated autumn hour is not sent and stays as stored', async () => {
     const stored = '2026-10-25T01:30:00.000Z'
     process.env.TZ = 'Europe/London'
     try {
@@ -1107,19 +1149,19 @@ describe('an expiry the merchant did not change is sent back as stored', () => {
       expect(localInput(clockGoesBack.toISOString()), 'the zone repeats 01:30 that night').toBe(
         localInput(stored),
       )
-      const body = await saveCapOnlyEdit(STORED('promo-autumn', stored))
-      expect(body.expiresAt).toBe(stored)
+      const saved = await saveCapOnlyEdit(STORED('promo-autumn', stored))
+      expect(saved).toEqual({ sent: ['usageCap'], expiresAt: stored })
     } finally {
       process.env.TZ = ZONE
     }
   }, 20_000)
 
   // Kills: an untouched expiry past year 9999 read back through `new Date(text)`, which throws before the save.
-  it('AC-6: an untouched expiry past year 9999 is sent back as stored', async () => {
+  it('AC-6: an untouched expiry past year 9999 is not sent and stays as stored', async () => {
     const stored = new Date(Date.UTC(12026, 0, 1, 10, 0, 0)).toISOString()
     expect(stored.startsWith('+012026-'), stored).toBe(true)
-    const body = await saveCapOnlyEdit(STORED('promo-far', stored))
-    expect(body.expiresAt).toBe(stored)
+    const saved = await saveCapOnlyEdit(STORED('promo-far', stored))
+    expect(saved).toEqual({ sent: ['usageCap'], expiresAt: stored })
   }, 20_000)
 
   // Kills: the stored value sent over a change the merchant made.
@@ -1197,4 +1239,438 @@ describe('an expiry the page cannot read is refused in the dialog', () => {
       expect(text(screen.getByTestId('admin-promotions-result'))).toBe('Created FARYEAR'),
     )
   })
+})
+
+/** One person's edits to a promotion, each the value it ends on; a field left out was not touched. */
+interface Edits {
+  code?: string
+  discount?: { kind: 'percent'; percentBps: number } | { kind: 'fixed'; amountOffMinor: number }
+  minimum?: number | null
+  expiresAt?: string | null
+  cap?: number | null
+  active?: boolean
+}
+
+/** The row `p` once `e` is made to it in a GBP store. */
+function edited(p: AdminPromotion, e: Edits): AdminPromotion {
+  const row = { ...p }
+  if (e.code !== undefined) row.code = e.code
+  if (e.discount?.kind === 'percent') {
+    Object.assign(row, { ...e.discount, amountOffMinor: null })
+  }
+  if (e.discount?.kind === 'fixed') {
+    Object.assign(row, { ...e.discount, percentBps: null, currency: 'GBP' })
+  }
+  if (e.minimum !== undefined) row.minimumSubtotalMinor = e.minimum
+  if (typeof e.minimum === 'number') row.currency = 'GBP'
+  if (e.expiresAt !== undefined) row.expiresAt = e.expiresAt
+  if (e.cap !== undefined) row.usageCap = e.cap
+  if (e.active !== undefined) row.active = e.active
+  return row
+}
+
+/** The edits that end on another value than the row the dialog opened on. */
+function changedFrom(opened: AdminPromotion, e: Edits): Edits {
+  const changed = { ...e }
+  if (e.code === opened.code) delete changed.code
+  const d = e.discount
+  if (
+    d?.kind === opened.kind &&
+    (d.kind === 'percent'
+      ? d.percentBps === opened.percentBps
+      : d.amountOffMinor === opened.amountOffMinor)
+  ) {
+    delete changed.discount
+  }
+  if (e.minimum === opened.minimumSubtotalMinor) delete changed.minimum
+  if (e.expiresAt === opened.expiresAt) delete changed.expiresAt
+  if (e.cap === opened.usageCap) delete changed.cap
+  if (e.active === opened.active) delete changed.active
+  return changed
+}
+
+/** The PATCH body that names exactly `e`: a discount whole, and an amount with the store's currency. */
+const bodyOf = (e: Edits): Record<string, unknown> => ({
+  ...(e.code !== undefined && { code: e.code }),
+  ...e.discount,
+  ...(e.discount?.kind === 'fixed' && { currency: 'GBP' }),
+  ...(e.minimum !== undefined && { minimumSubtotalMinor: e.minimum }),
+  ...(typeof e.minimum === 'number' && { currency: 'GBP' }),
+  ...(e.expiresAt !== undefined && { expiresAt: e.expiresAt }),
+  ...(e.cap !== undefined && { usageCap: e.cap }),
+  ...(e.active !== undefined && { active: e.active }),
+})
+
+/** Makes `e` in the open dialog. */
+async function makeEdits(user: ReturnType<typeof userEvent.setup>, e: Edits) {
+  if (e.code !== undefined) put('code', e.code)
+  if (e.discount?.kind === 'percent') {
+    await chooseKind(user, 'Percent')
+    put('value', toPercentInput(e.discount.percentBps))
+  }
+  if (e.discount?.kind === 'fixed') {
+    await chooseKind(user, 'Fixed amount')
+    put('value', toMoneyInput(e.discount.amountOffMinor, 'GBP'))
+  }
+  if (e.minimum !== undefined) {
+    put('minimum', e.minimum === null ? '' : toMoneyInput(e.minimum, 'GBP'))
+  }
+  if (e.expiresAt !== undefined) setExpires(e.expiresAt === null ? '' : localInput(e.expiresAt))
+  if (e.cap !== undefined) put('cap', e.cap === null ? '' : String(e.cap))
+  if (e.active !== undefined && field('active').checked !== e.active) {
+    await user.click(field('active'))
+  }
+}
+
+const EXPIRY = '2099-03-10T20:10:00.000Z'
+// What the edited code holds when the dialog opens: a percent and a fixed one with everything set, and a bare percent.
+const FULL_PERCENT = {
+  percentBps: 1250,
+  currency: 'GBP',
+  minimumSubtotalMinor: 2000,
+  expiresAt: EXPIRY,
+  usageCap: 5,
+}
+const FULL_FIXED = {
+  ...FULL_PERCENT,
+  kind: 'fixed' as const,
+  percentBps: null,
+  amountOffMinor: 750,
+}
+const BARE = { percentBps: 1250 }
+const mine = (over: Partial<AdminPromotion>) =>
+  promotion({ id: 'promo-mine', code: 'MINE10', usedCount: 2, ...over })
+
+describe('a save writes what this merchant changed and nothing else', () => {
+  // Kills: a dialog that sends every field it holds, so a code someone else switched off goes back on sale.
+  it('AC-1: a code switched off and its cap changed elsewhere, then only its expiry edited here: the PATCH is { expiresAt } alone, the code stays off with the new cap, and its row reads Inactive', async () => {
+    const opened = mine(FULL_PERCENT)
+    const api = fakeApi([opened])
+    const user = userEvent.setup()
+    renderPage()
+    await rowOf(opened.id)
+    api.elsewhere(opened.id, { active: false, usageCap: 8 })
+    expect(text(stateOf(opened.id)), 'the row before the page hears of it').toBe('Active')
+
+    await openEdit(user, opened.id)
+    const typed = '2099-04-01T09:30'
+    setExpires(typed)
+    await user.click(field('save'))
+    await dialogGone()
+
+    const expiresAt = new Date(typed).toISOString()
+    expect(api.writes().map((w) => [w.method, w.path, w.body])).toEqual([
+      ['PATCH', `/api/admin/promotions/${opened.id}`, { expiresAt }],
+    ])
+    expect(api.stored(opened.id)).toEqual({ ...opened, active: false, usageCap: 8, expiresAt })
+    await waitFor(() => expect(text(stateOf(opened.id))).toBe('Inactive'))
+    expect(cellsOf(screen.getByTestId(`admin-promotions-row-${opened.id}`))).toContain('2 of 8')
+  })
+
+  // Kills: any one field still sent from the copy the dialog opened on, an edit missed, or a clear taken for no edit.
+  it('AC-2: property: whatever is edited here and whatever changed elsewhere, one Save leaves the elsewhere state with these edits over it, and its body names only these edits', async () => {
+    const orOpened = <T, U>(opened: T, other: fc.Arbitrary<U>) =>
+      fc.oneof(fc.constant(opened), other)
+    const minute = 60_000
+    const edits: fc.Arbitrary<Edits> = fc.record(
+      {
+        code: fc.constantFrom('MINE10', 'RENAMED', 'other_code-2'),
+        discount: fc.oneof(
+          fc.record({
+            kind: fc.constant('percent' as const),
+            percentBps: orOpened(1250, fc.integer({ min: 1, max: 9999 })),
+          }),
+          fc.record({
+            kind: fc.constant('fixed' as const),
+            amountOffMinor: orOpened(750, fc.integer({ min: 1, max: 100_000 })),
+          }),
+        ),
+        minimum: fc.oneof(fc.constant(null), orOpened(2000, fc.integer({ min: 0, max: 100_000 }))),
+        expiresAt: fc.oneof(
+          fc.constant(null),
+          orOpened(
+            EXPIRY,
+            fc
+              .integer({
+                min: Date.parse('2027-01-01T00:00:00.000Z') / minute,
+                max: Date.parse('2099-01-01T00:00:00.000Z') / minute,
+              })
+              .map((at) => new Date(at * minute).toISOString()),
+          ),
+        ),
+        cap: fc.oneof(fc.constant(null), orOpened(5, fc.integer({ min: 1, max: 10_000 }))),
+        active: fc.boolean(),
+      },
+      { requiredKeys: [] },
+    )
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<Partial<AdminPromotion>>(FULL_PERCENT, FULL_FIXED, BARE),
+        fc.boolean(),
+        edits,
+        edits,
+        async (held, active, here, there) => {
+          const opened = mine({ ...held, active })
+          const theirs = edited(opened, there)
+          const api = fakeApi([opened])
+          const user = userEvent.setup()
+          const { unmount } = renderPage()
+          try {
+            await rowOf(opened.id)
+            api.elsewhere(opened.id, theirs)
+            await openEdit(user, opened.id)
+            await makeEdits(user, here)
+            await user.click(field('save'))
+            await dialogGone()
+
+            const changed = changedFrom(opened, here)
+            const body = bodyOf(changed)
+            expect(api.writes().map((w) => [w.method, w.body])).toEqual(
+              Object.keys(body).length === 0 ? [] : [['PATCH', body]],
+            )
+            expect(api.stored(opened.id)).toEqual(edited(theirs, changed))
+          } finally {
+            unmount()
+            vi.unstubAllGlobals()
+          }
+        },
+      ),
+      // Each run renders the page; a failing one is reported as found, not shrunk through more renders.
+      {
+        numRuns: 14,
+        endOnFailure: true,
+        examples: [
+          [
+            FULL_PERCENT,
+            true,
+            {
+              code: 'RENAMED',
+              discount: { kind: 'fixed', amountOffMinor: 300 },
+              minimum: 4500,
+              expiresAt: '2030-01-02T03:04:00.000Z',
+              cap: 9,
+              active: false,
+            },
+            { cap: 77, minimum: null },
+          ],
+          [
+            FULL_FIXED,
+            true,
+            { minimum: null, expiresAt: null, cap: null },
+            { active: false, code: 'THEIRS', discount: { kind: 'percent', percentBps: 500 } },
+          ],
+        ],
+      },
+    )
+  }, 60_000)
+
+  // Kills: a value sent without its kind, which the server drops with a 200 when the kind changed meanwhile; or an
+  // amount sent without the currency it needs.
+  it.each<[string, { there: Edits; here: Edits; body: Record<string, unknown> }]>([
+    [
+      'a 10% code made £5 off elsewhere, then 15 typed here, is sent as a percent of 1500 and is stored as 15%',
+      {
+        there: { discount: { kind: 'fixed', amountOffMinor: 500 } },
+        here: { discount: { kind: 'percent', percentBps: 1500 } },
+        body: { kind: 'percent', percentBps: 1500 },
+      },
+    ],
+    [
+      'a 10% code made 20% elsewhere, then Fixed amount 5.00 chosen here, is sent as 500 GBP and is stored as £5 off',
+      {
+        there: { discount: { kind: 'percent', percentBps: 2000 } },
+        here: { discount: { kind: 'fixed', amountOffMinor: 500 } },
+        body: { kind: 'fixed', amountOffMinor: 500, currency: 'GBP' },
+      },
+    ],
+  ])('AC-3: %s', async (_what, { there, here, body }) => {
+    const theirs = edited(TEN, there)
+    const api = fakeApi([TEN])
+    const user = userEvent.setup()
+    renderPage()
+    await rowOf(TEN.id)
+    api.elsewhere(TEN.id, theirs)
+
+    await openEdit(user, TEN.id)
+    if (here.discount?.kind === 'fixed') await makeEdits(user, here)
+    else await typeInto(user, 'value', '15')
+    await user.click(field('save'))
+    await dialogGone()
+
+    expect(api.writes().map((w) => w.body)).toEqual([body])
+    expect(api.stored(TEN.id)).toEqual(edited(theirs, here))
+  })
+
+  // Kills: a minimum sent without its currency, which the server refuses; or a cleared one that also clears the
+  // currency a code made a fixed amount elsewhere needs.
+  it('AC-3: a minimum typed on a percent code goes with the store’s currency; cleared, it goes as null alone, and the code made £5 off elsewhere meanwhile keeps its amount and currency', async () => {
+    const api = fakeApi([TEN])
+    const user = userEvent.setup()
+    renderPage()
+    await openEdit(user, TEN.id)
+    await typeInto(user, 'minimum', '20')
+    await user.click(field('save'))
+    await dialogGone()
+    expect(api.writes().map((w) => w.body)).toEqual([
+      { minimumSubtotalMinor: 2000, currency: 'GBP' },
+    ])
+    await waitFor(() => expect(editOf(TEN.id)).toBeEnabled())
+
+    const theirs = edited(api.stored(TEN.id)!, { discount: { kind: 'fixed', amountOffMinor: 500 } })
+    api.elsewhere(TEN.id, theirs)
+    await openEdit(user, TEN.id)
+    await typeInto(user, 'minimum', '')
+    await user.click(field('save'))
+    await dialogGone()
+
+    expect(api.writes().map((w) => w.body)[1]).toEqual({ minimumSubtotalMinor: null })
+    expect(api.stored(TEN.id)).toEqual({ ...theirs, minimumSubtotalMinor: null })
+  })
+})
+
+describe('a Save with nothing changed writes nothing', () => {
+  const other: Edits = {
+    code: 'TYPEDOVER',
+    discount: { kind: 'fixed', amountOffMinor: 900 },
+    minimum: 100,
+    expiresAt: '2031-01-01T00:00:00.000Z',
+    cap: 99,
+    active: false,
+  }
+  const asOpened: Edits = {
+    code: 'MINE10',
+    discount: { kind: 'percent', percentBps: 1250 },
+    minimum: 2000,
+    expiresAt: EXPIRY,
+    cap: 5,
+    active: true,
+  }
+
+  // Kills: an unchanged Save that writes the old copy, says "Saved" for nothing saved, or leaves the row reading Active
+  // for a code switched off elsewhere.
+  it.each<{ what: string; act: (user: ReturnType<typeof userEvent.setup>) => Promise<void> }>([
+    { what: 'nothing touched', act: async () => {} },
+    {
+      what: 'every field typed over and put back',
+      act: async (user) => {
+        await makeEdits(user, other)
+        await makeEdits(user, asOpened)
+      },
+    },
+    {
+      what: 'the same values written another way',
+      act: async () => {
+        put('code', ' MINE10 ')
+        put('value', '12.50')
+        put('minimum', '20')
+        put('cap', '05')
+      },
+    },
+  ])(
+    'AC-4: with $what, Save sends no write, closes the dialog, says no "Saved" and reads the list again: a code switched off elsewhere reads Inactive',
+    async ({ act: touch }) => {
+      const opened = mine(FULL_PERCENT)
+      const api = fakeApi([opened])
+      const user = userEvent.setup()
+      renderPage()
+      await rowOf(opened.id)
+      api.elsewhere(opened.id, { active: false })
+      const reads = api.listGets().length
+
+      await openEdit(user, opened.id)
+      await touch(user)
+      await user.click(field('save'))
+      await dialogGone()
+
+      expect(api.writes().map((w) => w.body)).toEqual([])
+      await waitFor(() => expect(text(stateOf(opened.id))).toBe('Inactive'))
+      expect(api.listGets().length, 'list reads').toBeGreaterThan(reads)
+      expect(resultText(), 'the outcome line').toBe('')
+      expect(api.stored(opened.id)).toEqual({ ...opened, active: false })
+    },
+  )
+
+  // Kills: a half-typed expiry, whose text reads '' as one never set does, taken for no change and lost without a word.
+  it('AC-4: on a code with no expiry, a half-typed expiry alone is refused in the dialog and nothing is sent; once it is emptied, Save closes the dialog and still sends nothing', async () => {
+    const opened = mine(BARE)
+    const api = fakeApi([opened])
+    const user = userEvent.setup()
+    renderPage()
+    await openEdit(user, opened.id)
+    // The browser reports a date with no time as bad input and gives the value ''; jsdom has no such state.
+    const halfTyped = (badInput: boolean) =>
+      Object.defineProperty(field('expires'), 'validity', {
+        configurable: true,
+        value: { badInput },
+      })
+    halfTyped(true)
+    await user.click(field('save'))
+
+    await waitFor(() =>
+      expect(text(screen.queryByTestId('admin-promotion-error'))).toBe(EXPIRY_REFUSAL),
+    )
+    await aTurn()
+    expect(screen.queryByTestId('admin-promotion-dialog'), 'the dialog').not.toBeNull()
+    expect(api.writes().map((w) => w.body)).toEqual([])
+
+    halfTyped(false)
+    await user.click(field('save'))
+    await dialogGone()
+    expect(api.writes().map((w) => w.body)).toEqual([])
+    expect(resultText(), 'the outcome line').toBe('')
+  })
+})
+
+describe('the dialog takes no typing while its save is open', () => {
+  const FIELDS = ['code', 'kind', 'value', 'minimum', 'expires', 'cap', 'active']
+  const disabled = () => FIELDS.filter((name) => field(name).matches(':disabled'))
+  const formNow = () =>
+    FIELDS.map((name) => (name === 'active' ? field(name).checked : field(name).value))
+
+  // Kills: words accepted after Save and lost when the answer closes the dialog; or fields still closed after a refusal,
+  // or emptied by it.
+  it.each([
+    { dialog: 'New', id: null, done: 'Created TYPED5' },
+    { dialog: 'Edit', id: 'promo-mine', done: 'Saved TYPED5' },
+  ])(
+    'AC-5: with the save of $dialog held, every field is disabled; a refusal enables them with what was typed, and an answer closes the dialog',
+    async ({ id, done }) => {
+      const message = 'The code TYPED5 is taken'
+      const api = fakeApi([mine(FULL_PERCENT)], {
+        hold: () => true,
+        answers: [{ kind: 'refused', status: 409, code: 'promotion.code_taken', message }],
+      })
+      const user = userEvent.setup()
+      renderPage()
+      if (id === null) await openNew(user, api)
+      else await openEdit(user, id)
+      await makeEdits(user, {
+        code: 'TYPED5',
+        discount: { kind: 'fixed', amountOffMinor: 500 },
+        minimum: 3000,
+        expiresAt: '2031-01-01T00:00:00.000Z',
+        cap: 12,
+        active: false,
+      })
+      const typed = formNow()
+      expect(disabled(), 'disabled before Save').toEqual([])
+
+      await user.click(field('save'))
+      await waitFor(() => expect(api.writes()).toHaveLength(1))
+      await waitFor(() => expect(field('save')).toBeDisabled())
+      expect(disabled(), 'disabled while the save is open').toEqual(FIELDS)
+
+      await act(async () => {
+        api.release()
+      })
+      await waitFor(() => expect(text(screen.queryByTestId('admin-promotion-error'))).toBe(message))
+      await waitFor(() => expect(disabled(), 'disabled after the refusal').toEqual([]))
+      expect(formNow()).toEqual(typed)
+
+      await user.click(field('save'))
+      await dialogGone()
+      expect(resultText()).toBe(done)
+      expect(api.writes()).toHaveLength(2)
+    },
+  )
 })

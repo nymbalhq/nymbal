@@ -4,7 +4,7 @@ import { useIntentWrites } from '@/hooks/useIntentWrites'
 import { api } from '@/lib/api'
 import type { AdminPromotion } from '@/types'
 
-/** What a create or a full edit sends: every field, a cleared one as null. */
+/** What a create sends: every field, a cleared one as null. An edit sends only the fields it changes. */
 export interface PromotionFields {
   code: string
   kind: 'percent' | 'fixed'

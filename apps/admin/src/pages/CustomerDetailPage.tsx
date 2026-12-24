@@ -126,29 +126,75 @@ function VerificationPanel({
   )
 }
 
+function NoteForm({
+  value,
+  onChange,
+  busy,
+  onSubmit,
+}: {
+  value: string
+  onChange: (value: string) => void
+  busy: boolean
+  onSubmit: () => void
+}) {
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit()
+      }}
+      className="flex gap-2 pt-2"
+    >
+      <Textarea
+        placeholder="Add a note about this customer..."
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        rows={2}
+        className="flex-1 text-sm"
+      />
+      <Button
+        type="submit"
+        size="icon"
+        disabled={!value.trim() || busy}
+        className="self-end h-9 w-9"
+      >
+        <Send className="h-4 w-4" />
+      </Button>
+    </form>
+  )
+}
+
 export function CustomerDetailPage() {
-  const { id } = useParams<{ id: string }>()
+  const { id = '' } = useParams<{ id: string }>()
+  // Keyed by the customer: what is typed or shown for one (an unsent note, "Email marked confirmed") never carries to
+  // another, and an answer for one never touches another's.
+  return <CustomerDetail key={id} id={id} />
+}
+
+function CustomerDetail({ id }: { id: string }) {
+  const [confirmed, setConfirmed] = useState(false)
+  // Held above the tabs, so a note typed and not sent outlives a visit to History.
   const [noteBody, setNoteBody] = useState('')
   // Set in the submit itself: `isPending` reaches the button only after a render, too late for a double click.
   const submitting = useRef(false)
-  const [busy, setBusy] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
-
-  const { data: customerData, isLoading } = useCustomer(id ?? '')
-  const { data: orders, isLoading: ordersLoading } = useCustomerOrders(id ?? '')
+  const [noteBusy, setNoteBusy] = useState(false)
   const addNote = useAddCustomerNote()
 
-  const handleAddNote = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!noteBody.trim() || !id || submitting.current) return
+  const { data: customerData, isLoading } = useCustomer(id)
+  const { data: orders, isLoading: ordersLoading } = useCustomerOrders(id)
+
+  const handleAddNote = async () => {
+    if (!noteBody.trim() || submitting.current) return
     submitting.current = true
-    setBusy(true)
+    setNoteBusy(true)
+    const sent = noteBody
     try {
-      await addNote.mutateAsync({ customerId: id, body: noteBody.trim() })
-      setNoteBody('')
+      await addNote.mutateAsync({ customerId: id, body: sent.trim() })
+      // What was sent leaves the box and words typed after it stay; a box rewritten meanwhile stays whole.
+      setNoteBody((now) => (now.startsWith(sent) ? now.slice(sent.length) : now))
     } finally {
       submitting.current = false
-      setBusy(false)
+      setNoteBusy(false)
     }
   }
 
@@ -242,23 +288,12 @@ export function CustomerDetailPage() {
           >
             <h2 className="text-sm font-semibold text-zinc-900">Notes</h2>
             <NotesList notes={notes} />
-            <form onSubmit={(e) => void handleAddNote(e)} className="flex gap-2 pt-2">
-              <Textarea
-                placeholder="Add a note about this customer..."
-                value={noteBody}
-                onChange={(e) => setNoteBody(e.target.value)}
-                rows={2}
-                className="flex-1 text-sm"
-              />
-              <Button
-                type="submit"
-                size="icon"
-                disabled={!noteBody.trim() || busy}
-                className="self-end h-9 w-9"
-              >
-                <Send className="h-4 w-4" />
-              </Button>
-            </form>
+            <NoteForm
+              value={noteBody}
+              onChange={setNoteBody}
+              busy={noteBusy}
+              onSubmit={() => void handleAddNote()}
+            />
           </div>
         </TabsContent>
 

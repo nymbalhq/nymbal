@@ -33,6 +33,7 @@ import { HistoryTab } from '@/components/history/HistoryTab'
 import {
   useOrder,
   useOrderNotes,
+  useAddOrderNote,
   useMarkPaidOrder,
   useCancelOrder,
   useMarkDeliveredOrder,
@@ -213,7 +214,13 @@ function shippingNameOf(metadata: unknown): string | null {
 }
 
 export function OrderDetailPage() {
-  const { orderNumber } = useParams<{ orderNumber: string }>()
+  const { orderNumber = '' } = useParams<{ orderNumber: string }>()
+  // Keyed by the order: what is typed or open for one (an unsent note, a dialog, an error) never carries to another,
+  // and an answer for one never touches another's.
+  return <OrderDetail key={orderNumber} orderNumber={orderNumber} />
+}
+
+function OrderDetail({ orderNumber }: { orderNumber: string }) {
   const [showRefund, setShowRefund] = useState(false)
   const [showShip, setShowShip] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -222,8 +229,14 @@ export function OrderDetailPage() {
   const acting = useRef(false)
   const [busy, setBusy] = useState(false)
 
-  const { data: order, isLoading } = useOrder(orderNumber ?? '')
+  // Held above the tabs, so a note typed and not sent outlives a visit to Timeline or History.
+  const [noteBody, setNoteBody] = useState('')
+  const noteSubmitting = useRef(false)
+  const [noteBusy, setNoteBusy] = useState(false)
+
+  const { data: order, isLoading } = useOrder(orderNumber)
   const { data: notes = [] } = useOrderNotes(order?.id ?? '')
+  const addNote = useAddOrderNote()
   const markPaid = useMarkPaidOrder()
   const cancelOrder = useCancelOrder()
   const markDelivered = useMarkDeliveredOrder()
@@ -264,6 +277,21 @@ export function OrderDetailPage() {
     } finally {
       acting.current = false
       setBusy(false)
+    }
+  }
+
+  const addOrderNote = async (orderId: string) => {
+    if (!noteBody.trim() || noteSubmitting.current) return
+    noteSubmitting.current = true
+    setNoteBusy(true)
+    const sent = noteBody
+    try {
+      await addNote.mutateAsync({ orderId, body: sent.trim() })
+      // What was sent leaves the box and words typed after it stay; a box rewritten meanwhile stays whole.
+      setNoteBody((now) => (now.startsWith(sent) ? now.slice(sent.length) : now))
+    } finally {
+      noteSubmitting.current = false
+      setNoteBusy(false)
     }
   }
 
@@ -577,7 +605,13 @@ export function OrderDetailPage() {
                 </TabsList>
               </div>
               <TabsContent value="notes" className="p-4">
-                <OrderNotesPanel orderId={order.id} notes={notes} />
+                <OrderNotesPanel
+                  notes={notes}
+                  body={noteBody}
+                  onBodyChange={setNoteBody}
+                  busy={noteBusy}
+                  onSubmit={() => void addOrderNote(order.id)}
+                />
               </TabsContent>
               <TabsContent value="timeline" className="p-4">
                 {order.history && order.history.length > 0 ? (

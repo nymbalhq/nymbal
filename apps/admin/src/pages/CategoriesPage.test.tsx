@@ -9,10 +9,12 @@ import { CategoriesPage } from './CategoriesPage'
 
 // The categories page against a fake admin API (fetch stubbed) that keeps the tree as the server does:
 // `GET /api/admin/categories` answers every category in display order (position, then name, then id), a POST creates
-// one at the end of its parent's children and refuses an empty or taken slug, a PATCH refuses a slug and a cycle, a
-// reorder refuses ids that are not exactly the parent's children, and a DELETE moves the category's children to its
-// parent and says how many products left it. A write takes the next of the test's answers (applied when none is left)
-// and waits while the test holds it; a key sent again with another request is answered 409 idempotency.key_reused.
+// one at the end of its parent's children and refuses an empty or taken slug, a PATCH keeps each field left out and
+// refuses a slug and a cycle, both refuse a parent that does not exist, a reorder refuses ids that are not exactly the
+// parent's children, and a DELETE moves the category's children to its parent and says how many products left it. A
+// write takes the next of the test's answers (applied when none is left) and waits while the test holds it; a key sent
+// again with another request is answered 409 idempotency.key_reused. `elsewhere` and `deletedElsewhere` change the tree
+// as another person would, with nothing told to the page.
 
 const AT = '2026-11-24T10:00:00.000Z'
 const KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
@@ -73,6 +75,10 @@ function fakeApi(
   let writes = 0
   let created = 0
   const requestOfKey = new Map<string, string>()
+  /** Removes a category; its children move to its parent. */
+  const drop = ({ id, parentId }: Category) => {
+    list = list.filter((c) => c.id !== id).map((c) => (c.parentId === id ? { ...c, parentId } : c))
+  }
   const refuse = (status: number, code: string, message: string) =>
     json({ error: { code, message } }, status)
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -122,6 +128,10 @@ function fakeApi(
 
     const childrenOf = (parentId: string | null) =>
       list.filter((c) => c.parentId === parentId).sort(byDisplayOrder)
+    const unknownParent = (parentId: string | null | undefined) =>
+      parentId != null && !list.some((c) => c.id === parentId)
+        ? refuse(400, 'category.parent_unknown', `Parent category not found: ${parentId}`)
+        : null
     const one = /^\/api\/admin\/categories\/([^/]+)$/.exec(url.pathname)
     if (method === 'POST' && url.pathname === '/api/admin/categories/reorder') {
       const { parentId, ids } = body as { parentId: string | null; ids: string[] }
@@ -156,6 +166,8 @@ function fakeApi(
       if (list.some((c) => c.slug === fields.slug)) {
         return refuse(400, 'validation.failed', `Category slug already exists: ${fields.slug}`)
       }
+      const unknown = unknownParent(fields.parentId)
+      if (unknown !== null) return unknown
       created += 1
       const parentId = fields.parentId ?? null
       const made = category({
@@ -178,6 +190,8 @@ function fakeApi(
       if (stored === undefined) return refuse(404, 'category.not_found', `No category ${id}`)
       const fields = body as Partial<Category>
       if ('slug' in fields) return refuse(400, 'validation.failed', 'Unrecognized key: "slug"')
+      const unknown = unknownParent(fields.parentId)
+      if (unknown !== null) return unknown
       const under = (parent: string | null | undefined): boolean => {
         for (let at = parent; at != null; at = list.find((c) => c.id === at)?.parentId) {
           if (at === id) return true
@@ -200,9 +214,7 @@ function fakeApi(
       const stored = list.find((c) => c.id === id)
       if (stored === undefined) return refuse(404, 'category.not_found', `No category ${id}`)
       const moved = list.filter((c) => c.parentId === id)
-      list = list
-        .filter((c) => c.id !== id)
-        .map((c) => (c.parentId === id ? { ...c, parentId: stored.parentId } : c))
+      drop(stored)
       return json({
         data: {
           ok: true,
@@ -223,6 +235,14 @@ function fakeApi(
     reorders: () =>
       sent.filter((s) => s.method === 'POST' && s.path === '/api/admin/categories/reorder'),
     listGets: () => sent.filter((s) => s.method === 'GET' && s.path === '/api/admin/categories'),
+    /** The category as the server holds it now. */
+    stored: (id: string) => list.find((c) => c.id === id),
+    /** Another person's change to a category: stored, and not told to the page. */
+    elsewhere: (id: string, changes: Partial<Category>) => {
+      list = list.map((c) => (c.id === id ? { ...c, ...changes } : c))
+    },
+    /** Another person's delete, not told to the page either. */
+    deletedElsewhere: (id: string) => drop(list.find((c) => c.id === id)!),
     release: () => {
       holding = false
       held.splice(0).forEach((open) => open())
@@ -1127,4 +1147,180 @@ describe('a delete says what it does and is reported as the server answered it',
     expect(resultText()).toBe(`Deleted ${TOOLS.name}: 3 products left it, 1 subcategories moved up`)
     expect(text(screen.queryByTestId('admin-categories-error')), 'the page’s alert').toBe('')
   })
+})
+
+/** One person's edits to a category, each the value it ends on; a field left out was not touched. */
+type Edits = Partial<
+  Pick<Category, 'name' | 'description' | 'parentId' | 'seoTitle' | 'seoDescription' | 'guide'>
+>
+
+const TEXT_CONTROLS = [
+  ['name', 'name'],
+  ['description', 'description'],
+  ...COPY_FIELDS.map(([control, key]) => [key, control] as const),
+] as const
+
+const dialogGone = () =>
+  waitFor(() => expect(screen.queryByTestId('admin-category-dialog'), 'the dialog').toBeNull())
+
+/** Makes `e` in the open dialog, each field passing through another value first. */
+async function makeEdits(user: ReturnType<typeof userEvent.setup>, e: Edits) {
+  for (const [key, control] of TEXT_CONTROLS) {
+    const value = e[key]
+    if (value === undefined) continue
+    put(control, 'typed over')
+    put(control, value)
+  }
+  if (e.parentId !== undefined) {
+    const chosen = TREE.find((c) => c.id === e.parentId)
+    await chooseParent(user, chosen === undefined ? A.name : 'None')
+    await chooseParent(user, chosen?.name ?? 'None')
+  }
+}
+
+// Cookware under Kitchen, with every field set.
+const COOKWARE = { ...B, ...LAMPS_COPY }
+const WITH_COOKWARE = TREE.map((c) => (c.id === B.id ? COOKWARE : c))
+
+describe('a category’s save writes what this merchant changed and nothing else', () => {
+  // Kills: a name, description, parent or copy sent from the list the dialog opened on, over what someone else wrote
+  // since; a cleared field taken for untouched; a field put back counted as changed.
+  it('AC-6: property: whatever is changed, cleared or put back here and whatever changed elsewhere, the body holds exactly the fields changed here and the stored category keeps every other change', async () => {
+    const edits = (by: string): fc.Arbitrary<Edits> => {
+      const copy = (key: keyof typeof LAMPS_COPY) =>
+        fc.constantFrom(LAMPS_COPY[key], '', `${key} by ${by}`)
+      return fc.record(
+        {
+          name: fc.constantFrom(COOKWARE.name, `Pans by ${by}`),
+          description: fc.constantFrom(COOKWARE.description, '', `Written by ${by}`),
+          parentId: fc.constantFrom(A.id, D.id, E.id, null),
+          seoTitle: copy('seoTitle'),
+          seoDescription: copy('seoDescription'),
+          guide: copy('guide'),
+        },
+        { requiredKeys: [] },
+      )
+    }
+    await fc.assert(
+      fc.asyncProperty(edits('me'), edits('them'), async (here, there) => {
+        const api = fakeApi(WITH_COOKWARE)
+        const user = userEvent.setup()
+        const { unmount } = renderPage()
+        try {
+          await rowOf(B.id)
+          api.elsewhere(B.id, there)
+          await openEdit(user, B.id)
+          await makeEdits(user, here)
+          await user.click(field('save'))
+          await dialogGone()
+
+          const changed = Object.fromEntries(
+            Object.entries(here).filter(([key, v]) => v !== COOKWARE[key as keyof Edits]),
+          )
+          expect(api.writes().map((w) => [w.method, w.body])).toEqual(
+            Object.keys(changed).length === 0 ? [] : [['PATCH', changed]],
+          )
+          expect(api.stored(B.id)).toEqual({ ...COOKWARE, ...there, ...changed })
+        } finally {
+          unmount()
+          vi.unstubAllGlobals()
+        }
+      }),
+      // Each run renders the page; a failing one is reported as found, not shrunk through more renders.
+      {
+        numRuns: 14,
+        endOnFailure: true,
+        examples: [
+          [{ name: 'Pans by me' }, { description: 'Written by them', parentId: D.id }],
+          [
+            { description: '', parentId: null, seoTitle: '', seoDescription: '', guide: '' },
+            { name: 'Pans by them', guide: 'guide by them' },
+          ],
+        ],
+      },
+    )
+  }, 60_000)
+
+  // Kills: a rename refused for a parent the merchant never touched.
+  it('AC-6: a rename when the parent was deleted elsewhere sends { name } alone and is saved; the category stays at the top level, where the delete moved it', async () => {
+    const api = fakeApi(WITH_COOKWARE)
+    const user = userEvent.setup()
+    renderPage()
+    await rowOf(B.id)
+    api.deletedElsewhere(A.id)
+
+    await openEdit(user, B.id)
+    put('name', 'Pans')
+    await user.click(field('save'))
+    await waitFor(() => expect(api.writes()).toHaveLength(1))
+
+    expect(api.writes()[0]!.body).toEqual({ name: 'Pans' })
+    await dialogGone()
+    expect(resultText()).toBe('Saved Pans')
+    expect(api.stored(B.id)).toEqual({ ...COOKWARE, name: 'Pans', parentId: null })
+  })
+
+  // Kills: an unchanged Save that writes the old copy, says "Saved" for nothing saved, or leaves the old name listed.
+  it.each<[string, Edits]>([
+    ['nothing touched', {}],
+    [
+      'every field typed over and put back',
+      {
+        name: COOKWARE.name,
+        description: COOKWARE.description,
+        parentId: COOKWARE.parentId,
+        ...LAMPS_COPY,
+      },
+    ],
+    ['spaces typed around the name', { name: `  ${COOKWARE.name} ` }],
+  ])(
+    'AC-4: with %s, Save sends no write, closes the dialog, says no "Saved" and reads the list again: a name changed elsewhere is listed',
+    async (_what, here) => {
+      const api = fakeApi(WITH_COOKWARE)
+      const user = userEvent.setup()
+      renderPage()
+      await rowOf(B.id)
+      api.elsewhere(B.id, { name: 'Renamed elsewhere' })
+      const reads = api.listGets().length
+
+      await openEdit(user, B.id)
+      await makeEdits(user, here)
+      await user.click(field('save'))
+      await dialogGone()
+
+      expect(api.writes().map((w) => w.body)).toEqual([])
+      await waitFor(() =>
+        expect(text(screen.getByTestId(`${ROW}${B.id}`))).toContain('Renamed elsewhere'),
+      )
+      expect(api.listGets().length, 'list reads').toBeGreaterThan(reads)
+      expect(resultText(), 'the outcome line').toBe('')
+      expect(api.stored(B.id)).toEqual({ ...COOKWARE, name: 'Renamed elsewhere' })
+    },
+  )
+
+  // Kills: the name trimmed for the save but compared with the stored one untrimmed, so a stored name ending in a
+  // space is always sent, and puts back a rename made elsewhere.
+  it.each<[string, Edits]>([
+    ['only the description edited', { description: 'Written by me' }],
+    ['nothing touched', {}],
+  ])(
+    'with a stored name ending in a space and %s, Save sends only what was edited and a rename made elsewhere stays',
+    async (_what, here) => {
+      const spaced = { ...COOKWARE, name: `${COOKWARE.name} ` }
+      const api = fakeApi(TREE.map((c) => (c.id === B.id ? spaced : c)))
+      const user = userEvent.setup()
+      renderPage()
+      await rowOf(B.id)
+      api.elsewhere(B.id, { name: 'Renamed elsewhere' })
+
+      await openEdit(user, B.id)
+      expect(input('name').value, 'the name the dialog opens with').toBe(spaced.name)
+      await makeEdits(user, here)
+      await user.click(field('save'))
+      await dialogGone()
+
+      expect(api.writes().map((w) => w.body)).toEqual(Object.keys(here).length === 0 ? [] : [here])
+      expect(api.stored(B.id)).toEqual({ ...spaced, name: 'Renamed elsewhere', ...here })
+    },
+  )
 })

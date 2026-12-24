@@ -395,6 +395,7 @@ test.describe('A category’s edit dialog within a phone’s height @phone-width
       const dialog = page.getByTestId('admin-category-dialog')
       const save = page.getByTestId('admin-category-save')
       await expect(page.getByTestId('admin-category-guide')).toHaveValue(guide)
+      await page.getByTestId('admin-category-description').fill(`Seen at ${height} high`)
       await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
 
       const card = (await dialog.boundingBox())!
@@ -490,6 +491,7 @@ test.describe('A double-click that opens or closes a category dialog at a phone�
     await open(page, target, other)
 
     await page.getByTestId(`admin-categories-edit-${target.id}`).click()
+    await page.getByTestId('admin-category-description').fill('Edited before a double-click')
     const point = await over(
       page,
       'admin-category-dialog',

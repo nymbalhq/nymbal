@@ -541,6 +541,47 @@ describe('admin categories: SEO fields and buying guide', () => {
   )
 })
 
+describe('a category PATCH changes only the fields it names', () => {
+  // Kills: a default given to the fields POST and PATCH share, so a PATCH that leaves one out clears it.
+  it('AC-10: property: for any subset of name, description, parent and the three copy fields, clears included, the named fields are stored and every other keeps its value', async () => {
+    const parents = [await seedCategory(), await seedCategory()]
+    const text = (value: string) => fc.constantFrom('', value)
+    const edits = fc.record(
+      {
+        name: fc.constantFrom('Renamed', 'Renamed again'),
+        description: text('Described again'),
+        parentId: fc.constantFrom(null, parents[1]!.id),
+        seoTitle: text('Titled again'),
+        seoDescription: text('Summed up again'),
+        guide: text('Read this.\n\nThen that.'),
+      },
+      { requiredKeys: [] },
+    )
+    await fc.assert(
+      fc.asyncProperty(edits, async (body) => {
+        const made = await admin.send<Category>('POST', '/api/admin/categories', {
+          slug: `named-${tag()}`,
+          name: 'Garden tools',
+          description: 'For small gardens',
+          parentId: parents[0]!.id,
+          position: 3,
+          ...COPY,
+        })
+        expect(made.status, JSON.stringify(made.body)).toBe(201)
+        const before = made.body.data!
+
+        const res = await admin.send<Category>('PATCH', `/api/admin/categories/${before.id}`, body)
+
+        const context = JSON.stringify({ body, answer: res.body })
+        expect(res.status, context).toBe(200)
+        const stored = (await adminList()).find((c) => c.id === before.id)
+        expect(stored, context).toEqual({ ...before, ...body })
+      }),
+      { numRuns: 25, examples: [[{ name: 'Renamed' }], [{ description: '' }]] },
+    )
+  }, 60_000)
+})
+
 describe('the storefront reads one category with its copy', () => {
   const single = (slug: string) => admin.send<Category>('GET', `/api/categories/${slug}`)
 

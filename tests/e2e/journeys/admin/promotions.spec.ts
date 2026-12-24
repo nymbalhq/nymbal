@@ -385,6 +385,7 @@ test.describe('A double-click that opens or closes a dialog at a phone’s width
     await open(page, target, other)
 
     await page.getByTestId(`admin-promotions-edit-${target}`).click()
+    await page.getByTestId('admin-promotion-cap').fill('25')
     const point = await over(
       page,
       'admin-promotion-dialog',

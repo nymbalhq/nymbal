@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Tag } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -104,7 +105,7 @@ interface ExpiryState {
   halfTyped: boolean
   /** The field's text when the dialog opened. */
   opened: string
-  /** The stored expiry, sent back as it is while the field is untouched: its text holds only whole local minutes. */
+  /** The stored expiry, which an untouched field stands for: its text holds only whole local minutes. */
   stored: string | null
 }
 
@@ -160,13 +161,44 @@ function fieldsOf(
   }
 }
 
+/**
+ * What an edit sends: each field whose value differs from the stored row the dialog opened on. A discount goes whole,
+ * as the server drops the amount of the other kind; an amount or a minimum goes with the currency it needs, and a
+ * cleared minimum alone, since a currency cleared too would be refused on a code made a fixed amount meanwhile.
+ */
+function changesOf(fields: PromotionFields, stored: AdminPromotion): Partial<PromotionFields> {
+  const changes: Partial<PromotionFields> = {}
+  if (fields.code !== stored.code) changes.code = fields.code
+  const value = (p: PromotionFields | AdminPromotion) =>
+    p.kind === 'percent' ? p.percentBps : p.amountOffMinor
+  if (fields.kind !== stored.kind || value(fields) !== value(stored)) {
+    changes.kind = fields.kind
+    if (fields.kind === 'percent') {
+      changes.percentBps = fields.percentBps
+    } else {
+      changes.amountOffMinor = fields.amountOffMinor
+      changes.currency = fields.currency
+    }
+  }
+  if (fields.minimumSubtotalMinor !== stored.minimumSubtotalMinor) {
+    changes.minimumSubtotalMinor = fields.minimumSubtotalMinor
+    if (fields.minimumSubtotalMinor !== null) changes.currency = fields.currency
+  }
+  if (fields.expiresAt !== stored.expiresAt) changes.expiresAt = fields.expiresAt
+  if (fields.usageCap !== stored.usageCap) changes.usageCap = fields.usageCap
+  if (fields.active !== stored.active) changes.active = fields.active
+  return changes
+}
+
 interface PromotionDialogProps {
   editing: AdminPromotion | null
   currency: string
   saving: boolean
-  /** Sends the fields; null when a save of this code is already open. */
-  onSave: (fields: PromotionFields) => Promise<unknown> | null
+  /** Sends a new code's fields, or an edit's changes; null when a save of this code is already open. */
+  onSave: (fields: PromotionFields, changes: Partial<PromotionFields>) => Promise<unknown> | null
   onSaved: (code: string) => void
+  /** An edit saved with nothing changed: no write is sent. */
+  onUnchanged: () => void
   onClose: () => void
 }
 
@@ -176,6 +208,7 @@ function PromotionDialog({
   saving,
   onSave,
   onSaved,
+  onUnchanged,
   onClose,
 }: PromotionDialogProps) {
   const [opened] = useState(() => formOf(editing, currency))
@@ -196,7 +229,12 @@ function PromotionDialog({
       setError(fields)
       return
     }
-    const sent = onSave(fields)
+    const changes = editing === null ? fields : changesOf(fields, editing)
+    if (Object.keys(changes).length === 0) {
+      onUnchanged()
+      return
+    }
+    const sent = onSave(fields, changes)
     if (sent === null) return
     setError(null)
     try {
@@ -217,85 +255,88 @@ function PromotionDialog({
           </DialogTitle>
         </DialogHeader>
         <form className="space-y-4" onSubmit={(e) => void submit(e)} noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="promotion-code">Code</Label>
-            <Input
-              id="promotion-code"
-              value={form.code}
-              onChange={(e) => set('code', e.target.value)}
-              autoComplete="off"
-              data-testid={tid('promotion', 'code')}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          {/* Closed while a save is open: its answer closes the dialog, and text typed meanwhile would be lost. */}
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="promotion-kind">Discount</Label>
-              <select
-                id="promotion-kind"
-                value={form.kind}
-                onChange={(e) => set('kind', e.target.value as FormValues['kind'])}
-                className="h-9 w-full rounded-md border border-zinc-200 bg-white px-2 text-sm"
-                data-testid={tid('promotion', 'kind')}
-              >
-                <option value="percent">Percent</option>
-                <option value="fixed">Fixed amount</option>
-              </select>
+              <Label htmlFor="promotion-code">Code</Label>
+              <Input
+                id="promotion-code"
+                value={form.code}
+                onChange={(e) => set('code', e.target.value)}
+                autoComplete="off"
+                data-testid={tid('promotion', 'code')}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="promotion-kind">Discount</Label>
+                <select
+                  id="promotion-kind"
+                  value={form.kind}
+                  onChange={(e) => set('kind', e.target.value as FormValues['kind'])}
+                  className="h-9 w-full rounded-md border border-zinc-200 bg-white px-2 text-sm"
+                  data-testid={tid('promotion', 'kind')}
+                >
+                  <option value="percent">Percent</option>
+                  <option value="fixed">Fixed amount</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="promotion-value">
+                  {form.kind === 'percent' ? 'Percent off' : `Amount off (${currency})`}
+                </Label>
+                <Input
+                  id="promotion-value"
+                  inputMode="decimal"
+                  value={form.value}
+                  onChange={(e) => set('value', e.target.value)}
+                  data-testid={tid('promotion', 'value')}
+                />
+              </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="promotion-value">
-                {form.kind === 'percent' ? 'Percent off' : `Amount off (${currency})`}
-              </Label>
+              <Label htmlFor="promotion-minimum">Minimum subtotal ({currency}, optional)</Label>
               <Input
-                id="promotion-value"
+                id="promotion-minimum"
                 inputMode="decimal"
-                value={form.value}
-                onChange={(e) => set('value', e.target.value)}
-                data-testid={tid('promotion', 'value')}
+                value={form.minimum}
+                onChange={(e) => set('minimum', e.target.value)}
+                data-testid={tid('promotion', 'minimum')}
               />
             </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="promotion-minimum">Minimum subtotal ({currency}, optional)</Label>
-            <Input
-              id="promotion-minimum"
-              inputMode="decimal"
-              value={form.minimum}
-              onChange={(e) => set('minimum', e.target.value)}
-              data-testid={tid('promotion', 'minimum')}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="promotion-expires">Expires (optional)</Label>
-              <Input
-                id="promotion-expires"
-                ref={expiresRef}
-                type="datetime-local"
-                value={form.expires}
-                onChange={(e) => set('expires', e.target.value)}
-                data-testid={tid('promotion', 'expires')}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="promotion-expires">Expires (optional)</Label>
+                <Input
+                  id="promotion-expires"
+                  ref={expiresRef}
+                  type="datetime-local"
+                  value={form.expires}
+                  onChange={(e) => set('expires', e.target.value)}
+                  data-testid={tid('promotion', 'expires')}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="promotion-cap">Uses allowed (optional)</Label>
+                <Input
+                  id="promotion-cap"
+                  inputMode="numeric"
+                  value={form.cap}
+                  onChange={(e) => set('cap', e.target.value)}
+                  data-testid={tid('promotion', 'cap')}
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="promotion-cap">Uses allowed (optional)</Label>
-              <Input
-                id="promotion-cap"
-                inputMode="numeric"
-                value={form.cap}
-                onChange={(e) => set('cap', e.target.value)}
-                data-testid={tid('promotion', 'cap')}
+            <label className="flex items-center gap-2 text-sm text-zinc-700">
+              <input
+                type="checkbox"
+                checked={form.active}
+                onChange={(e) => set('active', e.target.checked)}
+                data-testid={tid('promotion', 'active')}
               />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
-            <input
-              type="checkbox"
-              checked={form.active}
-              onChange={(e) => set('active', e.target.checked)}
-              data-testid={tid('promotion', 'active')}
-            />
-            Active
-          </label>
+              Active
+            </label>
+          </fieldset>
           {error !== null && (
             <p
               role="alert"
@@ -331,6 +372,7 @@ export function PromotionsPage() {
   const { create, creating } = useCreatePromotion()
   const { update, updating } = useUpdatePromotion()
   const { remove, deleting } = useDeletePromotion()
+  const queryClient = useQueryClient()
   // null: closed; 'new'; or the promotion being edited.
   const [dialog, setDialog] = useState<AdminPromotion | 'new' | null>(null)
   const [confirming, setConfirming] = useState<AdminPromotion | null>(null)
@@ -509,10 +551,17 @@ export function PromotionsPage() {
           editing={editing}
           currency={currency}
           saving={editing === null ? creating : updating.has(editing.id)}
-          onSave={(fields) => (editing === null ? create(fields) : update(editing.id, fields))}
+          onSave={(fields, changes) =>
+            editing === null ? create(fields) : update(editing.id, changes)
+          }
           onSaved={(code) => {
             setDialog(null)
             setResult(`${editing === null ? 'Created' : 'Saved'} ${code}`)
+          }}
+          onUnchanged={() => {
+            setDialog(null)
+            // The row may have changed elsewhere since the list was read; nothing else would show it.
+            void queryClient.invalidateQueries({ queryKey: ['promotions'] })
           }}
           onClose={() => setDialog(null)}
         />

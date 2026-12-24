@@ -1,28 +1,26 @@
-import { useState } from 'react'
 import { Send } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
-import { useAddOrderNote } from '@/hooks/useOrders'
 import { formatDate, formatRelative } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import type { NoteEntry } from '@/types'
 
 interface OrderNotesPanelProps {
-  orderId: string
   notes: NoteEntry[]
+  /** The box's text, held by the page so that it outlives a visit to another tab. */
+  body: string
+  onBodyChange: (body: string) => void
+  busy: boolean
+  onSubmit: () => void
 }
 
-export function OrderNotesPanel({ orderId, notes }: OrderNotesPanelProps) {
-  const [body, setBody] = useState('')
-  const addNote = useAddOrderNote()
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!body.trim()) return
-    await addNote.mutateAsync({ orderId, body: body.trim() })
-    setBody('')
-  }
-
+export function OrderNotesPanel({
+  notes,
+  body,
+  onBodyChange,
+  busy,
+  onSubmit,
+}: OrderNotesPanelProps) {
   return (
     <div data-testid={tid('order', 'notes')}>
       {/* Notes list */}
@@ -32,24 +30,28 @@ export function OrderNotesPanel({ orderId, notes }: OrderNotesPanelProps) {
         ) : (
           [...notes]
             .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-            .map((note, idx) => (
-              <NoteCard key={idx} note={note} />
-            ))
+            .map((note, idx) => <NoteCard key={idx} note={note} />)
         )}
       </div>
 
       {/* Add note form */}
-      <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 flex gap-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          onSubmit()
+        }}
+        className="mt-4 flex gap-2"
+      >
         <Textarea
           placeholder="Add an internal note..."
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={(e) => onBodyChange(e.target.value)}
           rows={2}
           className="flex-1 text-sm"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault()
-              void handleSubmit(e as unknown as React.FormEvent)
+              onSubmit()
             }
           }}
         />
@@ -57,7 +59,7 @@ export function OrderNotesPanel({ orderId, notes }: OrderNotesPanelProps) {
           type="submit"
           size="icon"
           aria-label="Add note"
-          disabled={!body.trim() || addNote.isPending}
+          disabled={!body.trim() || busy}
           className="self-end h-9 w-9"
         >
           <Send className="h-4 w-4" />

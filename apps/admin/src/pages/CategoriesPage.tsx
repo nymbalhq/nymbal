@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, FolderTree, Plus } from 'lucide-react'
 import type { Category } from '@nymbalhq/types'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import {
   useDeleteCategory,
   useReorderCategories,
   useUpdateCategory,
+  type CategoryChanges,
   type DeletedCategory,
   type NewCategory,
 } from '@/hooks/useCategories'
@@ -37,22 +39,31 @@ function slugOf(name: string): string {
   return slugify(name).slice(0, SLUG_MAX).replace(/-$/, '')
 }
 
-/** The category's own copy, which a save sends only when the merchant changed it. */
+/** The category's own copy, which a create sends only when it is not left blank. */
 const COPY_KEYS = ['seoTitle', 'seoDescription', 'guide'] as const
 type CopyKey = (typeof COPY_KEYS)[number]
 type Copy = Record<CopyKey, string>
 
-/**
- * The copy a write sends: on a create each field not left blank; on a save each that differs from what the dialog
- * opened with, so a save from a list read before another write cannot put back the copy it held.
- */
-function copyToSend(copy: Copy, editing: Category | null): Partial<Copy> {
+function copyToCreate(copy: Copy): Partial<Copy> {
   const sent: Partial<Copy> = {}
   for (const key of COPY_KEYS) {
-    const changed = editing === null ? copy[key].trim() !== '' : copy[key] !== editing[key]
-    if (changed) sent[key] = copy[key]
+    if (copy[key].trim() !== '') sent[key] = copy[key]
   }
   return sent
+}
+
+/**
+ * What a save sends: each field that differs from what the dialog opened with, so a save from a list read before
+ * another write cannot put back what it held, nor send a parent deleted since. The name is compared as a save sends
+ * it, trimmed, so a stored one with spaces around it is no change.
+ */
+function changesOf(fields: Required<CategoryChanges>, editing: Category): CategoryChanges {
+  const changes: CategoryChanges = {}
+  const opened = { ...editing, name: editing.name.trim() }
+  for (const key of Object.keys(fields) as (keyof CategoryChanges)[]) {
+    if (fields[key] !== opened[key]) Object.assign(changes, { [key]: fields[key] })
+  }
+  return changes
 }
 
 /** The rows a category may sit under: every row but `editing` and its descendants. */
@@ -69,13 +80,23 @@ interface CategoryDialogProps {
   editing: Category | null
   rows: readonly TreeRow[]
   saving: boolean
-  /** Sends the fields; null when a save of this category is already open. */
-  onSave: (fields: NewCategory) => Promise<unknown> | null
+  /** Sends a new category's fields, or an edit's changes; null when a save of this category is already open. */
+  onSave: (fields: NewCategory, changes: CategoryChanges) => Promise<unknown> | null
   onSaved: (name: string) => void
+  /** An edit saved with nothing changed: no write is sent. */
+  onUnchanged: () => void
   onClose: () => void
 }
 
-function CategoryDialog({ editing, rows, saving, onSave, onSaved, onClose }: CategoryDialogProps) {
+function CategoryDialog({
+  editing,
+  rows,
+  saving,
+  onSave,
+  onSaved,
+  onUnchanged,
+  onClose,
+}: CategoryDialogProps) {
   const [name, setName] = useState(editing?.name ?? '')
   const [slug, setSlug] = useState(editing?.slug ?? '')
   const [slugEdited, setSlugEdited] = useState(false)
@@ -96,14 +117,14 @@ function CategoryDialog({ editing, rows, saving, onSave, onSaved, onClose }: Cat
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const fields = {
-      slug,
-      name: name.trim(),
-      description,
-      parentId: parentId || null,
-      ...copyToSend(copy, editing),
+    const fields = { name: name.trim(), description, parentId: parentId || null }
+    const created: NewCategory = { slug, ...fields, ...copyToCreate(copy) }
+    const changes = editing === null ? created : changesOf({ ...fields, ...copy }, editing)
+    if (Object.keys(changes).length === 0) {
+      onUnchanged()
+      return
     }
-    const sent = onSave(fields)
+    const sent = onSave(created, changes)
     if (sent === null) return
     try {
       await sent
@@ -260,6 +281,7 @@ export function CategoriesPage() {
   const { update, updating } = useUpdateCategory()
   const { remove, deleting } = useDeleteCategory()
   const { reorder, reordering } = useReorderCategories()
+  const queryClient = useQueryClient()
   // null: closed; 'new'; or the category being edited.
   const [dialog, setDialog] = useState<Category | 'new' | null>(null)
   const [confirming, setConfirming] = useState<Category | null>(null)
@@ -434,15 +456,18 @@ export function CategoriesPage() {
           editing={editing}
           rows={rows}
           saving={editing === null ? creating : updating.has(editing.id)}
-          onSave={(fields) => {
-            if (editing === null) return create(fields)
-            const { slug: _slug, ...changes } = fields
-            return update(editing.id, changes)
-          }}
+          onSave={(fields, changes) =>
+            editing === null ? create(fields) : update(editing.id, changes)
+          }
           onSaved={(name) => {
             setDialog(null)
             setError(null)
             setResult(`${editing === null ? 'Created' : 'Saved'} ${name}`)
+          }}
+          onUnchanged={() => {
+            setDialog(null)
+            // The category may have changed elsewhere since the list was read; nothing else would show it.
+            void queryClient.invalidateQueries({ queryKey: ['categories'] })
           }}
           onClose={() => setDialog(null)}
         />

@@ -19,8 +19,8 @@ export interface NewCategory {
   guide?: string
 }
 
-/** Slugs do not change once made. */
-export type CategoryChanges = Omit<NewCategory, 'slug'>
+/** The fields an edit changes; a field left out is kept. Slugs do not change once made. */
+export type CategoryChanges = Partial<Omit<NewCategory, 'slug'>>
 
 export interface DeletedCategory {
   ok: true
