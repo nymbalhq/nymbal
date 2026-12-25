@@ -304,6 +304,10 @@ function hasPassword(customer: CustomerWithHash | null): customer is CustomerWit
   )
 }
 
+function accountExists(): AuthError {
+  return new AuthError('invalid_credentials', 'An account with this email already exists')
+}
+
 function invalidCredentials(): AuthError {
   return new AuthError('invalid_credentials', 'Invalid email or password')
 }
@@ -361,17 +365,25 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
       .sign(secretKey)
   }
 
-  /** Starts a session: its first refresh token's row names it, when it began and the device it began on. */
+  /**
+   * Starts a session: its first refresh token's row names it, when it began and the device it began on. `customer` is
+   * the row as the caller checked or wrote it; once a write since (a reset, or an Add as admin) replaced its hash, no
+   * session starts and the caller's `refused` is thrown.
+   */
   async function issueTokens(
     customer: CustomerWithHash,
     client: ClientInfo | undefined,
+    refused: () => Error,
   ): Promise<AuthTokens> {
     const jti = uuidv7()
     const sessionId = uuidv7()
     const refreshToken = await mintRefresh(customer, jti, sessionId)
     const now = new Date()
-    await store.transaction((tx) =>
-      repos.refreshToken.insert(tx, {
+    await store.transaction(async (tx) => {
+      if (!(await repos.customer.holdsPasswordHash(tx, customer.id, customer.passwordHash))) {
+        throw refused()
+      }
+      await repos.refreshToken.insert(tx, {
         id: jti,
         customerId: customer.id,
         tokenHash: hashRefresh(refreshToken),
@@ -380,8 +392,8 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         sessionId,
         sessionStartedAt: now,
         device: describeDevice(client?.userAgent),
-      }),
-    )
+      })
+    })
     const accessToken = await mintAccess(customer, sessionId)
     return {
       accessToken,
@@ -456,7 +468,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     customer: CustomerWithHash,
     client: ClientInfo | undefined,
   ): Promise<{ customer: Customer; tokens: AuthTokens }> {
-    const tokens = await issueTokens(customer, client)
+    const tokens = await issueTokens(customer, client, invalidCredentials)
     logger.info({ customerId: customer.id }, 'customer login')
     return { customer: stripPassword(customer), tokens }
   }
@@ -613,9 +625,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
       checkRegisterInput(input)
       const email = input.email.toLowerCase()
       const existing = await store.read((tx) => repos.customer.findByEmail(tx, email))
-      if (existing) {
-        throw new AuthError('invalid_credentials', 'An account with this email already exists')
-      }
+      if (existing) throw accountExists()
       const id = uuidv7()
       const passwordHash = await bcryptHash(input.password, PASSWORD_HASH_ROUNDS)
       const now = new Date()
@@ -641,7 +651,8 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         })
         return inserted
       })
-      const tokens = await issueTokens(customer, client)
+      // An Add as admin of the address since the commit leaves it an account this password does not open.
+      const tokens = await issueTokens(customer, client, accountExists)
       logger.info({ customerId: id }, 'customer registered')
       return { customer: stripPassword(customer), tokens }
     },
@@ -723,7 +734,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         audit.note('customer.verifyEmail', [{ type: 'customer', id: customerId }])
         return confirm(tx, customerId)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, verifyLinkInvalid)
       logger.info({ customerId: customer.id }, 'customer email verified')
       return { customer: stripPassword(customer), tokens }
     },
@@ -1035,7 +1046,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         audit.note('customer.resetPassword', [{ type: 'customer', id: customerId }])
         return setPassword(tx, customerId, passwordHash, true)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, resetLinkInvalid)
       logger.info({ customerId: customer.id }, 'customer password reset')
       return { customer: stripPassword(customer), tokens }
     },
@@ -1043,14 +1054,19 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     async changePassword(customerId, currentPassword, newPassword, client) {
       checkPasswordLength(newPassword)
       const current = await store.read((tx) => repos.customer.findById(tx, customerId))
-      const ok = current !== null && (await bcryptCompare(currentPassword, current.passwordHash))
-      if (!ok) throw currentPasswordInvalid()
+      if (current === null || !(await bcryptCompare(currentPassword, current.passwordHash))) {
+        throw currentPasswordInvalid()
+      }
       const passwordHash = await bcryptHash(newPassword, PASSWORD_HASH_ROUNDS)
       const customer = await store.transaction(async (tx) => {
+        // Only over the hash that was checked: a write since (an Add as admin) wins over a password it replaced.
+        if (!(await repos.customer.holdsPasswordHash(tx, customerId, current.passwordHash))) {
+          throw currentPasswordInvalid()
+        }
         audit.note('customer.changePassword', [{ type: 'customer', id: customerId }])
         return setPassword(tx, customerId, passwordHash, false)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, currentPasswordInvalid)
       logger.info({ customerId }, 'customer password changed')
       return { customer: stripPassword(customer), tokens }
     },

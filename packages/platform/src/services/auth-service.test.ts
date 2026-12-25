@@ -1510,6 +1510,124 @@ describe('AuthService: admins', () => {
     await ctx.commandStore.close()
   })
 
+  // Defect: a password checked before the Add is written after it, or a session started from it outlives the Add.
+  it('a sign-in or a password change whose current password was checked before an Add of the address committed, or whose write the Add commits behind, is refused as a wrong password and leaves no live session; a change and sign-in after a reset work', async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    type Shopper = Awaited<ReturnType<typeof withRoles>>
+    const add = (shopper: Shopper) => ctx.auth.addAdmin(shopper.email, { actorId: owner.id })
+
+    // The Add commits right after the command reads the row and before it compares the password.
+    const addAfterRead = async (shopper: Shopper, attempt: () => Promise<unknown>) => {
+      const read = ctx.commandStore.read.bind(ctx.commandStore)
+      let added = false
+      const spy = vi.spyOn(ctx.commandStore, 'read').mockImplementation((async (fn) => {
+        const row = await read(fn)
+        if (!added && (row as { id?: unknown } | null)?.id === shopper.id) {
+          added = true
+          await add(shopper)
+        }
+        return row
+      }) as CommandStore['read'])
+      return { attempt: attempt().finally(() => spy.mockRestore()), added: async () => added }
+    }
+
+    // The Add is sent while the change's own transaction is open, so it waits behind that write and commits after it,
+    // before the session is written.
+    const addWhileOpen = async (shopper: Shopper, attempt: () => Promise<unknown>) => {
+      let send!: () => void
+      const sent = new Promise<void>((resolve) => (send = resolve))
+      const added = sent.then(() => add(shopper)).then(() => true)
+      let queued!: () => void
+      const waiting = new Promise<void>((resolve) => (queued = resolve))
+      let holding = false
+      let hooked = false
+      const transaction = ctx.commandStore.transaction.bind(ctx.commandStore)
+      const txSpy = vi.spyOn(ctx.commandStore, 'transaction').mockImplementation(((fn) => {
+        const opened = transaction(fn)
+        // While the change's transaction waits here, the only transaction asked for is the Add's.
+        if (holding) {
+          holding = false
+          queued()
+        }
+        return opened
+      }) as CommandStore['transaction'])
+      const holds = ctx.repos.customer.holdsPasswordHash.bind(ctx.repos.customer)
+      const holdSpy = vi
+        .spyOn(ctx.repos.customer, 'holdsPasswordHash')
+        .mockImplementation(async (tx, id, hash) => {
+          if (!hooked && id === shopper.id) {
+            hooked = true
+            holding = true
+            send()
+            await waiting
+          }
+          return holds(tx, id, hash)
+        })
+      const done = attempt().finally(() => {
+        txSpy.mockRestore()
+        holdSpy.mockRestore()
+      })
+      return { attempt: done, added: () => added }
+    }
+
+    const attempts = {
+      login: (c: Shopper) => addAfterRead(c, () => ctx.auth.login(c.email, 'password123')),
+      change: (c: Shopper) =>
+        addAfterRead(c, () => ctx.auth.changePassword(c.id, 'password123', 'newpassword1')),
+      changeBehind: (c: Shopper) =>
+        addWhileOpen(c, () => ctx.auth.changePassword(c.id, 'password123', 'newpassword1')),
+    }
+    const outcomes: Record<string, unknown> = {}
+    for (const [via, start] of Object.entries(attempts)) {
+      const shopper = await withRoles(ctx, `${via.toLowerCase()}@test.com`, ['customer'])
+      const run = await start(shopper)
+      let issued: string | undefined
+      const refused = await refusal(
+        run.attempt.then((answer) => {
+          issued = (answer as { tokens: { refreshToken: string } }).tokens.refreshToken
+        }),
+      )
+      outcomes[via] = {
+        added: await run.added(),
+        refused,
+        signsIn: [
+          await signsIn(ctx.auth, shopper.email, 'password123'),
+          await signsIn(ctx.auth, shopper.email, 'newpassword1'),
+        ],
+        live: await ctx.commandStore.read((tx) =>
+          ctx.repos.refreshToken.listLive(tx, shopper.id, new Date()),
+        ),
+        // Neither the session it had nor one the command answered with refreshes, so neither mints the new role.
+        refreshes:
+          (await refreshes(ctx.auth, shopper.refreshToken)) ||
+          (issued !== undefined && (await refreshes(ctx.auth, issued))),
+      }
+
+      await ctx.auth.resetPassword(await resetLink(ctx, shopper.id), 'chosen-pass1')
+      await ctx.auth.changePassword(shopper.id, 'chosen-pass1', 'chosen-pass2')
+      expect(await signsIn(ctx.auth, shopper.email, 'chosen-pass2')).toBe(true)
+      expect((await stored(ctx, shopper.email))?.roles).toEqual(['customer', 'admin'])
+    }
+
+    const after = { added: true, signsIn: [false, false], live: [], refreshes: false }
+    const wrongCurrent = { ...after, refused: { kind: 'HttpError', ...CURRENT_INVALID } }
+    expect(outcomes).toEqual({
+      login: {
+        ...after,
+        refused: {
+          kind: 'AuthError',
+          status: 401,
+          code: 'auth.invalid_credentials',
+          message: 'Invalid email or password',
+        },
+      },
+      change: wrongCurrent,
+      changeBehind: wrongCurrent,
+    })
+    await ctx.commandStore.close()
+  })
+
   it('removeAdmin takes the role and the sessions and keeps the password and other roles, leaving customer when admin was the only role, and is noted', async () => {
     const ctx = await setup('required')
     const owner = await withRoles(ctx, 'owner@test.com', ['admin'])

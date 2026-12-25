@@ -376,7 +376,8 @@ async function run(
     return Number(out.stdout.trim().split('\n')[0]!.split(':').pop())
   }
   const running = { https: await port(443), http: await port(80) }
-  const deadline = Date.now() + 60_000
+  // Caddy waits 60 s before it tries a certificate again when its start-up clean-up removed the folder it was writing.
+  const deadline = Date.now() + 90_000
   for (;;) {
     try {
       if (serving.includes((await https(running.https, '/api/echo')).status)) return running
@@ -384,7 +385,7 @@ async function run(
       // not listening yet
     }
     if (Date.now() > deadline)
-      throw await diagnosis(`did not answer /api/echo with ${serving.join(' or ')} within 60 s`)
+      throw await diagnosis(`did not answer /api/echo with ${serving.join(' or ')} within 90 s`)
     await new Promise((r) => setTimeout(r, 250))
   }
 }

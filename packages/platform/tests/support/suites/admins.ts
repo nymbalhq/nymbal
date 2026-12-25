@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import fc from 'fast-check'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@nymbalhq/types'
 import { DUMMY_PASSWORD } from '../../../src/services/auth-service.js'
 import {
@@ -16,8 +16,10 @@ import {
 } from '../admins.js'
 import type { Dialect } from '../kernel.js'
 import {
+  change,
   customerRowOf,
   delivered,
+  liveRefreshOf,
   login,
   mailedToken,
   refresh,
@@ -26,6 +28,7 @@ import {
   resetMailsTo,
   said,
   tokenIn,
+  type Answer,
   type OpenStore,
   type PasswordStore,
   type Shopper,
@@ -207,6 +210,67 @@ export function adminsSuite(dialect: Dialect, options: AdminsSuiteOptions): void
       })
       expect(theirs.status, theirs.text).toBe(200)
       expect(await adminGate(s, theirs.body.data!.accessToken!)).toBe(200)
+    })
+
+    // Defect: a password checked before the Add is written after it, or a session started from it outlives the Add, so
+    // whoever held the shopper's old password holds the new admin.
+    it("a sign-in or a password change whose old password was checked before an Add of the address committed is refused as a wrong password and leaves no live session; the new admin's own change and sign-in work", async () => {
+      const attempts = {
+        login: (who: Shopper) => login(s, who.email, who.password),
+        change: (who: Shopper) => change(s, who.accessToken, who.password, `next-${who.password}`),
+      }
+      for (const [via, attempt] of Object.entries(attempts)) {
+        const shopper = await account(s, via, ['customer'])
+        // The Add runs once, right after the request reads the shopper's row and before it compares the password.
+        const read = s.k.store.read.bind(s.k.store)
+        let added: Answer | undefined
+        const spy = vi.spyOn(s.k.store, 'read').mockImplementation((async (fn) => {
+          const row = await read(fn)
+          if (added === undefined && (row as { id?: unknown } | null)?.id === shopper.customerId) {
+            added = await addAdmin(s, owner, shopper.email)
+          }
+          return row
+        }) as typeof s.k.store.read)
+        const answer = await attempt(shopper).finally(() => spy.mockRestore())
+        await delivered(s)
+
+        const { password_hash: hash } = await customerRowOf(s, shopper.customerId)
+        expect({
+          added: added?.status,
+          answer: said(answer),
+          holdsAPasswordTheyKnow: [shopper.password, `next-${shopper.password}`].some((p) =>
+            bcrypt.compareSync(p, hash),
+          ),
+          signIns: [
+            (await login(s, shopper.email, shopper.password)).status,
+            (await login(s, shopper.email, `next-${shopper.password}`)).status,
+          ],
+          liveSessions: await liveRefreshOf(s, shopper.customerId),
+          refresh: (await refresh(s, shopper.refreshToken)).status,
+        }).toEqual({
+          added: 201,
+          answer:
+            via === 'login'
+              ? [401, 'auth.invalid_credentials']
+              : [400, 'auth.current_password_invalid'],
+          holdsAPasswordTheyKnow: false,
+          signIns: [401, 401],
+          liveSessions: [],
+          refresh: 401,
+        })
+
+        const chosen = `chosen-${randomUUID()}`
+        expect(
+          (await reset(s, tokenIn(resetMailsTo(s, shopper.email).at(-1)), chosen)).status,
+        ).toBe(200)
+        const first = await login(s, shopper.email, chosen)
+        expect(first.status, first.text).toBe(200)
+        const changed = await change(s, first.body.data!.accessToken!, chosen, `${chosen}-2`)
+        expect(changed.status, changed.text).toBe(200)
+        const again = await login(s, shopper.email, `${chosen}-2`)
+        expect(again.status, again.text).toBe(200)
+        expect(await adminGate(s, again.body.data!.accessToken!)).toBe(200)
+      }
     })
 
     // Defect: a removed admin renews, signs back in as admin, or adds themselves back inside the token's lifetime.

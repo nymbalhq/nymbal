@@ -244,6 +244,10 @@ export interface CustomerRepository extends StoreRepository {
   verificationFunnel(tx: ReadTx, since: Date, until: Date): Promise<VerificationFunnel>
   /** Writes `passwordHash` only where the row still holds `from`; whether it did. */
   replacePasswordHash(tx: Tx, id: string, change: PasswordHashChange): Promise<boolean>
+  /** Whether the row still holds `hash`, read under its row lock until the transaction ends (Postgres `FOR UPDATE`;
+   *  SQLite's `BEGIN IMMEDIATE` already holds the database), so no write to it commits in between. The hash is compared
+   *  here, never bound, so a failed statement's error does not carry it. */
+  holdsPasswordHash(tx: Tx, id: string, hash: string): Promise<boolean>
   /** Every row holding an imported legacy hash gets the no-password marker; the rows it changed, as they are now. */
   sunsetLegacyPasswords(tx: Tx, updatedAt: Date): Promise<CustomerWithHash[]>
   countLegacyPasswords(tx: ReadTx): Promise<number>
@@ -577,6 +581,24 @@ export function createCustomerRepository(store: CommandStore): CustomerRepositor
         .set({ ...set, updatedAt: new Date() })
         .where(and(eq(t.id, id), eq(t.passwordHash, change.from)))
       return result.rowCount === 1
+    },
+    async holdsPasswordHash(tx, id, hash) {
+      if (tx.kind === 'sqlite') {
+        const t = sqliteSchema.customers
+        const row = sqliteDb(tx)
+          .select({ passwordHash: t.passwordHash })
+          .from(t)
+          .where(eq(t.id, id))
+          .get()
+        return row?.passwordHash === hash
+      }
+      const t = postgresSchema.customers
+      const rows = await postgresDb(tx)
+        .select({ passwordHash: t.passwordHash })
+        .from(t)
+        .where(eq(t.id, id))
+        .for('update')
+      return rows[0]?.passwordHash === hash
     },
     async sunsetLegacyPasswords(tx, updatedAt) {
       if (tx.kind === 'sqlite') {
