@@ -202,7 +202,8 @@ async function openStore(
     },
     logger,
   })
-  const served = await serveKernel(k)
+  // The logger createApp made of the one above, as `nymbal start` hands it to its HTTP server.
+  const served = await serveKernel({ ...k, logger: k.app.platform.logger })
   const shop = await primedShopper(served.baseUrl)
   const token = shop.jar.get('nymbal.csrf')!
   const raw = openRaw(k.dialect, k.target)
@@ -2759,6 +2760,40 @@ export function alertsSuite(dialect: Dialect, options: AlertsSuiteOptions): void
         expect(await native.raw.count('events', "type LIKE 'alert.%'")).toBe(0)
       } finally {
         await native.close()
+      }
+    }, 60_000)
+  })
+
+  describe(`alerts: a statement that fails (${dialect})`, () => {
+    it('AC-3: with its table renamed, a subscribe and a confirm each answer a 500 that says nothing more, and the log names what failed (the statement on Postgres, the table on SQLite) with no address, token or other value of the row', async () => {
+      const s = await openStore(options)
+      try {
+        const { variantId } = await seedProduct(s.k, 0)
+        const email = freshEmail('fault')
+        await subscribed(s, email, variantId)
+        await delivered(s)
+        const { confirm_token: token } = await rowOf(s, email, variantId)
+        await writeRaw(s.k, `ALTER TABLE ${TABLE} RENAME TO ${TABLE}_away`)
+        s.logs.length = 0
+
+        const answers = [await subscribe(s, email, variantId), await confirm(s, token)]
+
+        const internal = { error: { code: 'internal', message: 'Internal server error' } }
+        expect(answers.map(({ status, body }) => [status, body])).toEqual([
+          [500, internal],
+          [500, internal],
+        ])
+        const log = s.logs.join('')
+        const failed =
+          dialect === 'postgres'
+            ? [`Failed query: insert into \\"${TABLE}\\"`, `from \\"${TABLE}\\" where`]
+            : [`no such table: ${TABLE}`]
+        expect(failed.filter((text) => !log.includes(text))).toEqual([])
+        expect(
+          [email, token, variantId, SHOP_A, 'params: ', '"params"'].filter((v) => log.includes(v)),
+        ).toEqual([])
+      } finally {
+        await s.close()
       }
     }, 60_000)
   })
