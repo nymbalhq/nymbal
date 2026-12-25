@@ -58,6 +58,8 @@ const reads: PreviewReads = {
   variant: async () => null,
   order: async () => null,
   category: async () => null,
+  customer: async () => null,
+  review: async () => null,
 }
 
 function viewOf(args: Record<string, unknown>): ProposalView {

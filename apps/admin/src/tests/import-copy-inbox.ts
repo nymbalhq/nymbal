@@ -38,6 +38,8 @@ export interface InboxApi {
 export interface InboxApiOptions {
   /** Refused as text_changed, and left waiting. */
   changed?: ReadonlySet<string>
+  /** Settled failed when approved, each with the store's message. */
+  failed?: ReadonlyMap<string, string>
   /** Runs once an approval has been applied and before it is answered, as the live events of it arrive. */
   onDecided?: (row: ProposalView) => void
   /** Holds the answer of a POST. */
@@ -74,6 +76,11 @@ export function fakeInboxApi(rows: ProposalView[], opts: InboxApiOptions = {}): 
       }
       api.waiting = api.waiting.filter((r) => r.id !== id)
       opts.onDecided?.(row)
+      const failure = decision[2] === 'approve' ? opts.failed?.get(id) : undefined
+      if (failure !== undefined) {
+        const outcome = { status: 404, code: 'not_found', message: failure }
+        return json({ data: { ...row, status: 'failed', outcome } })
+      }
       return json({
         data: { ...row, status: decision[2] === 'approve' ? 'applied' : 'rejected' },
       })

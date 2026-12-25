@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ProposalPage, ProposalView } from '@nymbalhq/types'
+import type { ProposalPage, ProposalTarget, ProposalView } from '@nymbalhq/types'
 import { api } from '@/lib/api'
 import { useIntentKey } from '@/hooks/useIntentKey'
 import { urlPath } from '@/lib/url-path'
@@ -45,9 +45,14 @@ export function useImportCopyCount() {
   })
 }
 
-/** The ids of every import copy waiting now, read through every page. */
-export async function pendingImportCopyIds(): Promise<string[]> {
-  const ids: string[] = []
+export interface ImportCopyRow {
+  id: string
+  target: ProposalTarget | undefined
+}
+
+/** Every import copy waiting now, by id and the product it is for, read through every page. */
+export async function pendingImportCopy(): Promise<ImportCopyRow[]> {
+  const rows: ImportCopyRow[] = []
   let cursor: string | undefined
   do {
     const page = await api.get<ProposalPage>(IMPORT_COPY_PATH, {
@@ -55,10 +60,10 @@ export async function pendingImportCopyIds(): Promise<string[]> {
       limit: ID_PAGE,
       cursor,
     })
-    ids.push(...page.items.map((item) => item.id))
+    rows.push(...page.items.map(({ id, target }) => ({ id, target })))
     cursor = page.nextCursor ?? undefined
   } while (cursor !== undefined)
-  return ids
+  return rows
 }
 
 /** One proposal as its own read answers it: a pending write of a previewed command with what it would change. */

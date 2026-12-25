@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Check, Loader2, X } from 'lucide-react'
 import type { ProposalStatus, ProposalView } from '@nymbalhq/types'
-import { ProposalChanges } from '@/components/proposals/ProposalChanges'
+import { ProposalChanges, ProposalHeading } from '@/components/proposals/ProposalChanges'
 import { Button } from '@/components/ui/button'
 import { useApproveProposal, useRejectProposal } from '@/hooks/useProposals'
 import { useAssistant } from '@/hooks/useAssistant'
@@ -49,9 +49,7 @@ export function AssistantProposalCard({ proposal }: { proposal: ProposalView }) 
       data-testid={tid('assistant', 'proposal', id)}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="font-mono text-xs font-semibold break-all text-zinc-900">
-          {proposal.command}
-        </p>
+        <ProposalHeading proposal={proposal} scope="assistant" />
         <span
           className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', STATUS[status].style)}
           data-testid={tid('assistant', 'proposal', 'status', id)}

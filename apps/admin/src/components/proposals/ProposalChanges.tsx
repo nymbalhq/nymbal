@@ -1,4 +1,10 @@
-import { PREVIEWED_COMMANDS, type ProposalChange, type ProposalView } from '@nymbalhq/types'
+import {
+  PREVIEWED_COMMANDS,
+  type ProposalChange,
+  type ProposalFact,
+  type ProposalTarget,
+  type ProposalView,
+} from '@nymbalhq/types'
 import { IMPORT_PROPOSER, useProposal } from '@/hooks/useProposals'
 import { formatMoney } from '@/lib/money'
 import { tid } from '@/lib/testid'
@@ -26,45 +32,123 @@ function changeText(change: ProposalChange, currency: string, whole: boolean): s
   return `${label}: ${shown(current, kind, currency, whole)} → ${shown(proposed, kind, currency, whole)}`
 }
 
-/** The record a write's arguments name: a stock adjustment names a variant, the rest a product, order or category. */
-const namedId = (proposal: ProposalView) =>
-  String(proposal.args[proposal.command === 'inventory.adjust' ? 'variantId' : 'id'] ?? '')
+type Scope = 'inbox' | 'assistant'
+
+// Text from outside the admin (an agent's id, a shopper's name, a review) sits in <bdi>, so a right-to-left run or a
+// direction control in it cannot reorder the words around it.
+
+function factText({ label, kind, value }: ProposalFact, currency: string | undefined) {
+  const money = kind === 'money' && typeof value === 'number' && currency !== undefined
+  return (
+    <>
+      {label}: <bdi>{money ? formatMoney(value, currency) : value}</bdi>
+    </>
+  )
+}
+
+function targetText(target: ProposalTarget) {
+  if (target.state === 'gone') {
+    return (
+      <>
+        No longer in the store: {target.kind} <bdi>{target.id}</bdi>
+      </>
+    )
+  }
+  if (target.state === 'new') {
+    return (
+      <>
+        New product: <bdi>{target.label}</bdi>
+      </>
+    )
+  }
+  if (target.kind === 'customer') {
+    return (
+      <>
+        <bdi>{`${target.firstName ?? ''} ${target.lastName ?? ''}`.trim()}</bdi> (
+        <bdi>{target.email ?? ''}</bdi>)
+      </>
+    )
+  }
+  return <bdi>{target.label ?? target.id}</bdi>
+}
 
 /**
- * What a pending write acts on and each value it changes, now beside proposed, read from the proposal's own route when
- * the card is shown. A proposal of a command with no preview reads nothing and shows nothing.
+ * What a request does, in words, and the record it acts on as the store held it when the proposal was read, with a few
+ * facts to recognise it by; then the command's name, small. A request the store does not describe is headed by the
+ * command's name.
  */
-export function ProposalChanges({
-  proposal,
-  scope,
-}: {
-  proposal: ProposalView
-  scope: 'inbox' | 'assistant'
-}) {
-  const previewed = proposal.status === 'pending' && PREVIEWED_COMMANDS.includes(proposal.command)
-  const { data } = useProposal(proposal.id, previewed)
-  const preview = previewed ? data?.preview : undefined
-  if (preview === undefined) return null
-  const { target, changes, currency } = preview
-  // Approving an import's copy replaces the product's text: the merchant reads both whole.
-  const whole = proposal.proposer.userId === IMPORT_PROPOSER
+export function ProposalHeading({ proposal, scope }: { proposal: ProposalView; scope: Scope }) {
+  const { action, target, id } = proposal
+  const facts = target === undefined || target.state === 'gone' ? [] : target.facts
+  const currency = target?.state === 'found' ? target.currency : undefined
+  const command = (
+    <p
+      className={
+        action === undefined
+          ? 'font-mono text-sm font-semibold break-all text-zinc-900'
+          : 'font-mono text-xs break-all text-zinc-500'
+      }
+    >
+      {proposal.command}
+    </p>
+  )
   return (
-    <div className="space-y-1 text-xs">
-      <p
-        className="font-medium break-words text-zinc-900"
-        data-testid={tid(scope, 'target', proposal.id)}
-      >
-        {target === null ? `Not found: ${namedId(proposal)}` : target.label}
-      </p>
-      {changes.length > 0 && (
-        <ul className="space-y-0.5 break-words text-zinc-700">
-          {changes.map((change, i) => (
-            <li key={i} data-testid={tid(scope, 'change', proposal.id)}>
-              {changeText(change, currency, whole)}
+    <div className="min-w-0 space-y-0.5">
+      {action === undefined ? (
+        command
+      ) : (
+        <p
+          className="text-sm font-semibold break-words text-zinc-900"
+          data-testid={tid(scope, 'action', id)}
+        >
+          {action}
+        </p>
+      )}
+      {target !== undefined && (
+        <p
+          className="text-sm text-zinc-800 [overflow-wrap:anywhere]"
+          data-testid={tid(scope, 'target', id)}
+        >
+          {targetText(target)}
+        </p>
+      )}
+      {facts.length > 0 && (
+        <ul className="flex flex-wrap gap-x-1 text-xs text-zinc-600 [overflow-wrap:anywhere] whitespace-pre-line">
+          {facts.map((fact, i) => (
+            <li key={i} data-testid={tid(scope, 'fact', id)}>
+              {i > 0 && <span aria-hidden="true">· </span>}
+              {factText(fact, currency)}
             </li>
           ))}
         </ul>
       )}
+      {target?.state === 'gone' && proposal.status === 'pending' && (
+        <p className="text-xs text-red-600">Approving this will fail. Reject it.</p>
+      )}
+      {action !== undefined && command}
     </div>
+  )
+}
+
+/**
+ * Each value a pending write changes, now beside proposed, read from the proposal's own route when the card is shown. A
+ * proposal of a command with no preview reads nothing and shows nothing.
+ */
+export function ProposalChanges({ proposal, scope }: { proposal: ProposalView; scope: Scope }) {
+  const previewed = proposal.status === 'pending' && PREVIEWED_COMMANDS.includes(proposal.command)
+  const { data } = useProposal(proposal.id, previewed)
+  const preview = previewed ? data?.preview : undefined
+  if (preview === undefined || preview.changes.length === 0) return null
+  const { changes, currency } = preview
+  // Approving an import's copy replaces the product's text: the merchant reads both whole.
+  const whole = proposal.proposer.userId === IMPORT_PROPOSER
+  return (
+    <ul className="space-y-0.5 text-xs break-words text-zinc-700">
+      {changes.map((change, i) => (
+        <li key={i} data-testid={tid(scope, 'change', proposal.id)}>
+          {changeText(change, currency, whole)}
+        </li>
+      ))}
+    </ul>
   )
 }

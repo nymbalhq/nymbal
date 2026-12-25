@@ -10,7 +10,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { pendingImportCopyIds } from '@/hooks/useProposals'
+import type { ProposalTarget } from '@nymbalhq/types'
+import { pendingImportCopy } from '@/hooks/useProposals'
 import {
   useProposalBulk,
   type ProposalBulkOutcome,
@@ -38,6 +39,13 @@ function resultText(verb: ProposalBulkVerb, outcome: ProposalBulkOutcome): strin
     .join(' ')
 }
 
+/** What a failed row is called: its record by name, never the request's id. */
+function nameOf(target: ProposalTarget | undefined): string {
+  if (target === undefined) return 'A request'
+  if (target.state === 'gone') return `A ${target.kind} no longer in the store`
+  return target.label ?? `A ${target.kind}`
+}
+
 interface ProposalBulkDialogProps {
   /** What the merchant chose to do with every import copy waiting, or null when the dialog is closed. */
   verb: ProposalBulkVerb | null
@@ -51,7 +59,7 @@ interface ProposalBulkDialogProps {
  */
 export function ProposalBulkDialog({ verb, onClose }: ProposalBulkDialogProps) {
   const bulk = useProposalBulk()
-  const [ids, setIds] = useState<string[] | null>(null)
+  const [rows, setRows] = useState<Map<string, ProposalTarget | undefined> | null>(null)
   const [readFailed, setReadFailed] = useState(false)
   const [reason, setReason] = useState('')
   const [started, setStarted] = useState(false)
@@ -61,13 +69,13 @@ export function ProposalBulkDialog({ verb, onClose }: ProposalBulkDialogProps) {
   useEffect(() => {
     if (verb === null) return
     let current = true
-    setIds(null)
+    setRows(null)
     setReadFailed(false)
     setReason('')
     setStarted(false)
     setOutcome(null)
-    pendingImportCopyIds().then(
-      (read) => current && setIds(read),
+    pendingImportCopy().then(
+      (read) => current && setRows(new Map(read.map(({ id, target }) => [id, target]))),
       () => current && setReadFailed(true),
     )
     return () => {
@@ -80,14 +88,14 @@ export function ProposalBulkDialog({ verb, onClose }: ProposalBulkDialogProps) {
   }, [outcome])
 
   const confirm = () => {
-    if (verb === null || ids === null || started) return
+    if (verb === null || rows === null || started) return
     setStarted(true)
     void bulk
-      .run(verb, ids, verb === 'reject' ? reason.trim() : undefined)
+      .run(verb, [...rows.keys()], verb === 'reject' ? reason.trim() : undefined)
       .then((settled) => setOutcome(settled))
   }
 
-  const count = ids?.length
+  const count = rows?.size
   const approving = verb === 'approve'
   const { progress } = bulk
   const one = count === 1
@@ -162,7 +170,7 @@ export function ProposalBulkDialog({ verb, onClose }: ProposalBulkDialogProps) {
                 <ul className="max-h-40 space-y-0.5 overflow-y-auto text-xs break-words text-red-600">
                   {outcome.failed.map(({ id, message }) => (
                     <li key={id}>
-                      {id}: {message}
+                      <bdi>{nameOf(rows?.get(id))}</bdi>: <bdi>{message}</bdi>
                     </li>
                   ))}
                 </ul>

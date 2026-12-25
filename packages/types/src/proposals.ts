@@ -40,7 +40,45 @@ export interface ProposalView {
   outcome?: { status: number; code?: string; message?: string }
   /** What a pending write would change, read from the store when the proposal is read on its own. */
   preview?: ProposalPreview
+  /** What the request does, in words; absent for a command the store does not describe. */
+  action?: string
+  /** The record the request acts on, read from the store when the proposal is read. */
+  target?: ProposalTarget
 }
+
+export type ProposalTargetKind =
+  | 'product'
+  | 'variant'
+  | 'order'
+  | 'category'
+  | 'customer'
+  | 'review'
+
+/** One thing read from the store now that helps an admin recognise the record. `money` is minor units of the target's currency. */
+export interface ProposalFact {
+  label: string
+  kind: 'value' | 'money'
+  value: string | number
+}
+
+/**
+ * The record a request acts on: `found` as the store holds it now (a customer by name and email under those keys, any
+ * other record by `label`), `gone` when the id it sent names nothing, `new` for a record the request makes.
+ */
+export type ProposalTarget =
+  | {
+      state: 'found'
+      kind: ProposalTargetKind
+      id: string
+      label?: string
+      facts: ProposalFact[]
+      currency?: string
+      firstName?: string
+      lastName?: string
+      email?: string
+    }
+  | { state: 'gone'; kind: ProposalTargetKind; id: string }
+  | { state: 'new'; kind: ProposalTargetKind; label: string; facts: ProposalFact[] }
 
 /** The commands whose pending proposal, read on its own, carries a preview. */
 export const PREVIEWED_COMMANDS: readonly string[] = [
@@ -62,10 +100,8 @@ export interface ProposalChange {
   changed?: boolean
 }
 
-/** What a pending write acts on and what it changes there. */
+/** What a pending write changes; no changes when the record it names is gone. */
 export interface ProposalPreview {
-  /** What the write acts on, read from the store now; null when the id names nothing. */
-  target: { kind: 'product' | 'variant' | 'order' | 'category'; id: string; label: string } | null
   changes: ProposalChange[]
   currency: string
 }

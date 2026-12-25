@@ -27,7 +27,6 @@ interface Change {
   changed?: boolean
 }
 interface Preview {
-  target: { kind: 'product' | 'variant' | 'order'; id: string; label: string } | null
   changes: Change[]
   currency: string
 }
@@ -217,7 +216,7 @@ function expectedProductChanges(now: AdminProduct, args: Record<string, unknown>
 
 describe('AC-11: a pending proposal is read with what it would change, from the store as it is', () => {
   // Kills: a price row for an entry with no price, which reads as the price becoming none.
-  it('AC-11, AC-14: property: for any product update (any subset of the body, any variant entries, each with or without its price, compare-at price, GTIN and weight, a variant of another product among them), after another price may have been saved, the preview names the product and holds one change per field set and none for a field left out, current as GET /api/admin/products/:id answers at that moment and proposed from the arguments, collections as counts with changed; the rest of the body equals the list’s item and the GET changes nothing', async () => {
+  it('AC-11, AC-14: property: for any product update (any subset of the body, any variant entries, each with or without its price, compare-at price, GTIN and weight, a variant of another product among them), after another price may have been saved, the view names the product, the preview holds one change per field set and none for a field left out, current as GET /api/admin/products/:id answers at that moment and proposed from the arguments, collections as counts with changed; the rest of the body equals the list’s item and the GET changes nothing', async () => {
     const start = await data<AdminProduct>(`/api/admin/products/${productId}`)
     const text = fc.string({ maxLength: 160 })
     const media = fc.array(
@@ -283,7 +282,12 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
 
           const { preview, ...rest } = await viewOf(id)
 
-          expect(preview?.target).toEqual({ kind: 'product', id: productId, label: now.name })
+          expect(rest.target).toMatchObject({
+            state: 'found',
+            kind: 'product',
+            id: productId,
+            label: now.name,
+          })
           expect(preview?.currency).toBe(store.kernel.config.store.currency)
           expect(preview?.changes).toEqual(expectedProductChanges(now, args))
           expect(rest).toEqual(await listed(id))
@@ -308,7 +312,7 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
     )
   }, 240_000)
 
-  it('AC-11: property: for any stock adjustment, after the stock may have moved, the preview names the variant as "<product>, <variant> (<sku>)" and holds one Stock change, current what GET /api/admin/inventory answers at that moment and proposed current plus delta', async () => {
+  it('AC-11: property: for any stock adjustment, after the stock may have moved, the view names the variant as "<product>, <variant> (<sku>)", the preview holds one Stock change, current what GET /api/admin/inventory answers at that moment and proposed current plus delta', async () => {
     const product = await data<AdminProduct>(`/api/admin/products/${productId}`)
     await fc.assert(
       fc.asyncProperty(
@@ -336,7 +340,8 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
 
           const { preview, ...rest } = await viewOf(id)
 
-          expect(preview?.target).toEqual({
+          expect(rest.target).toMatchObject({
+            state: 'found',
             kind: 'variant',
             id: variant.id,
             label: `${product.name}, ${variant.name} (${variant.sku})`,
@@ -351,7 +356,7 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
     )
   }, 180_000)
 
-  it('AC-11: property: for any refund up to what is left, the preview names the order #<number> and holds one Refunded money change, current the refunded total GET /api/admin/orders/:orderNumber answers and proposed current plus the amount, in the order’s currency; a cancel holds one Status change from the order’s status to cancelled', async () => {
+  it('AC-11: property: for any refund up to what is left, the view names the order #<number>, the preview holds one Refunded money change, current the refunded total GET /api/admin/orders/:orderNumber answers and proposed current plus the amount, in the order’s currency; a cancel holds one Status change from the order’s status to cancelled', async () => {
     type Paid = { orderNumber: string; capturedMinor: number; refundedMinor: number }
     const placed = await data<Paid>(`/api/admin/orders/${paidOrderNumber}`)
     // A part refund that went through, so the refunded total the preview starts from is not zero.
@@ -375,10 +380,15 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
           }>(`/api/admin/orders/${paidOrderNumber}`)
           expect(order.refundedMinor).toBe(paid.refundedMinor)
 
-          const { preview } = await viewOf(id)
+          const { preview, target } = await viewOf(id)
 
+          expect(target).toMatchObject({
+            state: 'found',
+            kind: 'order',
+            id: paidOrderId,
+            label: `#${order.orderNumber}`,
+          })
           expect(preview).toEqual({
-            target: { kind: 'order', id: paidOrderId, label: `#${order.orderNumber}` },
             changes: [
               expect.objectContaining({
                 label: 'Refunded',
@@ -398,8 +408,9 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
     const unpaid = await data<{ orderNumber: string; status: string }>(
       `/api/admin/orders/${unpaidOrderNumber}`,
     )
-    const { preview } = await viewOf(cancel)
-    expect(preview?.target).toEqual({
+    const { preview, target } = await viewOf(cancel)
+    expect(target).toMatchObject({
+      state: 'found',
       kind: 'order',
       id: unpaidOrderId,
       label: `#${unpaid.orderNumber}`,
@@ -409,7 +420,7 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
     ])
   }, 120_000)
 
-  it('AC-11: a proposal naming a missing product or order answers target null and no changes; a rejected proposal, a product.create proposal and every item of GET /api/admin/proposals carry no preview, while the same update pending does', async () => {
+  it('AC-11: a proposal naming a missing product or order is gone and previews no changes; a rejected proposal, a product.create proposal and every item of GET /api/admin/proposals carry no preview, while the same update pending does', async () => {
     const missing = randomUUID()
     const ghosts = [
       await propose('admin_products_update', { id: missing, name: 'Nobody' }),
@@ -433,7 +444,7 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
       const { preview, ...rest } = await viewOf(id)
       return { preview, rest }
     }
-    const ghostPreviews = await Promise.all(ghosts.map(async (id) => (await read(id)).preview))
+    const ghostViews = await Promise.all(ghosts.map((id) => viewOf(id)))
     const [stillPending, decided, create] = await Promise.all([
       read(pending),
       read(rejected),
@@ -441,7 +452,9 @@ describe('AC-11: a pending proposal is read with what it would change, from the 
     ])
     const list = await proposalsOf(store.admin)
 
-    expect(ghostPreviews.map((p) => [p?.target, p?.changes])).toEqual(ghosts.map(() => [null, []]))
+    expect(ghostViews.map((v) => [v.target?.state, v.preview?.changes])).toEqual(
+      ghosts.map(() => ['gone', []]),
+    )
     expect(stillPending.preview?.changes.length).toBe(1)
     expect([decided.rest.status, decided.preview]).toEqual(['rejected', undefined])
     expect(create.preview).toBeUndefined()

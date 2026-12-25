@@ -40,6 +40,7 @@ import {
 } from './proposal-service.js'
 import { createImportRemovalService, type ImportRemovalService } from './import-removal-service.js'
 import { createInsightService, type InsightService } from './insight-service.js'
+import { storePreviewReads } from './proposal-preview.js'
 import { legacyUntilOf } from './legacy-passwords.js'
 import { createOldPlatformCheck } from './legacy-remote.js'
 import { createTaxDocuments, type TaxDocuments } from './tax-documents.js'
@@ -220,14 +221,15 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
         heartbeatEmail: config.heartbeat.store.email,
       }),
   })
+  const product = createProductService({
+    store,
+    repos,
+    publisher,
+    logger: logger.child({ service: 'product' }),
+    currency: config.store.currency,
+  })
   return {
-    product: createProductService({
-      store,
-      repos,
-      publisher,
-      logger: logger.child({ service: 'product' }),
-      currency: config.store.currency,
-    }),
+    product,
     category: createCategoryService({
       repos,
       publisher,
@@ -304,6 +306,7 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
       publisher,
       logger: logger.child({ service: 'proposal' }),
       execute: deps.executeProposal,
+      reads: storePreviewReads({ product, repos, currency: config.store.currency }),
     }),
     importRemoval: createImportRemovalService({
       store,

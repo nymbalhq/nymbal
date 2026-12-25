@@ -3,15 +3,18 @@ import { describe, expect, it } from 'vitest'
 import {
   NotFoundError,
   type Category,
+  type Customer,
   type Order,
   type ProductSnapshot,
   type ProposalView,
+  type Review,
   type Variant,
 } from '@nymbalhq/types'
 import { previewOf, storePreviewReads, type PreviewReads } from './proposal-preview.js'
 
-// An admin approves an agent's write from its card: what it acts on, and each value as it is now beside what the write
-// would make it. A wrong current value, a wrong sum or a missing target is an approval of something the admin never saw.
+// An admin approves an agent's write from its card: each value as it is now beside what the write would make it. A wrong
+// current value or a wrong sum is an approval of something the admin never saw. What the write acts on is the view's own
+// target (proposal-target.test.ts), never the preview's.
 
 function variantOf(over: Partial<Variant> = {}): Variant {
   return {
@@ -121,6 +124,8 @@ function readsOf(
     variant: async (key) => records.variants?.[key] ?? null,
     order: async (key) => records.orders?.[key] ?? null,
     category: async (id: string) => records.categories?.find((c) => c.id === id) ?? null,
+    customer: async () => null,
+    review: async () => null,
   }
 }
 
@@ -159,7 +164,7 @@ describe('previewOf: which proposals carry a preview', () => {
 })
 
 describe('previewOf: product.update', () => {
-  it('names the product it reads and lists only the fields the write sends, each beside its value now, in the form order', async () => {
+  it('lists only the fields the write sends, each beside its value now, in the form order', async () => {
     const preview = await previewOf(
       viewOf('product.update', {
         seoTitle: 'Tee!',
@@ -170,7 +175,6 @@ describe('previewOf: product.update', () => {
       productReads,
     )
     expect(preview).toEqual({
-      target: { kind: 'product', id: tee.id, label: tee.name },
       changes: [
         { label: 'Name', kind: 'value', current: tee.name, proposed: 'Tee v2' },
         { label: 'Status', kind: 'value', current: tee.status, proposed: 'archived' },
@@ -259,8 +263,7 @@ describe('previewOf: product.update', () => {
       }),
       productReads,
     )
-    expect(preview?.changes).toEqual([])
-    expect(preview?.target?.id).toBe(tee.id)
+    expect(preview).toEqual({ changes: [], currency: 'GBP' })
   })
 
   // After the variant tests: a fault that reads a string as a record recurses without end in the collections' compare,
@@ -315,10 +318,9 @@ describe('previewOf: product.update', () => {
     expect(metadata!.changed).toBe(true)
   })
 
-  it('a product that does not exist answers no target and no changes, in the store currency', async () => {
+  it('a product that does not exist answers no changes, in the store currency', async () => {
     for (const args of [{ id: 'prod_gone', name: 'x' }, { name: 'x' }]) {
       expect(await previewOf(viewOf('product.update', args), productReads)).toEqual({
-        target: null,
         changes: [],
         currency: 'GBP',
       })
@@ -396,7 +398,7 @@ describe('previewOf: category.update', () => {
     (await read({ id, parentId }))?.changes.map((c) => [c.label, c.current, c.proposed])
 
   // Kills: a card that shows ids, a label beside another field's value, or a field changed and not shown.
-  it('AC-13: a write of all seven fields names the category and lists each in the form’s order whatever order they were sent in, its value now beside the proposed one, the parents by name', async () => {
+  it('AC-13: a write of all seven fields lists each in the form’s order whatever order they were sent in, its value now beside the proposed one, the parents by name', async () => {
     const args = {
       guide: 'Pick a better bag.',
       seoDescription: 'Buy a better bag',
@@ -410,7 +412,6 @@ describe('previewOf: category.update', () => {
     const preview = await read(args)
 
     expect(preview).toEqual({
-      target: { kind: 'category', id: bags.id, label: bags.name },
       changes: [
         ['Name', bags.name, args.name],
         ['Description', bags.description, args.description],
@@ -448,9 +449,9 @@ describe('previewOf: category.update', () => {
     expect(lost?.changes.map((c) => [c.current, c.proposed])).toEqual([['cat_gone', travel.name]])
   })
 
-  it('AC-13: a category that does not exist answers no target and no changes, in the store currency', async () => {
+  it('AC-13: a category that does not exist answers no changes, in the store currency', async () => {
     for (const args of [{ id: 'cat_gone', name: 'x', parentId: travel.id }, { name: 'x' }]) {
-      expect(await read(args)).toEqual({ target: null, changes: [], currency: 'GBP' })
+      expect(await read(args)).toEqual({ changes: [], currency: 'GBP' })
     }
   })
 })
@@ -459,18 +460,14 @@ describe('previewOf: inventory.adjust', () => {
   const large = variantOf()
   const reads = readsOf({ variants: { [large.id]: { variant: large, productName: 'Tee' } } }, 'USD')
 
-  it('names the variant with its product and SKU, and the stock after is the stock now plus the delta', async () => {
+  it('the stock after is the stock now plus the delta, and the preview holds nothing else', async () => {
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: -1000, max: 1000 }), async (delta) => {
         const preview = await previewOf(
           viewOf('inventory.adjust', { variantId: large.id, delta }),
           reads,
         )
-        expect(preview?.target).toEqual({
-          kind: 'variant',
-          id: large.id,
-          label: 'Tee, Large (TEE-L)',
-        })
+        expect(Object.keys(preview!).sort()).toEqual(['changes', 'currency'])
         const [stock] = preview!.changes
         expect(stock).toMatchObject({ label: 'Stock', kind: 'value', current: large.stock })
         expect(Number(stock!.proposed) - Number(stock!.current)).toBe(delta)
@@ -487,11 +484,10 @@ describe('previewOf: inventory.adjust', () => {
     expect(preview?.changes[0]?.proposed).toBe(preview?.changes[0]?.current)
   })
 
-  it('a variant that does not exist answers no target and no changes', async () => {
+  it('a variant that does not exist answers no changes', async () => {
     expect(
       await previewOf(viewOf('inventory.adjust', { variantId: 'var_gone', delta: 1 }), reads),
     ).toEqual({
-      target: null,
       changes: [],
       currency: 'USD',
     })
@@ -509,11 +505,7 @@ describe('previewOf: order.refund and order.cancel', () => {
           viewOf('order.refund', { id: order.id, amountMinor }),
           reads,
         )
-        expect(preview?.target).toEqual({
-          kind: 'order',
-          id: order.id,
-          label: `#${order.orderNumber}`,
-        })
+        expect(Object.keys(preview!).sort()).toEqual(['changes', 'currency'])
         const [refunded] = preview!.changes
         expect(refunded).toMatchObject({
           label: 'Refunded',
@@ -537,16 +529,14 @@ describe('previewOf: order.refund and order.cancel', () => {
       reads,
     )
     expect(preview).toEqual({
-      target: { kind: 'order', id: order.id, label: '#1001' },
       changes: [{ label: 'Status', kind: 'value', current: 'processing', proposed: 'cancelled' }],
       currency: 'EUR',
     })
   })
 
-  it('an order that does not exist answers no target and no changes, in the store currency', async () => {
+  it('an order that does not exist answers no changes, in the store currency', async () => {
     for (const command of ['order.refund', 'order.cancel']) {
       expect(await previewOf(viewOf(command, { id: 'ord_gone', amountMinor: 1 }), reads)).toEqual({
-        target: null,
         changes: [],
         currency: 'GBP',
       })
@@ -561,6 +551,9 @@ describe('storePreviewReads', () => {
   const orphan = variantOf({ id: 'var_orphan', productId: 'prod_deleted' })
   const order = orderOf({ id: 'ord_9', orderNumber: '1009' })
   const bags = categoryOf()
+  const ada = { id: 'cus_ada', email: 'ada@shop.test', firstName: 'Ada' } as Customer
+  const kind = { id: 'rev_kind', productId: tee.id, body: 'Soft.' } as Review
+  const stray = { id: 'rev_stray', productId: 'prod_deleted', body: 'Gone.' } as Review
 
   function readsWith(failure?: Error): PreviewReads {
     const found = (hit: boolean, key: string): Promise<ProductSnapshot> =>
@@ -569,7 +562,6 @@ describe('storePreviewReads', () => {
       currency: 'JPY',
       product: {
         getById: (id: string) => found(id === tee.id, id),
-        getBySlug: (slug: string) => found(slug === tee.slug, slug),
       } as never,
       repos: {
         product: {
@@ -584,22 +576,30 @@ describe('storePreviewReads', () => {
           store,
           findById: async (tx: unknown, id: string) =>
             tx === TX && id === order.id ? order : null,
-          findByOrderNumber: async (tx: unknown, n: string) =>
-            tx === TX && n === order.orderNumber ? order : null,
         },
         category: {
           store,
           findById: async (tx: unknown, id: string) => (tx === TX && id === bags.id ? bags : null),
         },
+        customer: {
+          store,
+          findById: async (tx: unknown, id: string) => (tx === TX && id === ada.id ? ada : null),
+        },
+        review: {
+          store,
+          findById: async (tx: unknown, id: string) =>
+            tx !== TX ? null : ([kind, stray].find((r) => r.id === id) ?? null),
+        },
       } as never,
     })
   }
 
-  it('reads a product by id, else by slug, and none for a key that is neither', async () => {
+  // A write route reads its product by id alone, so a card found by slug would be approved and then fail.
+  it('reads a product by id, and none for its slug or an unknown id', async () => {
     const reads = readsWith()
     expect(reads.currency).toBe('JPY')
     expect((await reads.product(tee.id))?.id).toBe(tee.id)
-    expect((await reads.product(tee.slug))?.id).toBe(tee.id)
+    expect(await reads.product(tee.slug)).toBeNull()
     expect(await reads.product('nope')).toBeNull()
   })
 
@@ -622,11 +622,32 @@ describe('storePreviewReads', () => {
     expect(await reads.category(bags.slug)).toBeNull()
   })
 
-  it('reads an order by id, else by number, and none for a key that is neither', async () => {
+  it('reads an order by id, and none for its number or an unknown id', async () => {
     const reads = readsWith()
     expect((await reads.order(order.id))?.id).toBe(order.id)
-    expect((await reads.order(order.orderNumber))?.id).toBe(order.id)
+    expect(await reads.order(order.orderNumber)).toBeNull()
     expect(await reads.order('ord_gone')).toBeNull()
+  })
+
+  it('reads a customer by id, and none for an unknown id', async () => {
+    const reads = readsWith()
+    expect(await reads.customer(ada.id)).toEqual(ada)
+    expect(await reads.customer(ada.email)).toBeNull()
+  })
+
+  it('reads a review with its product’s name and slug, both null when the product is gone, and none for an unknown id', async () => {
+    const reads = readsWith()
+    expect(await reads.review(kind.id)).toEqual({
+      ...kind,
+      productName: tee.name,
+      productSlug: tee.slug,
+    })
+    expect(await reads.review(stray.id)).toEqual({
+      ...stray,
+      productName: null,
+      productSlug: null,
+    })
+    expect(await reads.review('rev_gone')).toBeNull()
   })
 })
 

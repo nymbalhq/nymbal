@@ -84,6 +84,13 @@ their source, and the admin's Agents tile counts them.
 An `idempotencyKey` used again on the same tool with other arguments is refused, and nothing is changed. A write
 waiting in the Inbox is never run by a policy, even when an agent asks for it again under its key.
 
+Each card in the Inbox says what the write does ("Delete product and its variants") and names its record as the store
+holds it when the Inbox is read: a product's name and status, an order's number, payment and total, a customer's name
+and email, or that the record is no longer in the store. A proposal keeps only the arguments its tool takes; the agent's
+answer lists any others under `ignored`. A client's name is kept to 64 characters of visible letters, digits, spaces and
+`. _ - / + @ : ( )`, and its version to 32. `admin_proposals_list` and `admin_proposals_get` carry the same `action`
+and `target`, with a customer's details withheld as in any other answer.
+
 The admin's own assistant (**Ask**) proposes its writes the same way. A write it asks for after reading any tool
 result, or in a follow-up message, always waits in the Inbox, whatever `autoApprove` lists, so text a shopper wrote (a
 review, an order note) cannot make it change the store. The exception is your own first message: a command listed in

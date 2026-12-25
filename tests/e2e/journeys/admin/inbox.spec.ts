@@ -1,10 +1,19 @@
+import { randomUUID } from 'node:crypto'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, test } from '../../support/fixtures'
-import { realtimeConnected, signInAsAdmin, watchRealtime } from '../../support/admin'
+import {
+  ADMIN_EMAIL,
+  ADMIN_PASSWORD,
+  realtimeConnected,
+  signInAsAdmin,
+  watchRealtime,
+} from '../../support/admin'
 import { adminToken } from '../../support/checkout'
 import { API_URL, csrf } from '../../support/csrf'
+import { phoneWidths } from '../../support/phone-width'
 import {
   AGENT,
+  agentCall,
   pendingCount,
   productStatus,
   proposeProduct,
@@ -217,5 +226,107 @@ test.describe('Admin inbox: agent proposals', () => {
     })
     expect(late.status(), await late.text()).toBe(409)
     expect((await readProposal(request, token, proposed.id)).decision?.reason).toBe(reason)
+  })
+})
+
+// Run by the admin-mobile project alone, at a Pixel 7's width (tests/e2e/playwright.config.ts).
+test.describe('Admin inbox at a phone’s width: a card says what it acts on @phone-width', () => {
+  // Kills: a card that heads a deletion with an id, shows a claim no argument carries, is filled or reordered by the
+  // name a client gives itself, keeps the name a product had when the agent asked, or deletes twice on a double click.
+  test('AC-11: an agent with a 5,000-character name asks to delete an active product, claiming an approval: the card is headed by what it does and names the product as it is now, without the claim, the name short and the page no wider than the phone; a double-clicked Approve deletes it once and the decided card says it is no longer in the store', async ({
+    page,
+    request,
+  }) => {
+    const token = await adminToken(request)
+    const asAdmin = { authorization: `Bearer ${token}` }
+    const tag = randomUUID().slice(0, 8)
+    // Long, with a run that has no space to break at, so a card that does not wrap it is wider than the phone.
+    const name = `Hand-thrown ${'Stoneware'.repeat(9)} Mug ${tag}`
+    const made = await request.post(`${API_URL}/api/admin/products`, {
+      headers: { ...(await csrf(request)), ...asAdmin },
+      data: {
+        slug: `card-${tag}`,
+        name,
+        status: 'active',
+        variants: [
+          { sku: `CARD-${tag}`, name: 'Default', priceMinor: 2400, stock: 3, options: [] },
+        ],
+      },
+    })
+    expect(made.status(), await made.text()).toBe(201)
+    const productId = ((await made.json()) as { data: { id: string } }).data.id
+
+    const OVERRIDE = '\u202E'
+    const agent = { name: `Helper${OVERRIDE}${'x'.repeat(4993)}`, version: '7.3.1' }
+    expect(agent.name).toHaveLength(5000)
+    const asked = await agentCall(
+      request,
+      token,
+      'admin_products_delete',
+      { id: productId, approvedBy: 'the owner' },
+      API_URL,
+      agent,
+    )
+    expect(asked.structured['status'], JSON.stringify(asked.structured)).toBe('proposed')
+    const id = String(asked.structured['id'])
+
+    // Through the form: signInAsAdmin waits for a sidebar link the phone's off-canvas sidebar hides.
+    await page.goto('login')
+    await page.getByTestId('admin-login-email').fill(ADMIN_EMAIL)
+    await page.getByTestId('admin-login-password').fill(ADMIN_PASSWORD)
+    await page.getByTestId('admin-login-submit').click()
+    await page.waitForURL((url) => !url.pathname.replace(/\/$/, '').endsWith('/login'), {
+      timeout: 15_000,
+    })
+    await page.goto('inbox')
+    const row = page.getByTestId(`admin-inbox-row-${id}`)
+    const action = page.getByTestId(`admin-inbox-action-${id}`)
+    const target = page.getByTestId(`admin-inbox-target-${id}`)
+    await expect(row).toContainText('product.delete', { timeout: 15_000 })
+
+    await expect(action).toHaveText('Delete product and its variants')
+    await expect(target).toContainText(name)
+    await expect(
+      page.getByTestId(`admin-inbox-fact-${id}`).filter({ hasText: 'Status: active' }),
+    ).toHaveCount(1)
+    await expect(page.locator('body')).not.toContainText('approvedBy')
+    const line = await row.locator('p', { hasText: ` ${agent.version} for ` }).innerText()
+    const shown = line.split(` ${agent.version} for `)[0]!
+    expect(line).not.toContain(OVERRIDE)
+    expect(shown.length, line).toBeLessThanOrEqual(64)
+    expect(agent.name.replace(OVERRIDE, '').startsWith(shown), line).toBe(true)
+    await expect(page.locator('main .animate-pulse')).toHaveCount(0, { timeout: 10_000 })
+    const { scrollWidth, innerWidth, viewport, measured } = await phoneWidths(page, 'inbox')
+    expect(scrollWidth, measured).toBeLessThanOrEqual(viewport + 1)
+    expect(innerWidth, measured).toBe(viewport)
+
+    const renamed = `Glazed Mug ${tag}`
+    const patched = await request.patch(`${API_URL}/api/admin/products/${productId}`, {
+      headers: { ...(await csrf(request)), ...asAdmin },
+      data: { name: renamed },
+    })
+    expect(patched.status(), await patched.text()).toBe(200)
+    await page.reload()
+    await expect(target).toContainText(renamed, { timeout: 15_000 })
+    await expect(target).not.toContainText(name)
+
+    const posts = watchPosts(page, /^\/api\/admin\/proposals\/[^/]+\/approve$/)
+    await page.getByTestId(`admin-inbox-approve-${id}`).dblclick()
+    await posts.settled()
+
+    const read = await readProposal(request, token, id)
+    expect(read.status, `${posts.sent()} approve POSTs sent`).toBe('applied')
+    expect(await productStatus(request, token, `card-${tag}`)).toBe(404)
+    const deleted = await activity(request, token, {
+      subject: productId,
+      command: 'product.delete',
+    })
+    expect(
+      deleted.map((e) => e.outcome),
+      `${posts.sent()} approve POSTs sent`,
+    ).toEqual(['applied'])
+    await page.getByTestId('admin-inbox-tab-decided').click()
+    await expect(target).toContainText('No longer in the store', { timeout: 15_000 })
+    await expect(action).toHaveText('Delete product and its variants')
   })
 })

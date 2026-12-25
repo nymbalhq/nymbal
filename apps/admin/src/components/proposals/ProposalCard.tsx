@@ -13,7 +13,7 @@ import { ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import { cn } from '@/lib/utils'
-import { ProposalChanges } from './ProposalChanges'
+import { ProposalChanges, ProposalHeading } from './ProposalChanges'
 
 const STATUS_STYLES: Record<ProposalStatus, string> = {
   pending: 'bg-amber-50 text-amber-700',
@@ -90,9 +90,7 @@ export function ProposalCard({ proposal, me, onReject }: ProposalCardProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-mono text-sm font-semibold break-all text-zinc-900">
-            {proposal.command}
-          </p>
+          <ProposalHeading proposal={proposal} scope="inbox" />
           <p className="font-mono text-xs break-all text-zinc-500">{proposal.tool}</p>
         </div>
         <span
@@ -107,9 +105,14 @@ export function ProposalCard({ proposal, me, onReject }: ProposalCardProps) {
       </div>
 
       <p className="text-xs break-words text-zinc-500">
-        {agent.name}
-        {agent.version !== undefined && ` ${agent.version}`} for {proposerText(proposer, me)},{' '}
-        {formatDate(proposal.createdAt)}
+        <bdi>{agent.name}</bdi>
+        {agent.version !== undefined && (
+          <>
+            {' '}
+            <bdi>{agent.version}</bdi>
+          </>
+        )}{' '}
+        for {proposerText(proposer, me)}, {formatDate(proposal.createdAt)}
       </p>
 
       <ProposalChanges proposal={proposal} scope="inbox" />

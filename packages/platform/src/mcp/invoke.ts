@@ -13,6 +13,7 @@ import {
   type ToolResult,
   type ToolSurface,
 } from '@nymbalhq/types'
+import { cleanAgent } from '../agents/agent-name.js'
 import type { ProposalRecord } from '../repositories/proposal.js'
 import type { ProposalService } from '../services/proposal-service.js'
 import { fail, renderError } from '../routes/envelope.js'
@@ -163,16 +164,32 @@ function urlOf(path: string, params: Record<string, unknown>, query: Record<stri
   return qs === '' ? filled : `${filled}?${qs}`
 }
 
-/** The arguments a proposal keeps, apart from the handles' values; the idempotency key is kept on its own. */
-function storedArgs(entry: RouteSchema, args: Record<string, unknown>) {
-  const kept: Record<string, unknown> = {}
+/**
+ * The arguments a proposal keeps, as the route's schema parsed them, so a row holds only what will run; the handles'
+ * values apart, the idempotency key on its own. `ignored` names each top-level argument the parse left out.
+ */
+function storedArgs(
+  entry: RouteSchema,
+  args: Record<string, unknown>,
+  parsed: Pick<RequestContext, 'params' | 'query' | 'body'>,
+) {
+  const kept: Record<string, unknown> = {
+    ...parsed.params,
+    ...parsed.query,
+    ...(isRecord(parsed.body) && parsed.body),
+  }
   const handles: Record<string, string> = {}
+  const ignored: string[] = []
   for (const [key, value] of Object.entries(args)) {
     if (key === 'idempotencyKey') continue
-    if (!Object.hasOwn(entry.handles ?? {}, key)) kept[key] = value
-    else if (typeof value === 'string' && value !== '') handles[key] = value
+    if (Object.hasOwn(entry.handles ?? {}, key)) {
+      if (typeof value === 'string' && value !== '') handles[key] = value
+    } else if (!Object.hasOwn(kept, key)) ignored.push(key)
   }
-  return { args: kept, ...(Object.keys(handles).length > 0 && { handles }) }
+  return {
+    stored: { args: kept, ...(Object.keys(handles).length > 0 && { handles }) },
+    ignored: ignored.length > 0 ? { ignored } : {},
+  }
 }
 
 /**
@@ -267,6 +284,7 @@ export function createInvoker(deps: InvokerDeps): Invoker {
     if (refused) return resultOfEnvelope(refused, entry)
     const parsed = parseInput(entry, ctx)
     if (!parsed.ok) return resultOfEnvelope(invalid(parsed.issues), entry)
+    const { stored, ignored } = storedArgs(entry, args, parsed.ctx)
     const command = tool.route.command as string
     const admin = tool.scope === 'admin'
     // Only an admin write keeps a key (register.ts): a shopper's route drops it, and so does its proposal.
@@ -287,9 +305,8 @@ export function createInvoker(deps: InvokerDeps): Invoker {
         { command, userId: caller.auth?.userId, agent: caller.agent },
         'agent proposal not kept: no policy approves it',
       )
-      return resultOf({ status: 'proposed', id: null, tool: tool.name, command }, false)
+      return resultOf({ status: 'proposed', id: null, tool: tool.name, command, ...ignored }, false)
     }
-    const stored = storedArgs(entry, args)
     const { view, executed } = await proposals.submit(
       {
         tool: tool.name,
@@ -317,7 +334,10 @@ export function createInvoker(deps: InvokerDeps): Invoker {
     }
     // A row kept for a person stays a person's: a policy runs only the write its own call recorded.
     if (decider === null || view.status === 'pending') {
-      return resultOf({ status: 'proposed', id: view.id, tool: tool.name, command }, false)
+      return resultOf(
+        { status: 'proposed', id: view.id, tool: tool.name, command, ...ignored },
+        false,
+      )
     }
     // Once approved as this caller (by its policy, or by this admin), the same request with the same key is the
     // route's own replay. Another admin's approval ran under that admin's id, where no replay would find it.
@@ -337,7 +357,9 @@ export function createInvoker(deps: InvokerDeps): Invoker {
       return tools.filter((tool) => RANK[tool.scope] <= level && !UNLISTED.has(tool.name))
     },
 
-    async call(name, args, caller, options = {}) {
+    async call(name, args, sent, options = {}) {
+      // Cleaned before anything reads it: the name reaches the row, the request, the log and an order's source.
+      const caller: Caller = { ...sent, agent: cleanAgent(sent.agent) }
       const found = lookup(name)
       if (found === undefined) return refusal('tool.unknown', `No tool is named ${name}`)
       if (args !== undefined && args !== null && !isRecord(args)) {

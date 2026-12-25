@@ -1,13 +1,13 @@
 # id: I137
 # kind: injected
 # defect: an agent's idempotency key used again with other arguments is answered as the older write, so the new one is lost without a word
-# where: packages/platform/src/mcp/invoke.ts:307
+# where: packages/platform/src/mcp/invoke.ts:324
 # killed-by: packages/platform/tests/integration/proposals.test.ts (AC-1: a key used again with any argument changed is refused)
 # suite: pnpm vitest run --project platform-integration packages/platform/tests/integration/proposals.test.ts
 diff --git a/packages/platform/src/mcp/invoke.ts b/packages/platform/src/mcp/invoke.ts
 --- a/packages/platform/src/mcp/invoke.ts
 +++ b/packages/platform/src/mcp/invoke.ts
-@@ -304,17 +304,6 @@ export function createInvoker(deps: InvokerDeps): Invoker {
+@@ -321,17 +321,6 @@ export function createInvoker(deps: InvokerDeps): Invoker {
        caller.auth,
      )
      if (executed !== undefined) return executed.result
@@ -24,4 +24,4 @@ diff --git a/packages/platform/src/mcp/invoke.ts b/packages/platform/src/mcp/inv
 -    }
      // A row kept for a person stays a person's: a policy runs only the write its own call recorded.
      if (decider === null || view.status === 'pending') {
-       return resultOf({ status: 'proposed', id: view.id, tool: tool.name, command }, false)
+       return resultOf(
