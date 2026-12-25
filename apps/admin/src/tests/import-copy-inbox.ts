@@ -38,6 +38,10 @@ export interface InboxApi {
 export interface InboxApiOptions {
   /** Refused as text_changed, and left waiting. */
   changed?: ReadonlySet<string>
+  /** Refused as decided by someone else since, and gone from the list. */
+  decided?: ReadonlySet<string>
+  /** Refused 401: the session is over. */
+  signedOut?: ReadonlySet<string>
   /** Settled failed when approved, each with the store's message. */
   failed?: ReadonlyMap<string, string>
   /** Runs once an approval has been applied and before it is answered, as the live events of it arrive. */
@@ -46,6 +50,8 @@ export interface InboxApiOptions {
   hold?: (nth: number) => Promise<void> | undefined
   /** Answers the nth POST 429 with this Retry-After, when one is given. */
   limited?: (nth: number) => string | undefined
+  /** The signed-in admin's user id, read at each ask; `admin-1` when not given. */
+  me?: () => string
 }
 
 export function fakeInboxApi(rows: ProposalView[], opts: InboxApiOptions = {}): InboxApi {
@@ -56,7 +62,7 @@ export function fakeInboxApi(rows: ProposalView[], opts: InboxApiOptions = {}): 
     if (pathname === '/api/csrf') return json({ data: { token: 'csrf-tok' } })
     if (pathname === '/api/admin/insights') return json({ data: { items: [] } })
     if (pathname === '/api/admin/me') {
-      return json({ data: { userId: 'admin-1', roles: ['admin'], currency: 'GBP' } })
+      return json({ data: { userId: opts.me?.() ?? 'admin-1', roles: ['admin'], currency: 'GBP' } })
     }
     const decision = /^\/api\/admin\/proposals\/([^/]+)\/(approve|reject)$/.exec(pathname)
     if (decision !== null && init.method === 'POST') {
@@ -74,11 +80,20 @@ export function fakeInboxApi(rows: ProposalView[], opts: InboxApiOptions = {}): 
       if (opts.changed?.has(id) === true) {
         return json({ error: { code: 'proposal.text_changed', message: 'its text changed' } }, 409)
       }
+      if (opts.signedOut?.has(id) === true) {
+        return json({ error: { code: 'auth.unauthorized', message: 'Sign in again' } }, 401)
+      }
       api.waiting = api.waiting.filter((r) => r.id !== id)
+      if (opts.decided?.has(id) === true) {
+        return json({ error: { code: 'proposal.decided', message: 'already applied' } }, 409)
+      }
       opts.onDecided?.(row)
       const failure = decision[2] === 'approve' ? opts.failed?.get(id) : undefined
       if (failure !== undefined) {
-        const outcome = { status: 404, code: 'not_found', message: failure }
+        // A message of the store's not-found shape is its answer for a product deleted since; any other, a refusal.
+        const outcome = /\bnot found\b/.test(failure)
+          ? { status: 404, code: 'not_found', message: failure }
+          : { status: 422, code: 'validation_failed', message: failure }
         return json({ data: { ...row, status: 'failed', outcome } })
       }
       return json({

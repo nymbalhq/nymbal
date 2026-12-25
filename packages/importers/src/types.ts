@@ -1,3 +1,4 @@
+import type { Customer } from '@nymbalhq/types'
 import type { EnrichmentStats } from './woocommerce/enrichment.js'
 
 export interface WooCommerceCredentials {
@@ -148,12 +149,13 @@ export type CollisionKind =
   | 'customer-email'
   | 'order-number'
 
-/** What the target store already holds, asked read-only. `customerEmailExists` gets the email lowercased. */
+/** What the target store already holds, asked read-only. */
 export interface ExistingStoreLookup {
   productSlugExists(slug: string): Promise<boolean>
   skuExists(sku: string): Promise<boolean>
   categorySlugExists(slug: string): Promise<boolean>
-  customerEmailExists(email: string): Promise<boolean>
+  /** The account at this lowercased address, or null. */
+  customerAt(email: string): Promise<Pick<Customer, 'emailVerification' | 'metadata'> | null>
   orderNumberExists(orderNumber: string): Promise<boolean>
 }
 
@@ -164,7 +166,8 @@ export interface PlanCollision {
   value: string
   /** WooCommerce ids (a product's for a SKU); a source clash names the record that is imported too. */
   sourceIds: string[]
-  outcome: 'refused' | 'links-existing'
+  /** `left-alone`: an account the import may not join holds the address, so the customer is not imported. */
+  outcome: 'refused' | 'links-existing' | 'left-alone'
 }
 
 export interface ImportPlan {

@@ -18,6 +18,8 @@ export interface SettingsSlotView {
   slot: string
   provider: string
   fields: SettingFieldView[]
+  /** Why the slot is off until a restart (a key set nowhere, or refused by its provider), as its adapter says. */
+  problem?: string
 }
 
 export interface SettingsListing {

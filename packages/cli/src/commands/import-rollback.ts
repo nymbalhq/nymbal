@@ -1,7 +1,13 @@
 import { confirm, isCancel, outro } from '@clack/prompts'
 import p from 'picocolors'
 import type { NymbalConfig } from '@nymbalhq/config'
-import { createApp, newCorrelationId, runAsActor, runWithCorrelation } from '@nymbalhq/platform'
+import {
+  createApp,
+  createLogger,
+  newCorrelationId,
+  runAsActor,
+  runWithCorrelation,
+} from '@nymbalhq/platform'
 import {
   ImportStateError,
   loadState,
@@ -71,7 +77,12 @@ export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
     process.exit(1)
   }
 
-  const app = await createApp(run.config, { version: getCliVersion() })
+  // The outro is the rollback's output: the store's own logs only when something goes wrong.
+  const logger = createLogger({
+    level: process.env['LOG_LEVEL'] ?? 'warn',
+    base: { store: run.config.store.name },
+  })
+  const app = await createApp(run.config, { version: getCliVersion(), logger })
   let refused = false
   try {
     // One operation under one id, attributed to the import, so each removal's audit entry and event say whose it was.

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ProposalView } from '@nymbalhq/types'
 import { api, ApiError, newIdempotencyKey } from '@/lib/api'
+import { ME_KEY } from '@/hooks/useMe'
 import { PROPOSAL_BULK_KEY } from '@/hooks/useProposals'
 import { urlPath } from '@/lib/url-path'
+import type { AdminMe } from '@/types'
 
 export type ProposalBulkVerb = 'approve' | 'reject'
 
@@ -14,7 +16,8 @@ export interface ProposalBulkOutcome {
   changed: string[]
   /** Already decided by someone else. */
   decided: string[]
-  failed: Array<{ id: string; message: string }>
+  /** `gone`: the store answered that the record is not there (`not_found`), in a message that names its id. */
+  failed: Array<{ id: string; message: string; gone?: true }>
   /** Not confirmed because the run ended there: the first may have been applied, the rest were not sent. */
   notSent: string[]
 }
@@ -25,6 +28,49 @@ export interface ProposalBulkProgress {
   total: number
   /** The store is limiting requests and the run waits so many seconds; null when it does not wait. */
   waitSeconds: number | null
+  /** How many waits the run has begun, so that each wait counts down from its own start. */
+  waits: number
+}
+
+/**
+ * The verb of a run and how many ids went each way, kept for the tab from its start until its result is closed: while
+ * it goes, those not yet answered are `notSent`.
+ */
+export interface ProposalBulkLastRun {
+  verb: ProposalBulkVerb
+  /** The admin who ran it, the only one told of it: the next sign-in in this tab may be somebody else's. */
+  userId?: string | undefined
+  done: number
+  changed: number
+  decided: number
+  failed: number
+  notSent: number
+}
+
+const LAST_RUN_KEY = 'nymbal.admin.import-copy.last-run'
+
+export function lastRunOf(
+  verb: ProposalBulkVerb,
+  outcome: ProposalBulkOutcome,
+): ProposalBulkLastRun {
+  return {
+    verb,
+    done: outcome.done.length,
+    changed: outcome.changed.length,
+    decided: outcome.decided.length,
+    failed: outcome.failed.length,
+    notSent: outcome.notSent.length,
+  }
+}
+
+/** The run whose result no one closed, as the hook kept it; null when there is none. */
+export function readLastRun(): ProposalBulkLastRun | null {
+  const text = sessionStorage.getItem(LAST_RUN_KEY)
+  return text === null ? null : (JSON.parse(text) as ProposalBulkLastRun)
+}
+
+export function forgetLastRun(): void {
+  sessionStorage.removeItem(LAST_RUN_KEY)
 }
 
 /** So many 429s in a row for one id end the run. */
@@ -38,7 +84,7 @@ const MAX_WAIT_SECONDS = 120
 
 type Answer =
   | { kind: 'done' | 'changed' | 'decided' | 'stop' }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; gone?: true }
   | { kind: 'limited'; waitSeconds: number }
 
 async function decide(
@@ -58,7 +104,11 @@ async function decide(
       idempotencyKey,
     })
     return row.status === 'failed'
-      ? { kind: 'failed', message: row.outcome?.message ?? 'The change could not be made.' }
+      ? {
+          kind: 'failed',
+          message: row.outcome?.message ?? 'The change could not be made.',
+          ...(row.outcome?.code === 'not_found' && { gone: true as const }),
+        }
       : { kind: 'done' }
   } catch (err) {
     // No answer, or one that is not the API's: nothing says the next request would fare better.
@@ -95,6 +145,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * behind more than one, each id under its own idempotency key. A refusal is counted and the run goes on; a limit is
  * waited out and the same id sent again, unless the store asks for more than two minutes; a server that is gone, or a
  * session that is, ends the run. Leaving the page, or `stop()`, ends it after the request in flight and cuts a wait short.
+ * A run keeps its counts in `sessionStorage`, after each answer, until its result is closed, so a page left in the middle
+ * (a lost session, another page, a reload) can still tell the merchant how it went.
  */
 export function useProposalBulk() {
   const queryClient = useQueryClient()
@@ -132,11 +184,21 @@ export function useProposalBulk() {
         notSent: [],
       }
       const total = ids.length
+      // Read now: a lost session clears the cache before the run ends.
+      const userId = queryClient.getQueryData<AdminMe>(ME_KEY)?.userId
+      // Kept as it goes, so a page that is reloaded or left still has the counts so far.
+      const keep = (unanswered: readonly string[]) =>
+        sessionStorage.setItem(
+          LAST_RUN_KEY,
+          JSON.stringify({ ...lastRunOf(verb, { ...outcome, notSent: [...unanswered] }), userId }),
+        )
+      keep(ids)
       const controller = new AbortController()
       stopper.current = controller
       if (!mounted.current) controller.abort()
       const { signal } = controller
-      setProgress({ sent: 0, total, waitSeconds: null })
+      let waits = 0
+      setProgress({ sent: 0, total, waitSeconds: null, waits })
       for (const [index, id] of ids.entries()) {
         if (signal.aborted) {
           outcome.notSent = ids.slice(index)
@@ -151,20 +213,25 @@ export function useProposalBulk() {
           (limits += 1) < LIMITS_IN_A_ROW &&
           !signal.aborted
         ) {
-          setProgress({ sent: index, total, waitSeconds: answer.waitSeconds })
+          waits += 1
+          setProgress({ sent: index, total, waitSeconds: answer.waitSeconds, waits })
           await sleep(answer.waitSeconds * 1000, signal)
           if (signal.aborted) break
-          setProgress({ sent: index, total, waitSeconds: null })
+          setProgress({ sent: index, total, waitSeconds: null, waits })
           answer = await decide(verb, id, reason, key)
         }
         if (answer.kind === 'limited' || answer.kind === 'stop') {
           outcome.notSent = ids.slice(index)
           break
         }
-        if (answer.kind === 'failed') outcome.failed.push({ id, message: answer.message })
-        else outcome[answer.kind].push(id)
-        setProgress({ sent: index + 1, total, waitSeconds: null })
+        if (answer.kind === 'failed') {
+          const { message, gone } = answer
+          outcome.failed.push({ id, message, ...(gone && { gone }) })
+        } else outcome[answer.kind].push(id)
+        keep(ids.slice(index + 1))
+        setProgress({ sent: index + 1, total, waitSeconds: null, waits })
       }
+      keep(outcome.notSent)
       // Read once, now the run is over: during it the live events read nothing.
       await queryClient.invalidateQueries({ queryKey: ['proposals'] })
       setProgress(null)

@@ -30,6 +30,10 @@ commerce: {
 Run `nymbal replay --to search` once to fill the index from the catalogue. Product changes keep it current after
 that. A store restart does not upload the catalogue again, and neither does `nymbal seed`, so replay after seeding.
 
+If Algolia refuses the application ID or the API key when the store starts (a 401 or 403), the store starts with
+search off and says why in its log, in `nymbal doctor` and on the admin's Settings page. Correct the value, restart
+the store, then run `nymbal replay --to search`.
+
 A replay writes a temporary index beside the live one and moves it over the live one, so shoppers see the old
 catalogue or the new one, never a mix. For that moment your Algolia app holds the catalogue twice, so keep the
 catalogue under half your plan's record quota.

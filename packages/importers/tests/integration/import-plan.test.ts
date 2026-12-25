@@ -477,7 +477,10 @@ describe('AC-4: clashes within the source', () => {
   })
 })
 
-/** The lookup over what a store holds; the email set holds lowercased addresses, as the store does. */
+/**
+ * The lookup over what a store holds; the emails are lowercased, as the store has them, each on an account whose
+ * address is confirmed.
+ */
 function lookupOver(held: {
   productSlugs?: string[]
   skus?: string[]
@@ -490,7 +493,8 @@ function lookupOver(held: {
     productSlugExists: has(held.productSlugs),
     skuExists: has(held.skus),
     categorySlugExists: has(held.categorySlugs),
-    customerEmailExists: has(held.emails),
+    customerAt: async (email) =>
+      (held.emails ?? []).includes(email) ? { emailVerification: 'verified', metadata: {} } : null,
     orderNumberExists: has(held.orderNumbers),
   }
 }

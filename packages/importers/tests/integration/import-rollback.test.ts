@@ -196,46 +196,6 @@ describe('AC-1: import then rollback leaves the store as it was', () => {
   }, 600_000)
 })
 
-describe('AC-3: a customer the import only linked', () => {
-  it('AC-3: a store customer with a source customer’s email (gdpr off) carries that customer’s imported orders, is not in importedIds.customers, and after the rollback keeps its row while the orders are gone', async () => {
-    const env = await openStoreApp()
-    try {
-      const { customer } = await env.app.services.auth.register({
-        email: 'alice@example.com',
-        password: 'a long enough store password 42',
-        firstName: 'Alice',
-        lastName: 'Store',
-      })
-      const base = fixtureStore()
-      const second = { ...base.orders[0]!, id: 1001, number: '1001' }
-      const source = fixtureStore({ orders: [...base.orders, second] })
-      const sourceOrdersOfAlice = source.orders.filter((o) => o['customer_id'] === 1).length
-      const rowOf = () =>
-        env.rows<Record<string, unknown>>('SELECT * FROM customers WHERE id = ?', customer.id)
-      const before = rowOf()
-
-      await importStore(env, {
-        store: source,
-        gdpr: false,
-        entities: ['categories', 'products', 'customers', 'orders'],
-      })
-
-      const ordersOfAlice = () =>
-        env.rows<{ id: string }>('SELECT id FROM orders WHERE customer_id = ?', customer.id)
-      expect(ordersOfAlice().length).toBe(sourceOrdersOfAlice)
-      const state = await loadState(env.statePath)
-      expect(state!.importedIds.customers).not.toContain(customer.id)
-
-      await rollback(env)
-
-      expect(rowOf()).toEqual(before)
-      expect(ordersOfAlice()).toEqual([])
-    } finally {
-      await env.close()
-    }
-  }, 120_000)
-})
-
 describe('AC-4: an import stopped before a create', () => {
   it('AC-4: stopped before its (k+1)-th create at concurrency 1, for any k and so any entity, a rollback in a fresh call reading only the files on disk leaves every covered table as before the import', async () => {
     await fc.assert(

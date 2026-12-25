@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/tests/render'
 import { SettingsPage } from './SettingsPage'
 
 // A field's save sends one PUT however fast it is clicked, a refused PUT's message is shown on the page, and a field
-// the config or the environment sets has no input.
+// the config or the environment sets has no input. A slot that is off says why at the top of its section.
 
 const LISTING: SettingsListing = {
   slots: [
@@ -38,7 +38,7 @@ const LISTING: SettingsListing = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 /** The admin API for this page; each PUT is answered when the test calls `answer`. */
-function fakeApi(answer: () => Response) {
+function fakeApi(answer: () => Response, listing: SettingsListing = LISTING) {
   const puts: string[] = []
   const pending: Array<() => void> = []
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -49,7 +49,7 @@ function fakeApi(answer: () => Response) {
       puts.push(String(init.body))
       return new Promise<Response>((resolve) => pending.push(() => resolve(answer())))
     }
-    if (url.pathname === '/api/admin/settings') return json({ data: LISTING })
+    if (url.pathname === '/api/admin/settings') return json({ data: listing })
     return json({ error: { code: 'not_mocked', message: url.pathname } }, 404)
   })
   return {
@@ -121,5 +121,26 @@ describe('Settings save', () => {
     expect(screen.getByTestId('settings-state-ai-model').textContent).toBe('Set by environment')
     expect(screen.queryByTestId('settings-input-ai-model')).toBeNull()
     expect(screen.queryByTestId('settings-save-ai-model')).toBeNull()
+  })
+})
+
+describe('AC-13: a slot that is off says why', () => {
+  // Kills: a refused key that shows as "Set" and nothing more, and a reason shown on another slot's section.
+  it("AC-13: the slot's problem is an alert before the first field of its own section, in the words it came in, and a slot without one has no alert", async () => {
+    const problem =
+      'algolia is not configured: Algolia refused the application ID or the API key (403: Invalid Application-ID or API key). Restart the store, then run "nymbal replay --to search".'
+    const [ai] = LISTING.slots
+    const search = { ...ai!, slot: 'search', provider: 'algolia', problem }
+    fakeApi(() => json({}), { slots: [ai!, search] })
+    renderWithProviders(<SettingsPage />)
+    const field = await screen.findByTestId('settings-field-search-apiKey')
+
+    expect(screen.queryAllByRole('alert').map((el) => el.textContent)).toEqual([problem])
+    const alert = screen.getByTestId('settings-slot-problem-search')
+    expect(alert).toBe(screen.getByRole('alert'))
+    expect(alert.closest('section')).toBe(field.closest('section'))
+    expect(alert.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
   })
 })

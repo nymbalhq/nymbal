@@ -26,6 +26,7 @@ import * as sqliteSchema from '../db/schema/sqlite.js'
 import * as postgresSchema from '../db/schema/postgres.js'
 import { seedCategories, seedImage, seedProducts, type SeedProduct } from './data.js'
 import { buildRepositories } from '../repositories/index.js'
+import { isNotConfigured } from '../adapters/not-configured.js'
 import { READ_MODEL_NAMES, rebuild } from '../read-models/index.js'
 
 export interface SeedDeps {
@@ -40,7 +41,7 @@ export interface SeedDeps {
    * instead of the third-party placeholder host: a store measured or run offline then serves its own images.
    */
   media?: MediaStorage
-  /** The search index to rebuild with the document store; without it the next start's rebuild fills it. */
+  /** The search index to rebuild with the document store; without it, or when it is not configured, a later rebuild does. */
   search?: SearchAdapter
 }
 
@@ -488,7 +489,8 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
     'Seed complete',
   )
 
-  const search = deps.search
+  // A search that is off (no key, or one its provider refused) is left to `nymbal replay --to search`.
+  const search = isNotConfigured(deps.search) ? undefined : deps.search
   await rebuild(
     search === undefined ? READ_MODEL_NAMES.filter((name) => name !== 'search') : READ_MODEL_NAMES,
     {

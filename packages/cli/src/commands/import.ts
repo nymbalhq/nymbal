@@ -2,7 +2,13 @@ import { defineCommand } from 'citty'
 import { intro, outro, text, select, spinner, isCancel, cancel } from '@clack/prompts'
 import p from 'picocolors'
 import { loadProject } from '../utils/project.js'
-import { createApp, newCorrelationId, runAsActor, runWithCorrelation } from '@nymbalhq/platform'
+import {
+  createApp,
+  createLogger,
+  newCorrelationId,
+  runAsActor,
+  runWithCorrelation,
+} from '@nymbalhq/platform'
 import {
   ImportSinceError,
   ImportStateError,
@@ -325,7 +331,12 @@ export const importCommand = defineCommand({
     // ── Bootstrap app ─────────────────────────────────────────────────────────
     const loadSpin = spinner()
     loadSpin.start('Starting platform…')
-    const app = await createApp(config, { version: getCliVersion() })
+    // The outro is the import's output: the store's own logs only when something goes wrong.
+    const logger = createLogger({
+      level: process.env['LOG_LEVEL'] ?? 'warn',
+      base: { store: config.store.name },
+    })
+    const app = await createApp(config, { version: getCliVersion(), logger })
     loadSpin.stop('Platform ready')
 
     try {
@@ -362,6 +373,9 @@ export const importCommand = defineCommand({
       )
 
       const reportPath = await writeReport(report, projectRoot, config.store.name)
+      const aiFailed = report.enriched.failed
+      const aiFailures =
+        aiFailed > 0 ? `${aiFailed} AI copy ${aiFailed === 1 ? 'failure' : 'failures'}, ` : ''
 
       // After a delta, each total says how many of its records this run brought over.
       const isDelta = report.since !== undefined
@@ -395,10 +409,17 @@ export const importCommand = defineCommand({
                 `  AI copy: ${report.copyWaiting} ${report.copyWaiting === 1 ? 'product' : 'products'} waiting for approval in the admin's Inbox`,
               ]
             : []),
-          ...(report.errors.length > 0 || report.warnings.length > 0
+          ...(aiFailed > 0
             ? [
                 p.yellow(
-                  `  ⚠ ${report.errors.length} errors, ${report.warnings.length} to review before launch — see report`,
+                  `  AI copy failed: ${aiFailed} ${aiFailed === 1 ? 'product' : 'products'} — see report`,
+                ),
+              ]
+            : []),
+          ...(report.errors.length > 0 || report.warnings.length > 0 || aiFailed > 0
+            ? [
+                p.yellow(
+                  `  ⚠ ${report.errors.length} errors, ${aiFailures}${report.warnings.length} to review before launch — see report`,
                 ),
               ]
             : []),

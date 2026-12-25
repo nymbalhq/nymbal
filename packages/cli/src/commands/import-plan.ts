@@ -70,7 +70,12 @@ function openExistingStore(config: NymbalConfig): OpenedStore {
       productSlugExists: (slug) => holds((tx) => products.findBySlug(tx, slug)),
       skuExists: (sku) => holds((tx) => variants.findBySku(tx, sku)),
       categorySlugExists: (slug) => holds((tx) => categories.findBySlug(tx, slug)),
-      customerEmailExists: (email) => holds((tx) => customers.findByEmail(tx, email)),
+      customerAt: async (email) => {
+        const account = await store.read((tx) => customers.findByEmail(tx, email))
+        if (account === null) return null
+        const { emailVerification, metadata } = account
+        return { metadata, ...(emailVerification !== undefined && { emailVerification }) }
+      },
       orderNumberExists: (number) => holds((tx) => orders.findByOrderNumber(tx, number)),
     },
     close: () => store.close(),

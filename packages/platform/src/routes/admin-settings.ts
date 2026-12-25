@@ -9,6 +9,8 @@ import {
   type SettingsListing,
   type SettingWriteResult,
 } from '@nymbalhq/types'
+import type { AdapterRegistry } from '../adapters/registry.js'
+import { isNotConfigured } from '../adapters/not-configured.js'
 import type { EventPublisher } from '../events/publisher.js'
 import type { SettingRow, SettingsRepository } from '../repositories/settings.js'
 import { encrypt, keyProblem, readSecretsKey, settingAad } from '../settings/crypto.js'
@@ -24,6 +26,7 @@ export interface RegisterAdminSettingsRoutesDeps {
   slots: readonly DeclaredSlot[]
   settings: SettingsRepository
   publisher: EventPublisher
+  adapters: AdapterRegistry
 }
 
 /**
@@ -35,7 +38,7 @@ export function registerAdminSettingsRoutes(
   adapter: HttpAdapter,
   deps: RegisterAdminSettingsRoutesDeps,
 ): void {
-  const { config, slots, settings, publisher } = deps
+  const { config, slots, settings, publisher, adapters } = deps
   const store = settings.store
 
   const blockOf = (slot: DeclaredSlot['slot']) => config.commerce[slot].config ?? {}
@@ -62,6 +65,13 @@ export function registerAdminSettingsRoutes(
               : null
     }
     return field
+  }
+
+  /** Why the slot is off, in its adapter's words, when it is a placeholder or refused at start; else undefined. */
+  async function problemOf(slot: DeclaredSlot): Promise<string | undefined> {
+    const running = adapters[slot.slot]
+    if (!isNotConfigured(running)) return undefined
+    return (await running!.healthCheck()).detail
   }
 
   /** The declared field and the source that sets it besides Settings, or the 404 for a field none declares. */
@@ -102,17 +112,23 @@ export function registerAdminSettingsRoutes(
       try {
         const rows = await listStoredSettings(store)
         return ok<SettingsListing>({
-          slots: slots.map((slot) => ({
-            slot: slot.slot,
-            provider: slot.provider,
-            fields: slot.declared.map((decl) =>
-              view(
-                slot,
-                decl,
-                rows.find((r) => r.slot === slot.slot && r.path === decl.path),
-              ),
-            ),
-          })),
+          slots: await Promise.all(
+            slots.map(async (slot) => {
+              const problem = await problemOf(slot)
+              return {
+                slot: slot.slot,
+                provider: slot.provider,
+                fields: slot.declared.map((decl) =>
+                  view(
+                    slot,
+                    decl,
+                    rows.find((r) => r.slot === slot.slot && r.path === decl.path),
+                  ),
+                ),
+                ...(problem !== undefined && { problem }),
+              }
+            }),
+          ),
         })
       } catch (err) {
         return renderError(err, ctx.logger)

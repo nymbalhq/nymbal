@@ -53,7 +53,7 @@ function viewOf(row: Row, n: number): ProposalView {
 describe('AC-10: Approve all names the products it could not change', () => {
   // Kills: a result that lists the proposals' ids, one name against another row's message, and a deleted product shown
   // as nothing at all.
-  it('AC-10: property: for any rows waiting, each failed one reads its product’s name and the store’s message, or "A product no longer in the store" when it was gone as the dialog opened, in the order sent; no proposal’s id is in the result', async () => {
+  it('AC-10: property: for any rows waiting, each failed one reads its product’s name, or "A product no longer in the store" when it was gone as the dialog opened, and the store’s message, or that the product is gone when the store answered it was not found, in the order sent; no proposal’s id is in the result', async () => {
     await fc.assert(
       fc.asyncProperty(fc.array(rowArb, { minLength: 1, maxLength: 6 }), async (rows) => {
         const views = rows.map((row, i) => viewOf(row, i + 1))
@@ -74,10 +74,11 @@ describe('AC-10: Approve all names the products it could not change', () => {
             .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
           const expected = rows
             .filter((row) => row.message !== null)
-            .map(
-              (row) =>
-                `${row.gone ? 'A product no longer in the store' : row.name}: ${row.message}`,
-            )
+            .map((row) => {
+              const name = row.gone ? 'A product no longer in the store' : row.name
+              if (row.message !== 'product not found') return `${name}: ${row.message}`
+              return row.gone ? name : `${name}: no longer in the store`
+            })
           expect(api.posts).toEqual(views.map((view) => view.id))
           expect(lines).toEqual(expected)
           expect(views.filter((view) => said.includes(view.id))).toEqual([])

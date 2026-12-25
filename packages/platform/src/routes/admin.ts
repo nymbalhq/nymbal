@@ -93,5 +93,6 @@ export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRou
     slots: deps.settingsSlots,
     settings: repos.settings,
     publisher: deps.publisher,
+    adapters,
   })
 }

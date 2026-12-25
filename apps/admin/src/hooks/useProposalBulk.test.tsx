@@ -3,17 +3,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import fc from 'fast-check'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useProposalBulk } from './useProposalBulk'
+import { forgetLastRun, readLastRun, useProposalBulk } from './useProposalBulk'
 
 // Deciding many proposals from the browser, one request at a time, against a fake admin API (fetch stubbed) on a fake
 // clock: each POST is recorded with its time, its key and its body, and answered as the case says. A limit, the store's
 // own as JSON or the edge's as an HTML page, is waited out; a refusal is counted; a server that is gone ends the run.
+// What the tab keeps of the run, for an Inbox that opens after the page was left, is read as each request goes out.
 
 type Verb = 'approve' | 'reject'
 /** How one id's request is answered once no limit holds it. */
 type End =
   | 'applied'
   | 'failed'
+  | 'gone'
   | 'text_changed'
   | 'decided'
   | 'refused'
@@ -85,7 +87,9 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const refusal = (status: number, code: string, message: string) =>
   json({ error: { code, message } }, status)
 
-const failedMessage = (id: string) => `Product of ${id} not found`
+const failedMessage = (id: string) => `The product of ${id} could not be saved`
+/** The store's not-found answer, which names the record's id. */
+const goneMessage = (id: string) => `product not found: prod-of-${id}`
 const refusedMessage = (id: string) => `Proposal ${id} is not the import's`
 
 function answerOf(end: End, verb: Verb, id: string): Response {
@@ -97,7 +101,15 @@ function answerOf(end: End, verb: Verb, id: string): Response {
         data: {
           id,
           status: 'failed',
-          outcome: { status: 404, code: 'product.not_found', message: failedMessage(id) },
+          outcome: { status: 422, code: 'validation_failed', message: failedMessage(id) },
+        },
+      })
+    case 'gone':
+      return json({
+        data: {
+          id,
+          status: 'failed',
+          outcome: { status: 404, code: 'not_found', message: goneMessage(id) },
         },
       })
     case 'text_changed':
@@ -126,6 +138,8 @@ interface Post {
   body: unknown
   sentAt: number
   answeredAt: number
+  /** What the tab kept of the run as this request went out. */
+  kept: ReturnType<typeof readLastRun>
 }
 
 function fakeApi(plans: ReadonlyMap<string, Plan>) {
@@ -148,6 +162,7 @@ function fakeApi(plans: ReadonlyMap<string, Plan>) {
       body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
       sentAt: Date.now(),
       answeredAt: Infinity,
+      kept: readLastRun(),
     }
     posts.push(post)
     inFlight += 1
@@ -174,29 +189,48 @@ function fakeApi(plans: ReadonlyMap<string, Plan>) {
 }
 
 type Outcome = Awaited<ReturnType<ReturnType<typeof useProposalBulk>['run']>>
+type Progress = ReturnType<typeof useProposalBulk>['progress']
 
-/** One run to its end, the clock moved on until it settles. */
-async function runBulk(verb: Verb, ids: string[], reason?: string): Promise<Outcome> {
+const ADMIN = 'admin-7'
+
+/**
+ * One run to its end by the admin signed in, the clock moved on until it settles, by half a second at a time so that
+ * every wait is rendered; the progress of every render.
+ */
+async function runBulk(
+  verb: Verb,
+  ids: string[],
+  reason?: string,
+): Promise<{ outcome: Outcome; seen: Progress[] }> {
   const queryClient = new QueryClient()
+  queryClient.setQueryData(['me'], { userId: ADMIN, roles: ['admin'] })
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   )
-  const { result, unmount } = renderHook(() => useProposalBulk(), { wrapper })
+  const seen: Progress[] = []
+  const { result, unmount } = renderHook(
+    () => {
+      const bulk = useProposalBulk()
+      seen.push(bulk.progress)
+      return bulk
+    },
+    { wrapper },
+  )
   let outcome: Outcome | undefined
   act(() => {
     void result.current.run(verb, ids, reason).then((settled: Outcome) => {
       outcome = settled
     })
   })
-  for (let step = 0; outcome === undefined && step < 200; step += 1) {
+  for (let step = 0; outcome === undefined && step < 8000; step += 1) {
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(500)
     })
   }
   unmount()
   queryClient.clear()
   if (outcome === undefined) throw new Error('the run never settled')
-  return outcome
+  return { outcome, seen }
 }
 
 /** What a run should do, worked out from the plans alone. */
@@ -206,7 +240,7 @@ function expected(ids: string[], plans: ReadonlyMap<string, Plan>, verb: Verb) {
     done: [] as string[],
     changed: [] as string[],
     decided: [] as string[],
-    failed: [] as Array<{ id: string; message: string }>,
+    failed: [] as Array<{ id: string; message: string; gone?: true }>,
     notSent: [] as string[],
   }
   for (const [i, id] of ids.entries()) {
@@ -226,6 +260,7 @@ function expected(ids: string[], plans: ReadonlyMap<string, Plan>, verb: Verb) {
     if (end === 'applied') outcome.done.push(id)
     else if (end === 'text_changed') outcome.changed.push(id)
     else if (end === 'decided') outcome.decided.push(id)
+    else if (end === 'gone') outcome.failed.push({ id, message: goneMessage(id), gone: true })
     else {
       outcome.failed.push({
         id,
@@ -261,7 +296,7 @@ const endArb: fc.Arbitrary<End> = fc.oneof(
   { weight: 5, arbitrary: fc.constant<End>('applied') },
   {
     weight: 5,
-    arbitrary: fc.constantFrom<End>('failed', 'text_changed', 'decided', 'refused'),
+    arbitrary: fc.constantFrom<End>('failed', 'gone', 'text_changed', 'decided', 'refused'),
   },
   { weight: 1, arbitrary: fc.constantFrom<End>(...STOPS) },
 )
@@ -279,11 +314,12 @@ const planArb: fc.Arbitrary<Plan> = fc.record({
 
 /** What a rejection can be answered: it runs no command and reads no text. */
 const forVerb = (verb: Verb, plan: Plan): Plan =>
-  verb === 'reject' && (plan.end === 'failed' || plan.end === 'text_changed')
+  verb === 'reject' && (plan.end === 'failed' || plan.end === 'gone' || plan.end === 'text_changed')
     ? { ...plan, end: 'applied' }
     : plan
 
 beforeEach(() => {
+  sessionStorage.clear()
   vi.useFakeTimers()
   // On a whole second, so that a Retry-After date, which counts whole seconds, names the wait it was made from.
   vi.setSystemTime(Date.UTC(2026, 11, 1, 10, 0, 0))
@@ -295,7 +331,7 @@ afterEach(() => {
 })
 
 describe('AC-12: deciding many proposals, one request at a time', () => {
-  it('AC-12: property: for any ids and any answers, one request at a time goes to the verb’s route (approve with unchanged, reject with the reason given), each id under one key of its own; an id is sent again only after a 429, once its Retry-After (seconds or a date, at least 1 s) or 10 s is over, and a wait of more than 120 s ends the run; a refusal is counted and the run goes on, a fifth 429 in a row, a 5xx, 401, 403 or no answer ends it; and the results are every id once', async () => {
+  it('AC-12: property: for any ids and any answers, one request at a time goes to the verb’s route (approve with unchanged, reject with the reason given), each id under one key of its own; an id is sent again only after a 429, once its Retry-After (seconds or a date, at least 1 s) or 10 s is over, and a wait of more than 120 s ends the run; a refusal is counted and the run goes on, a fifth 429 in a row, a 5xx, 401, 403 or no answer ends it; the results are every id once, a failure marked gone only when the store answers not_found; each wait is numbered from 1; and the tab keeps, from the start, the admin, the counts answered so far and the rest as not confirmed, read back once and then forgotten', async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom<Verb>('approve', 'reject'),
@@ -307,7 +343,8 @@ describe('AC-12: deciding many proposals, one request at a time', () => {
           const api = fakeApi(plans)
           const label = JSON.stringify({ verb, reason, plans: [...plans.values()] })
 
-          const outcome = await runBulk(verb, ids, verb === 'reject' ? reason : undefined)
+          sessionStorage.clear()
+          const { outcome, seen } = await runBulk(verb, ids, verb === 'reject' ? reason : undefined)
 
           const { sent, outcome: counted } = expected(ids, plans, verb)
           expect(
@@ -324,6 +361,42 @@ describe('AC-12: deciding many proposals, one request at a time', () => {
             label,
           ).toBe(ids.length)
           expect(api.mostInFlight, label).toBe(Math.min(1, ids.length))
+
+          // Kept from the start, as each request goes out: the ids answered before it by their counts, the rest not
+          // confirmed; at the end, the outcome's counts.
+          const keptOf = (o: Outcome) => ({
+            verb,
+            userId: ADMIN,
+            done: o.done.length,
+            changed: o.changed.length,
+            decided: o.decided.length,
+            failed: o.failed.length,
+            notSent: o.notSent.length,
+          })
+          const before = (n: number) => {
+            const answered = (id: string) => ids.indexOf(id) < n
+            return keptOf({
+              done: counted.done.filter(answered),
+              changed: counted.changed.filter(answered),
+              decided: counted.decided.filter(answered),
+              failed: counted.failed.filter(({ id }) => answered(id)),
+              notSent: ids.slice(n),
+            })
+          }
+          expect(
+            api.posts.map((p) => p.kept),
+            label,
+          ).toEqual(api.posts.map((p) => before(ids.indexOf(p.id))))
+          expect(readLastRun(), label).toEqual(keptOf(outcome))
+          forgetLastRun()
+          expect(readLastRun(), label).toBeNull()
+
+          // Each wait is numbered from 1, so that a countdown keyed on it starts again.
+          const waits = seen.flatMap((p) => (p?.waitSeconds == null ? [] : [p.waits]))
+          expect(
+            waits.filter((n, i) => n !== waits[i - 1]),
+            label,
+          ).toEqual(Array.from({ length: sent.length - new Set(sent).size }, (_, i) => i + 1))
 
           const asked = verb === 'approve' ? { unchanged: true } : { reason }
           expect(

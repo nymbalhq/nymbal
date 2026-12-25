@@ -9,7 +9,7 @@ import {
 } from '../db/command-store.js'
 import { createSettingsRepository, type SettingRow } from '../repositories/settings.js'
 import { decrypt, keyProblem, readSecretsKey, settingAad, type SecretsKey } from './crypto.js'
-import { sourceOf, type SettingValue } from './resolve.js'
+import { getPath, sourceOf, type SettingValue } from './resolve.js'
 import { addSecret } from './secret-set.js'
 
 /** A slot whose provider package declares settings. */
@@ -104,7 +104,8 @@ export function unusedSettings(
 
 /**
  * The values the rows give the fields the config and the environment leave unset, decrypted under
- * `NYMBAL_SECRETS_KEY`; each joins the process's secret set. A row that config or env shadows is not read, only
+ * `NYMBAL_SECRETS_KEY`; each joins the process's secret set, as does every declared secret the config or the
+ * environment sets. A row that config or env shadows is not read, only
  * warned of, as is a row the provider does not declare. A row the fill would use refuses with a `ConfigError` naming
  * slot and path when the key is unset or malformed, is another key, or the row does not decrypt.
  */
@@ -124,9 +125,15 @@ export function settingValues(
     }
     const block = config.commerce[slot].config ?? {}
     for (const decl of declared) {
-      const row = rows.find((r) => r.slot === slot && r.path === decl.path)
-      if (row === undefined) continue
       const { path } = decl
+      // A key the deploy sets is as secret as a saved one: alerts and logs remove it too.
+      const deployed = sourceOf(block, decl, env, false)
+      if (decl.secret && deployed !== null) {
+        const value = deployed === 'config' ? getPath(block, path) : env[decl.env!]
+        if (typeof value === 'string') addSecret(value)
+      }
+      const row = rows.find((r) => r.slot === slot && r.path === path)
+      if (row === undefined) continue
       const source = sourceOf(block, decl, env, true)
       if (source !== 'settings') {
         logger.warn(

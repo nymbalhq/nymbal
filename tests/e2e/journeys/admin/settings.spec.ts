@@ -19,6 +19,8 @@ import { freePort } from '../../../support/ports'
 //   value; the baseUrl, the config's alone, is not on the page.
 // - applies after restart: after the API restarts on the same database, GET /api/admin/settings reports the apiKey's
 //   source as `settings`, and product enhance reaches the stub provider carrying that key.
+// AC-22: a slot that is off for want of a key says why at the top of its section, until the key is saved and the API
+//   restarted.
 
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url))
 const CLI_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'nymbal.mjs')
@@ -318,5 +320,32 @@ test.describe('the admin Settings page', () => {
     expect(((await enhanced.json()) as { data: { suggestion: string } }).data.suggestion).toBe(
       STUB_TEXT,
     )
+  })
+
+  test('AC-22: settings.slot-problem: with its key set nowhere the AI section says so at its top, naming ai.apiKey, and no other section says anything; once the key is saved in the page and the API restarted, the line is gone', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000)
+    store = await startStore()
+    context = await browser.newContext({ baseURL: `${store.base}/admin/` })
+    const page = await context.newPage()
+    const problems = page.locator('[data-testid^="settings-slot-problem-"]')
+
+    await signInAsAdmin(page)
+    await page.getByTestId('admin-nav-settings').click({ timeout: 15_000 })
+    const state = page.getByTestId('settings-state-ai-apiKey')
+    await expect(state).toHaveText('Not set')
+    await expect(page.getByTestId('settings-slot-problem-ai')).toContainText('ai.apiKey')
+    await expect(problems).toHaveCount(1)
+
+    await page.getByTestId('settings-input-ai-apiKey').fill(`sk-ant-${randomUUID()}`)
+    await page.getByTestId('settings-save-ai-apiKey').click()
+    await expect(page.getByTestId('settings-restart-note')).toContainText('Restart the store')
+    await stopApi(store.apis[store.apis.length - 1]!)
+    store.apis.push(await startApi(store.port, store.env))
+    await page.reload()
+
+    await expect(state).toHaveText('Set')
+    await expect(problems).toHaveCount(0)
   })
 })

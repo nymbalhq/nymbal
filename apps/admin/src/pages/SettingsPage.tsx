@@ -145,6 +145,15 @@ function SlotSection({ slot, onSaved }: { slot: SettingsSlotView; onSaved: () =>
         </h2>
         <span className="text-xs text-zinc-500">{slot.provider}</span>
       </header>
+      {slot.problem !== undefined && (
+        <p
+          role="alert"
+          data-testid={`settings-slot-problem-${slot.slot}`}
+          className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+        >
+          {slot.problem}
+        </p>
+      )}
       {slot.fields.map((field) => (
         <FieldRow key={field.path} slot={slot.slot} field={field} onSaved={onSaved} />
       ))}

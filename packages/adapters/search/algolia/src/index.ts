@@ -4,7 +4,7 @@ import {
   type AdapterSetting,
   type SearchAdapter,
 } from '@nymbalhq/types'
-import { createAlgoliaSearchAdapter } from './adapter.js'
+import { createAlgoliaSearchAdapter, refusedAdapter } from './adapter.js'
 import type { AlgoliaConnection } from './client.js'
 
 /** What this package serves: the kernel refuses it on any other slot or provider. */
@@ -48,11 +48,11 @@ export function createAdapter(ctx: AdapterContext): SearchAdapter {
     })
   }
   const connection = ctx.config as unknown as AlgoliaConnection
-  // fetch refuses such a header, and its refusal quotes the value.
+  // fetch refuses such a header, and its refusal quotes the value. A refused slot, not a throw: the store starts and
+  // the admin can correct a key pasted with its line ending.
   if (typeof connection.apiKey === 'string' && /[\0\r\n]|[^\0-\xff]/.test(connection.apiKey)) {
-    throw new ConfigError(
-      'commerce.search.config.apiKey is not a valid header value (it holds a line break, a NUL or a character past U+00FF): check ALGOLIA_API_KEY',
-      { code: 'adapter.algolia_api_key', context: { slot: ctx.slot } },
+    return refusedAdapter(
+      "algolia is not configured: search.apiKey is not a valid key: it holds a line break or a character a request header cannot carry. Correct it (the config, ALGOLIA_API_KEY or the admin's Settings) and restart the store.",
     )
   }
   return createAlgoliaSearchAdapter({ connection, logger: ctx.logger })

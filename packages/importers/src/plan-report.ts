@@ -5,6 +5,13 @@ import type { ImportEntity, ImportPlan, PlanEntity } from './types.js'
 const ENTITIES: ImportEntity[] = ['categories', 'products', 'customers', 'orders', 'reviews']
 const PLAN_ENTITIES: PlanEntity[] = [...ENTITIES, 'variations']
 
+const OUTCOME_TEXT: Record<ImportPlan['collisions'][number]['outcome'], string> = {
+  refused: 'refused',
+  'links-existing': 'links to the existing customer',
+  'left-alone':
+    'an account there has this address unconfirmed: the customer is not imported and their orders come in with no account',
+}
+
 const code = (s: string) => `\`${s.replace(/`/g, "'")}\``
 
 export function formatPlan(plan: ImportPlan, storeName: string): string {
@@ -38,7 +45,7 @@ export function formatPlan(plan: ImportPlan, storeName: string): string {
   if (plan.collisions.length === 0) lines.push('None.')
   for (const c of plan.collisions) {
     const value = c.value === '' ? '' : ` ${code(c.value)}`
-    const outcome = c.outcome === 'refused' ? 'refused' : 'links to the existing customer'
+    const outcome = OUTCOME_TEXT[c.outcome]
     lines.push(
       `- ${c.kind}${value} (with the ${c.with}): WooCommerce ids ${c.sourceIds.join(', ')}; ${outcome}`,
     )
