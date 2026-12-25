@@ -196,6 +196,8 @@ export function registerAllRoutes(deps: RegisterAllRoutesDeps): void {
     variantRepo: repos.variant,
     secureCookies: secure,
     pricesIncludeTax: config.store.pricesIncludeTax,
+    sessionLive: async (customerId, sessionId) =>
+      (await services.auth.listSessions(customerId)).some((s) => s.id === sessionId),
   })
   registerRecentlyViewedRoutes(adapter, {
     recentlyViewed: services.recentlyViewed,
