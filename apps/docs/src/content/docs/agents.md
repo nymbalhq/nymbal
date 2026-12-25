@@ -53,6 +53,13 @@ withheld email from a missing one. Emails and phones typed into text, such as an
 replaced with `[email withheld]` and `[phone withheld]`. A street line or postcode typed into a note is replaced only
 where it repeats a value the same result withheld; other addresses typed into notes are not detected.
 
+Search matches a withheld email or name only whole, so part of one cannot spell it out: `admin_customers_list q`,
+`admin_search q` and `admin_orders_list q` and `customer` find by an email only when the term, trimmed and in any case,
+is the whole address, and by a withheld name only when it is the whole first name, last name or both. An answer
+narrowed so says `wholeMatchOnly: ['email']`. An agent given an address can still find its customer, and so can confirm
+that an address is a customer's. The `postcode` filter still matches the start, so an agent can list an area's orders
+and, with enough calls, work out an order's whole postcode. A `withhold` without a field restores part matches for it.
+
 ```ts
 agents: {
   mcp: { withhold: [] },

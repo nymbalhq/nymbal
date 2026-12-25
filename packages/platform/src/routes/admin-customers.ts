@@ -6,6 +6,7 @@ import type { Repositories } from '../repositories/index.js'
 import type { CustomerOrderTotals } from '../repositories/order.js'
 import { ok, fail, renderError } from './envelope.js'
 import { requireRole } from './role-middleware.js'
+import { wholeMatchOnly } from './withheld-search.js'
 import { answerAsOf, answerHistory, atOf } from '../history/http.js'
 import type { HistoryReader, HistorySubject } from '../history/read.js'
 
@@ -82,14 +83,20 @@ export function registerAdminCustomersRoutes(
           .filter((c) => c.roles.includes('customer'))
           .map(({ passwordHash: _pw, ...rest }) => rest)
 
-        // q filter
+        const narrowed = search ? wholeMatchOnly(ctx, ['email', 'name']) : []
         if (search) {
           const lc = search.toLowerCase()
-          customers = customers.filter(
-            (c) =>
-              c.email.toLowerCase().includes(lc) ||
-              c.firstName.toLowerCase().includes(lc) ||
-              c.lastName.toLowerCase().includes(lc),
+          const whole = search.trim().toLowerCase()
+          const holds = (text: string) => text.toLowerCase().includes(lc)
+          const is = (text: string) => text.toLowerCase() === whole
+          const byEmail = narrowed.includes('email') ? is : holds
+          customers = customers.filter((c) =>
+            narrowed.includes('name')
+              ? byEmail(c.email) ||
+                is(c.firstName) ||
+                is(c.lastName) ||
+                is(`${c.firstName} ${c.lastName}`)
+              : byEmail(c.email) || holds(c.firstName) || holds(c.lastName),
           )
         }
 
@@ -105,7 +112,7 @@ export function registerAdminCustomersRoutes(
         })
 
         const page = customers.slice(offset, offset + limit)
-        return ok({ customers: page })
+        return ok({ customers: page, ...(narrowed.length > 0 && { wholeMatchOnly: narrowed }) })
       } catch (err) {
         return renderError(err, ctx.logger)
       }

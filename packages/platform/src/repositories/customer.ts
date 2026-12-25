@@ -136,25 +136,70 @@ function postgresUnconfirmedDue(db: PostgresClient, w: UnconfirmedWindow): SQL {
   )!
 }
 
-// An account with the customer role whose email, first name or last name holds `q`, ignoring case: instr and strpos
-// compare characters, so a % or _ matches only itself. SQLite's own lower() folds ASCII alone, so that side goes
-// through the store connection's unicode_lower.
-function sqliteSearchMatch(q: string): SQL {
+/** Which of the email and the names a customer search matches only whole: the term, trimmed, is all of it. */
+export interface CustomerSearchWhole {
+  email?: boolean
+  /** The first name, the last name, or both with one space. */
+  name?: boolean
+}
+
+interface SearchedColumns {
+  email: SQL
+  firstName: SQL
+  lastName: SQL
+}
+
+// The email, first name or last name holds `q` or, where `whole` says, equals it trimmed, ignoring case: instr and
+// strpos compare characters, so a % or _ matches only itself. A whole match folds as the part match does.
+function textMatch(
+  fold: (value: SQL) => SQL,
+  holds: (column: SQL, needle: SQL) => SQL,
+  c: SearchedColumns,
+  q: string,
+  whole: CustomerSearchWhole,
+): SQL {
+  const needle = fold(sql`cast(${q} as text)`)
+  const trimmed = fold(sql`cast(${q.trim()} as text)`)
+  const part = (column: SQL) => holds(fold(column), needle)
+  const equals = (column: SQL) => sql`${fold(column)} = ${trimmed}`
+  const email = whole.email === true ? equals(c.email) : part(c.email)
+  const names =
+    whole.name === true
+      ? [
+          equals(c.firstName),
+          equals(c.lastName),
+          equals(sql`${c.firstName} || ' ' || ${c.lastName}`),
+        ]
+      : [part(c.firstName), part(c.lastName)]
+  return or(email, ...names)!
+}
+
+// SQLite's own lower() folds ASCII alone, so that side goes through the store connection's unicode_lower.
+function sqliteSearchMatch(q: string, whole: CustomerSearchWhole): SQL {
   const c = sqliteSchema.customers
-  const holds = (column: SQL) =>
-    sql`instr(unicode_lower(${column}), unicode_lower(cast(${q} as text))) > 0`
   return and(
     sql`exists (select 1 from json_each(${c.roles}) where value = 'customer')`,
-    or(holds(sql`${c.email}`), holds(sql`${c.firstName}`), holds(sql`${c.lastName}`)),
+    textMatch(
+      (value) => sql`unicode_lower(${value})`,
+      (column, needle) => sql`instr(${column}, ${needle}) > 0`,
+      { email: sql`${c.email}`, firstName: sql`${c.firstName}`, lastName: sql`${c.lastName}` },
+      q,
+      whole,
+    ),
   )!
 }
 
-function postgresSearchMatch(q: string): SQL {
+function postgresSearchMatch(q: string, whole: CustomerSearchWhole): SQL {
   const c = postgresSchema.customers
-  const holds = (column: SQL) => sql`strpos(lower(${column}), lower(cast(${q} as text))) > 0`
   return and(
     sql`${c.roles} @> jsonb_build_array('customer'::text)`,
-    or(holds(sql`${c.email}`), holds(sql`${c.firstName}`), holds(sql`${c.lastName}`)),
+    textMatch(
+      (value) => sql`lower(${value})`,
+      (column, needle) => sql`strpos(${column}, ${needle}) > 0`,
+      { email: sql`${c.email}`, firstName: sql`${c.firstName}`, lastName: sql`${c.lastName}` },
+      q,
+      whole,
+    ),
   )!
 }
 
@@ -167,9 +212,12 @@ export interface CustomerRepository extends StoreRepository {
   list(tx: ReadTx, opts?: { limit?: number; offset?: number }): Promise<CustomerWithHash[]>
   /**
    * Accounts with the customer role whose email, first name or last name holds `q`, case-insensitive, every character
-   * literal; createdAt ascending, then id, at most `limit`.
+   * literal (each field in `whole` only when it equals `q`, trimmed); createdAt ascending, then id, at most `limit`.
    */
-  search(tx: ReadTx, opts: { q: string; limit: number }): Promise<CustomerWithHash[]>
+  search(
+    tx: ReadTx,
+    opts: { q: string; limit: number; whole?: CustomerSearchWhole },
+  ): Promise<CustomerWithHash[]>
   /** Rows by id after `page.after`: a walk over the table that a concurrent write cannot make skip a row. */
   listPage(tx: ReadTx, page: KeysetPage): Promise<CustomerWithHash[]>
   insert(tx: Tx, c: CustomerInsert): Promise<void>
@@ -280,13 +328,13 @@ export function createCustomerRepository(store: CommandStore): CustomerRepositor
         .offset(offset)
       return rows.map((r) => rowToCustomer('postgres', r as Record<string, unknown>))
     },
-    async search(tx, { q, limit }) {
+    async search(tx, { q, limit, whole = {} }) {
       if (tx.kind === 'sqlite') {
         const t = sqliteSchema.customers
         const rows = sqliteDb(tx)
           .select()
           .from(t)
-          .where(sqliteSearchMatch(q))
+          .where(sqliteSearchMatch(q, whole))
           .orderBy(asc(t.createdAt), asc(t.id))
           .limit(limit)
           .all()
@@ -296,7 +344,7 @@ export function createCustomerRepository(store: CommandStore): CustomerRepositor
       const rows = await postgresDb(tx)
         .select()
         .from(t)
-        .where(postgresSearchMatch(q))
+        .where(postgresSearchMatch(q, whole))
         .orderBy(asc(t.createdAt), asc(t.id))
         .limit(limit)
       return rows.map((r) => rowToCustomer('postgres', r as Record<string, unknown>))

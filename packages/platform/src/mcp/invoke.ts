@@ -247,7 +247,7 @@ export function createInvoker(deps: InvokerDeps): Invoker {
       correlationId: correlation,
       logger: logger.child({ requestId, correlationId: correlation, tool: tool.name }),
       ip: caller.ip ?? '127.0.0.1',
-      agent: { name: caller.agent.name },
+      agent: { name: caller.agent.name, withheld: withhold },
     }
     return ctx
   }
