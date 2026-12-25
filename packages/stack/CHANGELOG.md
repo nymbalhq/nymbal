@@ -1,5 +1,51 @@
 # @nymbalhq/stack
 
+## 1.11.0
+
+### Patch Changes
+
+- Updated dependencies [249dde7]
+- Updated dependencies [da6a66c]
+- Updated dependencies [07b4fff]
+- Updated dependencies [9667439]
+- Updated dependencies [2bc184f]
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [60eafe7]
+- Updated dependencies [9a6ef32]
+- Updated dependencies [8b811fe]
+- Updated dependencies [14e61e1]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [c181f87]
+- Updated dependencies [b8965ed]
+- Updated dependencies [a3c43c2]
+- Updated dependencies [10f5143]
+- Updated dependencies [17ab8c5]
+- Updated dependencies [ccd83e9]
+- Updated dependencies [1340399]
+- Updated dependencies [5ebc01e]
+- Updated dependencies [2c27364]
+- Updated dependencies [2b00f7b]
+- Updated dependencies [ba8be0d]
+- Updated dependencies [88b395f]
+- Updated dependencies [3f605b5]
+- Updated dependencies [0cc95eb]
+- Updated dependencies [da419b5]
+- Updated dependencies [fa6544b]
+- Updated dependencies [0d02601]
+- Updated dependencies [62f4fbd]
+  - @nymbalhq/platform@1.11.0
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/config@1.11.0
+  - nymbal@1.11.0
+  - @nymbalhq/http@1.11.0
+  - @nymbalhq/web-components@1.11.0
+  - @nymbalhq/react@1.11.0
+  - @nymbalhq/sdk@1.11.0
+
 ## 1.10.0
 
 ### Patch Changes

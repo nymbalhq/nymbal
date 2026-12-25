@@ -1,5 +1,21 @@
 # @nymbalhq/types
 
+## 1.11.0
+
+### Minor Changes
+
+- e71fd74: The assistant runs no tool call from a reply the AI provider declined or cut short, says which happened, and leaves a declined question out of the conversation. `ChatStopReason` gains `refusal`. "Enhance with AI" asks for the text alone, refuses a cut or declined text (502) and shows its error under the button.
+- 0b794ef: With the content role on, categories are reviewed after products: blank or failing SEO copy and blank buying guides get proposals in the Inbox (`categoryFields: []` turns that off, `maxCategories` bounds it). `admin_categories_update` is now an MCP tool, its proposals previewed in the Inbox.
+- e529933: Categories have an SEO title, an SEO description and a buying guide, edited in the admin's category dialog and used by the category page of both templates (`GET /api/categories/:slug`); run `nymbal migrate`, no replay needed, and upgrade the API before a storefront that uses it. Breaking for TypeScript: `Category` has three more required fields.
+- dd6fa22: The admin gains a Heartbeat page (`g h`): each check's last result, the recorded runs with their orders, and the notifications the store raised with whether each arrived. Its button sends a test notification to every channel and shows how each took it.
+
+  If you embed the platform: pass `app.notifier` to `registerAllRoutes` (its deps gain `notifier`), and a `Notifier` of your own now implements `test` and `channels`.
+
+- fd18b7b: `nymbal heartbeat` now fails, and tells you, when your payments provider holds money for orders still pending in the store because its webhooks did not arrive. It is on by default where the provider delivers webhooks (Stripe); set `heartbeat.webhooks: false` to turn it off. A cron environment without the payments provider's key now exits 2 naming it.
+- 2c2c534: AI copy written during `nymbal import` now waits in the admin's Inbox as one proposal per product, and the shop keeps the imported text until you approve it; `--rollback` rejects the copy still waiting. `ImportReport.enriched.enriched` is now `proposed`, and `ImportReport.copyWaiting` counts the copy waiting.
+  `GET /api/admin/import-copy` lists that copy apart from other proposals, and `POST /api/admin/proposals/:id/approve` takes `{ "unchanged": true }` to skip copy whose product text has changed since.
+- 17ab8c5: `commerce.notifications`: the store tells you when `nymbal heartbeat` finds it broken and once when it recovers, through a log line (`native`), a signed webhook (`webhook`) or a package, and mails `commerce.notifications.email`. Each run is recorded; migration `notifications` adds the `notifications` and `heartbeat_runs` tables. `runNotificationsContract` certifies a provider.
+
 ## 1.10.0
 
 ### Minor Changes

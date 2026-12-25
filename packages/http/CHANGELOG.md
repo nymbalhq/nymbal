@@ -1,5 +1,21 @@
 # @nymbalhq/http
 
+## 1.11.0
+
+### Patch Changes
+
+- a3c43c2: A peer with an IPv4-compatible IPv6 address (`::a.b.c.d`) is no longer trusted as the proxy `a.b.c.d`: its `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` and client-address header are ignored. `compileTrust(list)` in `@nymbalhq/config` is the matcher the server uses. Breaking: `trustSuggestion` now returns `string | null`, `null` for such an address.
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [a3c43c2]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/config@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

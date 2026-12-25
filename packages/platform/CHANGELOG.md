@@ -1,5 +1,60 @@
 # @nymbalhq/platform
 
+## 1.11.0
+
+### Minor Changes
+
+- da6a66c: Breaking: the AI provider's address (`baseUrl`) is set in `nymbal.config.ts` only, so an admin session cannot send the API key to another host. If you saved one in the admin's Settings (Ollama, vLLM, a gateway), set `commerce.ai.config.baseUrl` before you upgrade: the saved one is no longer used, and the store's prompts and customer data, with the key, would go to the provider's own API.
+  Upgrade the AI package together with the platform: an older one still takes the saved address.
+  The log and `nymbal doctor` name a saved setting the current provider does not have, and the command that removes it.
+- 07b4fff: AI copy is written only from what the shop shows: an import no longer sends attributes WooCommerce hides. Enhance with AI writes from the product's saved and typed details, and marks a suggestion whose claims, numbers or SEO length those details do not support; description and SEO description need a description, options or attributes first. The enhance endpoint reads `context.description` and `context.shortDescription` instead of `context.current`, answers `warnings` beside `suggestion`, and answers 404 for an unknown product.
+- e71fd74: The assistant runs no tool call from a reply the AI provider declined or cut short, says which happened, and leaves a declined question out of the conversation. `ChatStopReason` gains `refusal`. "Enhance with AI" asks for the text alone, refuses a cut or declined text (502) and shows its error under the button.
+- 0b794ef: With the content role on, categories are reviewed after products: blank or failing SEO copy and blank buying guides get proposals in the Inbox (`categoryFields: []` turns that off, `maxCategories` bounds it). `admin_categories_update` is now an MCP tool, its proposals previewed in the Inbox.
+- e529933: Categories have an SEO title, an SEO description and a buying guide, edited in the admin's category dialog and used by the category page of both templates (`GET /api/categories/:slug`); run `nymbal migrate`, no replay needed, and upgrade the API before a storefront that uses it. Breaking for TypeScript: `Category` has three more required fields.
+- 9a6ef32: The content role writes SEO copy only from what the shop shows: name, descriptions, variant names and options, and attributes shown on the product page or used for variations. Other metadata, set through the API for instance, is no longer sent or counted as support for a claim, and a product with only a name is no longer asked about.
+- 14e61e1: While a paid order left pending keeps the heartbeat's webhooks alert firing, a further one is pushed too, at most once in six hours; the push lists every such order in `data.subjects`, and `RaiseInput` gains `subjects` for a raise that names what it is about one by one.
+- dd6fa22: The admin gains a Heartbeat page (`g h`): each check's last result, the recorded runs with their orders, and the notifications the store raised with whether each arrived. Its button sends a test notification to every channel and shows how each took it.
+
+  If you embed the platform: pass `app.notifier` to `registerAllRoutes` (its deps gain `notifier`), and a `Notifier` of your own now implements `test` and `channels`.
+
+- fd18b7b: `nymbal heartbeat` now fails, and tells you, when your payments provider holds money for orders still pending in the store because its webhooks did not arrive. It is on by default where the provider delivers webhooks (Stripe); set `heartbeat.webhooks: false` to turn it off. A cron environment without the payments provider's key now exits 2 naming it.
+- 2c2c534: AI copy written during `nymbal import` now waits in the admin's Inbox as one proposal per product, and the shop keeps the imported text until you approve it; `--rollback` rejects the copy still waiting. `ImportReport.enriched.enriched` is now `proposed`, and `ImportReport.copyWaiting` counts the copy waiting.
+  `GET /api/admin/import-copy` lists that copy apart from other proposals, and `POST /api/admin/proposals/:id/approve` takes `{ "unchanged": true }` to skip copy whose product text has changed since.
+- 10f5143: `nymbal eval night-shift` scores the night shift's guidance on six seeded cases with your AI provider, each on a throwaway store; `--only <ids>` runs some of them and the tokens line says what it cost.
+- 17ab8c5: `commerce.notifications`: the store tells you when `nymbal heartbeat` finds it broken and once when it recovers, through a log line (`native`), a signed webhook (`webhook`) or a package, and mails `commerce.notifications.email`. Each run is recorded; migration `notifications` adds the `notifications` and `heartbeat_runs` tables. `runNotificationsContract` certifies a provider.
+- 5ebc01e: Products take a `taxCode` on create and update (null clears it), and checkout taxes their lines at that code's rate; Duplicate copies it. The admin's product form gains a Tax code field.
+- ba8be0d: An agent's `idempotencyKey` used again with other arguments is refused `idempotency.key_reused`, and a policy never runs a write waiting for a person. `ProposalService.run` is replaced by `submit`, so a custom `InvokerDeps.proposals` must provide `submit`.
+- 0cc95eb: A product update sets each variant's `weightGrams` (null clears it), and the admin's variant table gains a Weight (g) field. `weightGrams` is now whole grams from 0 to 1,000,000 on create and update; a fraction or negative is refused with 400.
+  The WooCommerce importer imports a weight over 1,000,000 g as none and lists it in the import report's warnings.
+
+### Patch Changes
+
+- 249dde7: Saving a product in the admin sends only the fields you edited, so a change saved meanwhile from elsewhere is no longer written over, and text typed during a save is kept. An existing product's slug is read-only. In a product update a variant entry may leave out `priceMinor` to keep its price.
+- 9667439: AI copy is told not to write "best" or "made in" unless the product's own text does, so fewer harmless texts ("the shade you like best") are withheld by the claim check.
+- 2bc184f: A change another admin's agent proposed is no longer skipped or refused on approval because the approving admin had used the same `idempotencyKey`.
+- b8965ed: `nymbal import` and `nymbal preview` follow up to three redirects within the store's own address and stop at one to another address, naming it.
+  Images are not fetched from more reserved address ranges.
+  AI copy with HTML, or with a web or email address the product's own text does not state, is not saved by an import; a category guide with such an address is withheld.
+- 1340399: `sanitize-html` is 2.18.2, which closes a script-link bypass in its SVG handling (product descriptions were not affected: they never allow SVG), and the CLI asks for `semver` 7.8.6 or later.
+- 2c27364: A product deleted while several updates of it were still being written no longer stays in the product list and its category pages.
+- 2b00f7b: An agent's `idempotencyKey` that begins with `proposal:` is refused: the store keeps those keys for its own approved changes.
+- 88b395f: A new migration adds a unique index on reviews (product, customer) for reviews with a customer, so the database itself refuses a second review by one customer of one product. Guest and imported reviews (no customer) are not limited.
+- 3f605b5: In production, or with a public `NYMBAL_PUBLIC_URL`, `nymbal seed` needs `NYMBAL_ADMIN_PASSWORD` set to a password of your own: without one it writes nothing and exits 1. `nymbal deploy fly` and `railway` set it and `NYMBAL_ADMIN_EMAIL` from `.env`, and the seed no longer prints a password you set.
+  If you seeded a live store without that variable, sign in as its admin and change the password at `/account/profile` on
+  the storefront; a storefront made before 1.9.0 first adds `<nymbal-change-password-form>` to that page.
+- da419b5: `nymbal verify` and `nymbal preview` stop when another process takes the storefront's port before it starts, and a refund's `variantId` must pick out one line of one product (`refund.line_unknown` otherwise). The stock-runway and checkout insights keep to their thresholds at the boundary; `nymbal eval content --only` refuses a list naming no case.
+- 62f4fbd: The WooCommerce import gives each product its tax class as its tax code (`not-taxable` for one WooCommerce does not tax) and reports each code to map under `commerce.tax.rates[].codes`; orders placed at tax-inclusive prices import as inclusive, and the import warns when WooCommerce's prices include tax and `store.pricesIncludeTax` says otherwise.
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [a3c43c2]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/config@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

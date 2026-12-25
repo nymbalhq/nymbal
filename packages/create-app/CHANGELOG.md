@@ -1,5 +1,17 @@
 # create-nymbal-app
 
+## 0.11.0
+
+### Minor Changes
+
+- e529933: Categories have an SEO title, an SEO description and a buying guide, edited in the admin's category dialog and used by the category page of both templates (`GET /api/categories/:slug`); run `nymbal migrate`, no replay needed, and upgrade the API before a storefront that uses it. Breaking for TypeScript: `Category` has three more required fields.
+
+### Patch Changes
+
+- 3863c8d: Signing in or out loads the next page in full: on Next.js the cart badge follows the session, and on both templates Back no longer shows the signed-in page or the filled sign-in form.
+  An existing Next.js store takes `components/client/AuthGuard.tsx`, and `layout.tsx` and `login/LoginView.tsx` under `app/(shopper)/account/`.
+  An existing Astro store takes `src/scripts/signed-in-redirect.ts`, `src/layouts/AccountLayout.astro` and `src/pages/account/profile.astro`.
+
 ## 0.10.0
 
 ### Minor Changes
