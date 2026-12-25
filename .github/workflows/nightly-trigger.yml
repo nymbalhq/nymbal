@@ -9,6 +9,7 @@ on:
 
 permissions:
   actions: write
+  contents: read
 
 jobs:
   dispatch:
@@ -16,11 +17,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Dispatch nightly.yml on dev
+      # A commit whose nightly is already green is not measured again: a month without a merge ran one commit 27 times,
+      # about seven hours of runner time each. A red or missing one runs, and so does a lookup that fails.
+      - name: Dispatch nightly.yml on dev, unless it is green at dev's head
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run nightly.yml --ref dev
+        run: |
+          green=''
+          if head=$(gh api "repos/$GH_REPO/commits/dev" --jq .sha) && [ -n "$head" ]; then
+            green=$(gh run list --workflow nightly.yml --commit "$head" --status success --limit 1 --json url --jq '.[].url') || green=''
+          fi
+          if [ -n "$green" ]; then
+            echo "nightly.yml is green at $head: $green"
+          else
+            gh workflow run nightly.yml --ref dev
+          fi
       - name: Dispatch registry.yml on dev
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
