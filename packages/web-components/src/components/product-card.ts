@@ -115,6 +115,7 @@ export class NymbalProductCard extends NymbalElement {
         border: 1px solid var(--nymbal-color-border, #e4e4e7);
         border-radius: var(--nymbal-radius-lg, 0.75rem);
         overflow: hidden;
+        overflow-wrap: anywhere;
         background: var(--nymbal-color-surface, #ffffff);
         transition: box-shadow var(--nymbal-transition-fast, 150ms ease);
       }
@@ -144,7 +145,6 @@ export class NymbalProductCard extends NymbalElement {
       [part~='name'] {
         font-size: var(--nymbal-font-size-sm, 0.875rem);
         font-weight: var(--nymbal-font-weight-medium, 500);
-        overflow-wrap: anywhere;
       }
       [part~='price'] {
         font-size: var(--nymbal-font-size-sm, 0.875rem);

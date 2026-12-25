@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from '../support/fixtures'
+import { blockExternalRequests, expect, test } from '../support/fixtures'
 import { API_URL, csrf } from '../support/csrf'
 import { adminToken, ownProduct } from '../support/checkout'
 import { phoneWidths } from '../support/phone-width'
@@ -182,13 +182,15 @@ test.describe('Storefront at a phone’s width @phone-width', () => {
     }
   })
 
-  // Kills: a product card's name that cannot wrap, so one long word widens the grid past the phone's width.
-  test('AC-6: with a product named by one 64-character word and viewed, the home page that lists its card is no wider than the viewport and the card shows the whole name', async ({
+  // Kills: a product card's text that cannot wrap, so one long word widens the grid past the phone's width: the name, or
+  // the image's alternative text, which is the name again and is drawn when the image does not load.
+  test('AC-6: with a product named by one 64-character word and viewed, the home page that lists its card, its image not loading, is no wider than the viewport and the card shows the whole name', async ({
     page,
     request,
   }) => {
     const name = `Unbroken${randomUUID().replaceAll('-', '')}`.padEnd(64, 'w')
     const product = await ownProduct(request, await adminToken(request), 5, name)
+    await blockExternalRequests(page)
     await page.goto(`/product/${product.slug}`)
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
     const card = page.getByTestId(`product-card-${product.slug}`).first()
