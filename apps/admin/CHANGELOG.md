@@ -1,5 +1,34 @@
 # @nymbalhq/admin
 
+## 1.11.0
+
+### Minor Changes
+
+- 320c649: A Categories page in the admin: create, edit, reorder and delete the store's categories as a tree; the product form gains a Categories card to choose which categories a product is in.
+- 2c1e41a: A Promotions page in the admin: create, edit, switch off and delete discount codes, with each code's discount, minimum, expiry, uses and whether a cart accepts it now.
+- 07b4fff: AI copy is written only from what the shop shows: an import no longer sends attributes WooCommerce hides. Enhance with AI writes from the product's saved and typed details, and marks a suggestion whose claims, numbers or SEO length those details do not support; description and SEO description need a description, options or attributes first. The enhance endpoint reads `context.description` and `context.shortDescription` instead of `context.current`, answers `warnings` beside `suggestion`, and answers 404 for an unknown product.
+- e71fd74: The assistant runs no tool call from a reply the AI provider declined or cut short, says which happened, and leaves a declined question out of the conversation. `ChatStopReason` gains `refusal`. "Enhance with AI" asks for the text alone, refuses a cut or declined text (502) and shows its error under the button.
+- 0b794ef: With the content role on, categories are reviewed after products: blank or failing SEO copy and blank buying guides get proposals in the Inbox (`categoryFields: []` turns that off, `maxCategories` bounds it). `admin_categories_update` is now an MCP tool, its proposals previewed in the Inbox.
+- e529933: Categories have an SEO title, an SEO description and a buying guide, edited in the admin's category dialog and used by the category page of both templates (`GET /api/categories/:slug`); run `nymbal migrate`, no replay needed, and upgrade the API before a storefront that uses it. Breaking for TypeScript: `Category` has three more required fields.
+- 2c2c534: The Inbox has an Import copy tab: the AI copy an import proposed, each text beside the one it would replace, approved or rejected one at a time or all at once. Copy whose product text changed since the import is left waiting.
+- 5ebc01e: Products take a `taxCode` on create and update (null clears it), and checkout taxes their lines at that code's rate; Duplicate copies it. The admin's product form gains a Tax code field.
+- 0cc95eb: A product update sets each variant's `weightGrams` (null clears it), and the admin's variant table gains a Weight (g) field. `weightGrams` is now whole grams from 0 to 1,000,000 on create and update; a fraction or negative is refused with 400.
+  The WooCommerce importer imports a weight over 1,000,000 g as none and lists it in the import report's warnings.
+
+### Patch Changes
+
+- 82f6f2b: The admin opens a product whose slug holds `%`, `/`, `?` or `#` (but not the text `%2F`), and a link opened while signed out, or a page whose session ended, comes back after sign-in. A session that ends also clears the assistant's conversation and the notifications.
+- 283a590: Saving a promotion or a category sends only the fields changed in its dialog, so a code switched off or a description written elsewhere is no longer put back; a Save with nothing changed sends nothing.
+  Text typed in an order's or a customer's note box while a note is being added stays in the box, and one press adds one order note.
+- 19d5b2b: A letter typed on an order's closed status select no longer changes the order; open the list to choose a move. The page shortcuts still work from the select.
+- eddeb77: On the admin's product page, a price left empty or unreadable (`1,200.00`) keeps the previous price, where Save used to send a digit read during the typing. An unreadable weight does the same; an emptied weight still clears it.
+- db5a601: The admin's product page now says when a typed price or weight could not be read, which value was kept, and, for a grouped number such as `1,200.00`, what to type instead.
+- 249dde7: Saving a product in the admin sends only the fields you edited, so a change saved meanwhile from elsewhere is no longer written over, and text typed during a save is kept. An existing product's slug is read-only. In a product update a variant entry may leave out `priceMinor` to keep its price.
+- 1caef78: The admin bundles `react-router` 7.18.8 in place of `react-router-dom` 6, which closes four advisories; one let a crafted link freeze the admin tab that opened it. A page that crashes now says so and offers a reload; nothing else looks or works differently.
+- dec5dc5: The product page's Variants tab always shows the variants of the product open, with prices, GTINs and weights changed elsewhere, and Save no longer writes an old value over one of those changes.
+  A variant edit made while a save is in flight stays unsaved until the next Save sends it.
+  A half-typed image URL no longer carries over to the next product.
+
 ## 1.10.0
 
 ### Minor Changes

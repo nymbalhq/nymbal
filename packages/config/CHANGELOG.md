@@ -1,5 +1,25 @@
 # @nymbalhq/config
 
+## 1.11.0
+
+### Minor Changes
+
+- 0b794ef: With the content role on, categories are reviewed after products: blank or failing SEO copy and blank buying guides get proposals in the Inbox (`categoryFields: []` turns that off, `maxCategories` bounds it). `admin_categories_update` is now an MCP tool, its proposals previewed in the Inbox.
+- fd18b7b: `nymbal heartbeat` now fails, and tells you, when your payments provider holds money for orders still pending in the store because its webhooks did not arrive. It is on by default where the provider delivers webhooks (Stripe); set `heartbeat.webhooks: false` to turn it off. A cron environment without the payments provider's key now exits 2 naming it.
+- 17ab8c5: `commerce.notifications`: the store tells you when `nymbal heartbeat` finds it broken and once when it recovers, through a log line (`native`), a signed webhook (`webhook`) or a package, and mails `commerce.notifications.email`. Each run is recorded; migration `notifications` adds the `notifications` and `heartbeat_runs` tables. `runNotificationsContract` certifies a provider.
+
+### Patch Changes
+
+- a3c43c2: A peer with an IPv4-compatible IPv6 address (`::a.b.c.d`) is no longer trusted as the proxy `a.b.c.d`: its `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` and client-address header are ignored. `compileTrust(list)` in `@nymbalhq/config` is the matcher the server uses. Breaking: `trustSuggestion` now returns `string | null`, `null` for such an address.
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

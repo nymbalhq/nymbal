@@ -1,5 +1,55 @@
 # @nymbalhq/importers
 
+## 0.7.0
+
+### Minor Changes
+
+- 07b4fff: AI copy is written only from what the shop shows: an import no longer sends attributes WooCommerce hides. Enhance with AI writes from the product's saved and typed details, and marks a suggestion whose claims, numbers or SEO length those details do not support; description and SEO description need a description, options or attributes first. The enhance endpoint reads `context.description` and `context.shortDescription` instead of `context.current`, answers `warnings` beside `suggestion`, and answers 404 for an unknown product.
+- 2c2c534: AI copy written during `nymbal import` now waits in the admin's Inbox as one proposal per product, and the shop keeps the imported text until you approve it; `--rollback` rejects the copy still waiting. `ImportReport.enriched.enriched` is now `proposed`, and `ImportReport.copyWaiting` counts the copy waiting.
+  `GET /api/admin/import-copy` lists that copy apart from other proposals, and `POST /api/admin/proposals/:id/approve` takes `{ "unchanged": true }` to skip copy whose product text has changed since.
+- c181f87: AI copy on import is written from the product's description, options, attributes and categories, and saved only when its claims are in those facts and its SEO fields meet the copy rules; otherwise the product keeps its imported text and the report says why. `nymbal eval import-copy` scores it with your provider.
+- 62f4fbd: The WooCommerce import gives each product its tax class as its tax code (`not-taxable` for one WooCommerce does not tax) and reports each code to map under `commerce.tax.rates[].codes`; orders placed at tax-inclusive prices import as inclusive, and the import warns when WooCommerce's prices include tax and `store.pricesIncludeTax` says otherwise.
+
+### Patch Changes
+
+- 9667439: AI copy is told not to write "best" or "made in" unless the product's own text does, so fewer harmless texts ("the shade you like best") are withheld by the claim check.
+- b8965ed: `nymbal import` and `nymbal preview` follow up to three redirects within the store's own address and stop at one to another address, naming it.
+  Images are not fetched from more reserved address ranges.
+  AI copy with HTML, or with a web or email address the product's own text does not state, is not saved by an import; a category guide with such an address is withheld.
+- 0cc95eb: A product update sets each variant's `weightGrams` (null clears it), and the admin's variant table gains a Weight (g) field. `weightGrams` is now whole grams from 0 to 1,000,000 on create and update; a fraction or negative is refused with 400.
+  The WooCommerce importer imports a weight over 1,000,000 g as none and lists it in the import report's warnings.
+- fa6544b: `nymbal verify` pays the total its checkout quote gives, so it passes on a store that adds tax on top of its prices and still fails when the store would charge anything else. AI copy on import is never saved from a reply the provider declined or cut short.
+- Updated dependencies [249dde7]
+- Updated dependencies [da6a66c]
+- Updated dependencies [07b4fff]
+- Updated dependencies [9667439]
+- Updated dependencies [2bc184f]
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [9a6ef32]
+- Updated dependencies [14e61e1]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [b8965ed]
+- Updated dependencies [a3c43c2]
+- Updated dependencies [10f5143]
+- Updated dependencies [17ab8c5]
+- Updated dependencies [1340399]
+- Updated dependencies [5ebc01e]
+- Updated dependencies [2c27364]
+- Updated dependencies [2b00f7b]
+- Updated dependencies [ba8be0d]
+- Updated dependencies [88b395f]
+- Updated dependencies [3f605b5]
+- Updated dependencies [0cc95eb]
+- Updated dependencies [da419b5]
+- Updated dependencies [62f4fbd]
+  - @nymbalhq/platform@1.11.0
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/config@1.11.0
+
 ## 0.6.0
 
 ### Minor Changes

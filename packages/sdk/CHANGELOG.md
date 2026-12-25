@@ -1,5 +1,18 @@
 # @nymbalhq/sdk
 
+## 1.11.0
+
+### Patch Changes
+
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

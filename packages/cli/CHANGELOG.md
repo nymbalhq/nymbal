@@ -1,5 +1,75 @@
 # nymbal
 
+## 1.11.0
+
+### Minor Changes
+
+- 8b811fe: `nymbal dev --mailpit` sends the store's mail to a local Mailpit, read at http://localhost:8025, so you can try sign-up by email end to end. It needs `@nymbalhq/email-smtp` in the project, and Docker unless a Mailpit is already running.
+- 14e61e1: While a paid order left pending keeps the heartbeat's webhooks alert firing, a further one is pushed too, at most once in six hours; the push lists every such order in `data.subjects`, and `RaiseInput` gains `subjects` for a raise that names what it is about one by one.
+- fd18b7b: `nymbal heartbeat` now fails, and tells you, when your payments provider holds money for orders still pending in the store because its webhooks did not arrive. It is on by default where the provider delivers webhooks (Stripe); set `heartbeat.webhooks: false` to turn it off. A cron environment without the payments provider's key now exits 2 naming it.
+- 2c2c534: AI copy written during `nymbal import` now waits in the admin's Inbox as one proposal per product, and the shop keeps the imported text until you approve it; `--rollback` rejects the copy still waiting. `ImportReport.enriched.enriched` is now `proposed`, and `ImportReport.copyWaiting` counts the copy waiting.
+  `GET /api/admin/import-copy` lists that copy apart from other proposals, and `POST /api/admin/proposals/:id/approve` takes `{ "unchanged": true }` to skip copy whose product text has changed since.
+- c181f87: AI copy on import is written from the product's description, options, attributes and categories, and saved only when its claims are in those facts and its SEO fields meet the copy rules; otherwise the product keeps its imported text and the report says why. `nymbal eval import-copy` scores it with your provider.
+- 10f5143: `nymbal eval night-shift` scores the night shift's guidance on six seeded cases with your AI provider, each on a throwaway store; `--only <ids>` runs some of them and the tokens line says what it cost.
+- 17ab8c5: `commerce.notifications`: the store tells you when `nymbal heartbeat` finds it broken and once when it recovers, through a log line (`native`), a signed webhook (`webhook`) or a package, and mails `commerce.notifications.email`. Each run is recorded; migration `notifications` adds the `notifications` and `heartbeat_runs` tables. `runNotificationsContract` certifies a provider.
+
+### Patch Changes
+
+- 60eafe7: `nymbal test:contracts --package` leaves the project's `node_modules` alone under Vitest 5, which would otherwise keep its module cache there. Vitest 3, 4 and 5 all certify an adapter.
+- 1340399: `sanitize-html` is 2.18.2, which closes a script-link bypass in its SVG handling (product descriptions were not affected: they never allow SVG), and the CLI asks for `semver` 7.8.6 or later.
+- 3f605b5: In production, or with a public `NYMBAL_PUBLIC_URL`, `nymbal seed` needs `NYMBAL_ADMIN_PASSWORD` set to a password of your own: without one it writes nothing and exits 1. `nymbal deploy fly` and `railway` set it and `NYMBAL_ADMIN_EMAIL` from `.env`, and the seed no longer prints a password you set.
+  If you seeded a live store without that variable, sign in as its admin and change the password at `/account/profile` on
+  the storefront; a storefront made before 1.9.0 first adds `<nymbal-change-password-form>` to that page.
+- da419b5: `nymbal verify` and `nymbal preview` stop when another process takes the storefront's port before it starts, and a refund's `variantId` must pick out one line of one product (`refund.line_unknown` otherwise). The stock-runway and checkout insights keep to their thresholds at the boundary; `nymbal eval content --only` refuses a list naming no case.
+- fa6544b: `nymbal verify` pays the total its checkout quote gives, so it passes on a store that adds tax on top of its prices and still fails when the store would charge anything else. AI copy on import is never saved from a reply the provider declined or cut short.
+- 0d02601: `nymbal verify` starts its storefront on `NYMBAL_STOREFRONT_PORT` when it is set, as `nymbal dev` does.
+- 62f4fbd: The WooCommerce import gives each product its tax class as its tax code (`not-taxable` for one WooCommerce does not tax) and reports each code to map under `commerce.tax.rates[].codes`; orders placed at tax-inclusive prices import as inclusive, and the import warns when WooCommerce's prices include tax and `store.pricesIncludeTax` says otherwise.
+- Updated dependencies [320c649]
+- Updated dependencies [82f6f2b]
+- Updated dependencies [283a590]
+- Updated dependencies [19d5b2b]
+- Updated dependencies [eddeb77]
+- Updated dependencies [db5a601]
+- Updated dependencies [249dde7]
+- Updated dependencies [2c1e41a]
+- Updated dependencies [1caef78]
+- Updated dependencies [dec5dc5]
+- Updated dependencies [da6a66c]
+- Updated dependencies [07b4fff]
+- Updated dependencies [9667439]
+- Updated dependencies [2bc184f]
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [9a6ef32]
+- Updated dependencies [14e61e1]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [c181f87]
+- Updated dependencies [b8965ed]
+- Updated dependencies [2c2c534]
+- Updated dependencies [a3c43c2]
+- Updated dependencies [10f5143]
+- Updated dependencies [17ab8c5]
+- Updated dependencies [1340399]
+- Updated dependencies [5ebc01e]
+- Updated dependencies [2c27364]
+- Updated dependencies [2b00f7b]
+- Updated dependencies [ba8be0d]
+- Updated dependencies [88b395f]
+- Updated dependencies [3f605b5]
+- Updated dependencies [0cc95eb]
+- Updated dependencies [da419b5]
+- Updated dependencies [fa6544b]
+- Updated dependencies [62f4fbd]
+  - @nymbalhq/admin@1.11.0
+  - @nymbalhq/platform@1.11.0
+  - @nymbalhq/importers@0.7.0
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/config@1.11.0
+  - @nymbalhq/http@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

@@ -1,5 +1,23 @@
 # @nymbalhq/contract-tests
 
+## 1.11.0
+
+### Minor Changes
+
+- 17ab8c5: `commerce.notifications`: the store tells you when `nymbal heartbeat` finds it broken and once when it recovers, through a log line (`native`), a signed webhook (`webhook`) or a package, and mails `commerce.notifications.email`. Each run is recorded; migration `notifications` adds the `notifications` and `heartbeat_runs` tables. `runNotificationsContract` certifies a provider.
+
+### Patch Changes
+
+- 533c85a: The shipping contract takes `repeatBuysMs`, the timeout of the case that buys labels repeatedly, for a run against a provider's real API. It stays 30 s unless given.
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes

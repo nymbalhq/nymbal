@@ -1,5 +1,20 @@
 # @nymbalhq/web-components
 
+## 1.11.0
+
+### Patch Changes
+
+- ccd83e9: The sign-in, register, reset and change password forms post. Before, pressing Enter with scripts blocked or not yet loaded put the email and password in the address; now the page comes back with an empty form.
+- Updated dependencies [e71fd74]
+- Updated dependencies [0b794ef]
+- Updated dependencies [e529933]
+- Updated dependencies [dd6fa22]
+- Updated dependencies [fd18b7b]
+- Updated dependencies [2c2c534]
+- Updated dependencies [17ab8c5]
+  - @nymbalhq/types@1.11.0
+  - @nymbalhq/sdk@1.11.0
+
 ## 1.10.0
 
 ### Minor Changes
