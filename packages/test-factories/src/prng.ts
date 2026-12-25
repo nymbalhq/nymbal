@@ -25,12 +25,23 @@ export function randInt(min: number, max: number): number {
 }
 
 export function nextId(): string {
-  const a = Math.floor(rand() * 0xffffffff).toString(16).padStart(8, '0')
-  const b = Math.floor(rand() * 0xffff).toString(16).padStart(4, '0')
-  const c = Math.floor(rand() * 0xffff).toString(16).padStart(4, '0')
-  const d = Math.floor(rand() * 0xffff).toString(16).padStart(4, '0')
-  const e = (++counter).toString(16).padStart(4, '0') +
-            Math.floor(rand() * 0xffffffff).toString(16).padStart(8, '0')
+  const a = Math.floor(rand() * 0xffffffff)
+    .toString(16)
+    .padStart(8, '0')
+  const b = Math.floor(rand() * 0xffff)
+    .toString(16)
+    .padStart(4, '0')
+  const c = Math.floor(rand() * 0xffff)
+    .toString(16)
+    .padStart(4, '0')
+  const d = Math.floor(rand() * 0xffff)
+    .toString(16)
+    .padStart(4, '0')
+  const e =
+    (++counter).toString(16).padStart(4, '0') +
+    Math.floor(rand() * 0xffffffff)
+      .toString(16)
+      .padStart(8, '0')
   return `${a}-${b}-4${c.slice(1)}-${d}-${e}`
 }
 

@@ -260,6 +260,27 @@
       "when": 1795447120337,
       "tag": "0037_refresh_token_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795538209783,
+      "tag": "0038_reviews_pair_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798049744083,
+      "tag": "0039_category_copy",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798060150655,
+      "tag": "0040_notifications",
+      "breakpoints": true
     }
   ]
 }

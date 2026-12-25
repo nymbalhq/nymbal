@@ -27,6 +27,11 @@ import {
   runCli,
   stripAnsi,
 } from '../../../../tests/support/doctor.js'
+import {
+  groundedCopy,
+  importCopyScript,
+  thinProduct,
+} from '../../../../tests/support/import-copy-model.js'
 import { workspace } from '../../../../tests/support/project.js'
 import { fakeSmtpServer, type FakeSmtpServer } from '../../../../tests/support/smtp-server.js'
 import { storeConfig, storeProject, type StoreProject } from '../../../../tests/support/start.js'
@@ -170,7 +175,13 @@ async function preview<T = undefined>(
   const tmp = mkdtempSync(join(tmpdir(), 'preview-tmpdir-'))
   scratch.push(tmp)
   // A port of its own unless the case names one: config's 3001 is shared by every CLI file running beside this one.
-  const port = args.includes('--port') ? [] : ['--port', String(await freePort())]
+  // Both ports free ones: the default, 4321, is another run's to take between the check and the start.
+  const port = [
+    ...(args.includes('--port') ? [] : ['--port', String(await freePort())]),
+    ...(args.includes('--storefront-port') || args.includes('--api-only')
+      ? []
+      : ['--storefront-port', String(await freePort())]),
+  ]
   const child = spawn(process.execPath, [CLI_BIN, 'preview', ...args, ...port], {
     cwd: opts.cwd,
     env: cliEnv({ TMPDIR: tmp, ...opts.env }),
@@ -711,6 +722,50 @@ describe('AC-5: no mail, no AI', () => {
     expect(ai.requests.length).toBeGreaterThan(aiRequestsWithoutAi)
     expect(smtp.connections()).toBe(0)
   })
+})
+
+// ─── AC-15 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe('AC-15: the preview shows the copy it asked for', () => {
+  it('AC-15: with --ai a thin product is served with the copy the provider wrote for it, and without --ai with the text WooCommerce holds', async () => {
+    const model = await startAiStandIn('anthropic', 'script', importCopyScript)
+    try {
+      const name = 'Plain Shelf'
+      const server = await woo({
+        imagesPerProduct: 0,
+        extraProducts: [thinProduct(701, name, 'plain-shelf')],
+      })
+      const config = storeConfig()
+      config['commerce'] = {
+        ...(config['commerce'] as Record<string, unknown>),
+        ai: {
+          provider: 'anthropic',
+          config: { apiKey: 'sk-ant-preview-test', baseUrl: model.url },
+        },
+      }
+      const p = project(config, workspace('@nymbalhq/ai-anthropic'))
+      const served = async (api: string) => {
+        const { data } = await getJson<Record<string, unknown>>(`${api}/api/products/plain-shelf`)
+        return Object.fromEntries(Object.keys(groundedCopy(name)).map((f) => [f, data[f]]))
+      }
+      const args = [...source(server.url), '--api-only', '--entities', 'categories,products']
+
+      const without = await preview(args, { cwd: p.dir, whileUp: served })
+      const withAi = await preview([...args, '--ai'], { cwd: p.dir, whileUp: served })
+
+      expect([without.liveError, withAi.liveError], withAi.out.slice(-3000)).toEqual([null, null])
+      expect(model.scriptErrors).toEqual([])
+      expect(withAi.live).toEqual(groundedCopy(name))
+      expect(without.live).toEqual({
+        description: `About the ${name}.`,
+        shortDescription: '',
+        seoTitle: name,
+        seoDescription: '',
+      })
+    } finally {
+      await model.close()
+    }
+  }, 300_000)
 })
 
 // ─── AC-6 ───────────────────────────────────────────────────────────────────────────────────────────────────────────

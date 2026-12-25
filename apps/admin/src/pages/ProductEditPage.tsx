@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { flushSync } from 'react-dom'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router'
 import { Save, ArrowLeft, Loader2, Package } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,18 +15,28 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
-import { VariantTable } from '@/components/products/VariantTable'
+import { VariantTable, type VariantEdit } from '@/components/products/VariantTable'
 import { MediaUploader } from '@/components/products/MediaUploader'
 import { SeoPreview } from '@/components/products/SeoPreview'
 import { AiEnrichButton } from '@/components/products/AiEnrichButton'
 import { HistoryTab } from '@/components/history/HistoryTab'
 import { UnsavedChangesGuard } from '@/components/common/UnsavedChangesGuard'
-import { useProduct, useCreateProduct, useUpdateProduct } from '@/hooks/useProducts'
+import {
+  useProduct,
+  useCreateProduct,
+  useUpdateProduct,
+  type ProductPatch,
+} from '@/hooks/useProducts'
 import { useIntentKey } from '@/hooks/useIntentKey'
 import { useStoreCurrency } from '@/hooks/useMe'
-import { ApiError } from '@/lib/api'
+import { useCategories } from '@/hooks/useCategories'
+import { categoryTree } from '@/lib/category-tree'
+import { refusalOf } from '@/lib/api'
+import { slugify } from '@/lib/slug'
 import { tid } from '@/lib/testid'
+import { unreadLine, type UnreadEntry } from '@/lib/variant-entry'
 import type { ProductSnapshot, ProductStatus, Variant, ProductMedia } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
   name: '',
@@ -44,23 +54,106 @@ const DEFAULT_PRODUCT: Partial<ProductSnapshot> = {
   metadata: {},
 }
 
-/** Why the server refused a save: each issue's own message when it names them, else the error's. */
-function refusalOf(err: unknown): string {
-  if (!(err instanceof ApiError)) return 'The product was not saved'
-  const issues = err.context?.['issues']
-  const messages = Array.isArray(issues)
-    ? issues.flatMap((issue: { message?: unknown }) =>
-        typeof issue.message === 'string' ? [issue.message] : [],
-      )
-    : []
-  return messages.length > 0 ? messages.join('; ') : err.message
+/** The fields of an existing product the page edits; its save sends those edited and no other. */
+type EditedField =
+  | 'name'
+  | 'description'
+  | 'shortDescription'
+  | 'status'
+  | 'type'
+  | 'seoTitle'
+  | 'seoDescription'
+  | 'brand'
+  | 'taxCode'
+  | 'media'
+  | 'categoryIds'
+type VariantField = 'priceMinor' | 'gtin' | 'weightGrams'
+
+/** One edit of one field. Each is its own object, so a save's answer drops the edits it carried by identity and never
+ *  an equal value typed since, here or on another product. */
+interface Edit<T = unknown> {
+  value: T
 }
 
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
+type VariantEdits = { [F in VariantField]?: Edit<Variant[F]> }
+
+interface Edits {
+  /** The product these edits belong to, by the slug the page shows. */
+  of: string | undefined
+  fields: { [K in EditedField]?: Edit<ProductSnapshot[K]> }
+  variants: Record<string, VariantEdits>
+  /**
+   * The price or weight being typed, over the edits above: empty while its text cannot be read, so the value under it,
+   * an unsaved edit or the newest copy's, is the one shown after it and saved.
+   */
+  typing: { id: string; edits: VariantEdits } | null
+}
+
+const noEdits = (of: string | undefined): Edits => ({ of, fields: {}, variants: {}, typing: null })
+
+const withVariantEdits = (edits: Edits, id: string, of: VariantEdits): Edits => ({
+  ...edits,
+  variants: { ...edits.variants, [id]: { ...edits.variants[id], ...of } },
+})
+
+/** `edits` with the typing ended: what it last read is an edit like any other. */
+const settled = (edits: Edits): Edits =>
+  edits.typing
+    ? { ...withVariantEdits(edits, edits.typing.id, edits.typing.edits), typing: null }
+    : edits
+
+/** Text a variant's box could not read; `left` once the box is left, which is when it is said. */
+type Unread = UnreadEntry & { id: string; left?: true; line?: string; created?: string }
+
+/** Which variant a line speaks of, when there are several: by name, or by place when the name is blank or shared. */
+function variantLabel(variants: Variant[], variant: Variant): string {
+  if (variants.length < 2) return ''
+  const named =
+    variant.name.trim() !== '' && variants.every((v) => v === variant || v.name !== variant.name)
+  return `${named ? variant.name : `Variant ${variants.indexOf(variant) + 1}`}: `
+}
+
+const valuesOf = <T extends Record<string, Edit | undefined>>(edits: T) =>
+  Object.fromEntries(Object.entries(edits).map(([key, edit]) => [key, edit!.value])) as {
+    [K in keyof T]: NonNullable<T[K]>['value']
+  }
+
+/** The variant fields a table change sets, a cleared GTIN as null. */
+function variantEditsOf(fields: Partial<Variant>): VariantEdits {
+  const edit: VariantEdits = {}
+  if (fields.priceMinor !== undefined) edit.priceMinor = { value: fields.priceMinor }
+  if (fields.gtin !== undefined) edit.gtin = { value: fields.gtin || null }
+  if (fields.weightGrams !== undefined) edit.weightGrams = { value: fields.weightGrams }
+  return edit
+}
+
+/** The update's body for `edits` on `product`, and the edits it carries. */
+function patchOf(
+  product: ProductSnapshot,
+  edits: Edits,
+): { patch: ProductPatch; carried: Set<Edit> } {
+  const carried = new Set<Edit>(Object.values(edits.fields))
+  const patch: ProductPatch = valuesOf(edits.fields)
+  // A variant no longer in the product is not shown, so its edit is not sent either.
+  const entries = product.variants.flatMap(({ id }) => {
+    const fields = edits.variants[id] ?? {}
+    for (const edit of Object.values(fields)) carried.add(edit)
+    return Object.keys(fields).length > 0 ? [{ id, ...valuesOf(fields) }] : []
+  })
+  if (entries.length > 0) patch.variants = entries
+  return { patch, carried }
+}
+
+/** `edits` without those in `carried`. */
+function without(edits: Edits, carried: Set<Edit>): Edits {
+  const kept = <T extends Record<string, Edit | undefined>>(of: T) =>
+    Object.fromEntries(Object.entries(of).filter(([, edit]) => !carried.has(edit!))) as T
+  const variants = Object.fromEntries(
+    Object.entries(edits.variants)
+      .map(([id, fields]) => [id, kept(fields)] as const)
+      .filter(([, fields]) => Object.keys(fields).length > 0),
+  )
+  return { ...edits, fields: kept(edits.fields), variants }
 }
 
 export function ProductEditPage() {
@@ -73,72 +166,144 @@ export function ProductEditPage() {
   const updateProduct = useUpdateProduct()
   const currency = useStoreCurrency()
 
-  const [form, setForm] = useState<Partial<ProductSnapshot>>(DEFAULT_PRODUCT)
+  // A new product's form, posted whole by Create.
+  const [draft, setDraft] = useState<Partial<ProductSnapshot>>(DEFAULT_PRODUCT)
   const [isDirty, setIsDirty] = useState(false)
+  // An existing product's edits; the form shows its newest copy under them.
+  const [edits, setEdits] = useState<Edits>(() => noEdits(slug))
   const [slugManual, setSlugManual] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // Text typed in a variant's price or weight box that could not be read, one entry per box, said once the box is left.
+  // Create writes each line out (`line`) for the new product's page (`created`), where the variant ids are new.
+  const [unread, setUnread] = useState<Unread[]>([])
   // One save is one intent: a double click on Save sends one key, the next save another.
   const [saveKey, renewSaveKey] = useIntentKey()
 
   // The router keeps this page across products (`products/new` and `products/:slug` share it, Cmd-K moves in place),
-  // so an unsaved edit is dropped when the slug changes rather than carried to another product.
+  // so an unsaved edit is dropped when the slug changes rather than carried to another product. The edits go in this
+  // render, so no frame shows one product's edits over another.
+  if (edits.of !== slug) setEdits(noEdits(slug))
   useEffect(() => {
-    setForm(DEFAULT_PRODUCT)
+    setDraft(DEFAULT_PRODUCT)
     setIsDirty(false)
     setSlugManual(false)
     setSaveError(null)
+    setUnread((prev) =>
+      prev.filter((entry) => entry.created !== undefined && entry.created === slug),
+    )
   }, [slug])
 
-  // A new copy (a stream frame refetches the detail) never replaces an unsaved edit; once a save makes the form
-  // clean, it takes the current copy again.
-  useEffect(() => {
-    if (existingProduct && !isDirty) {
-      setForm(existingProduct)
-    }
-  }, [existingProduct, isDirty])
+  const form: Partial<ProductSnapshot> = isNew
+    ? draft
+    : { ...existingProduct, ...valuesOf(edits.fields) }
 
-  const update = <K extends keyof ProductSnapshot>(field: K, value: ProductSnapshot[K]) => {
-    setIsDirty(true)
-    setForm((prev) => {
-      const next = { ...prev, [field]: value }
-      // Auto-slug from name
-      if (field === 'name' && !slugManual) {
-        next.slug = slugify(value as string)
-      }
-      return next
-    })
+  const update = <K extends EditedField>(field: K, value: ProductSnapshot[K]) => {
+    if (isNew) {
+      setIsDirty(true)
+      setDraft((prev) => ({
+        ...prev,
+        [field]: value,
+        ...(field === 'name' && !slugManual && { slug: slugify(value as string) }),
+      }))
+      return
+    }
+    setEdits((prev) => ({ ...prev, fields: { ...prev.fields, [field]: { value } } }))
   }
 
+  // The edits as Save would send them now.
+  const current = useMemo(() => settled(edits), [edits])
+  // An existing product's variants are its newest copy under the merchant's own edits, so a price changed elsewhere is
+  // shown, and never written back by a save that did not touch it.
+  const variants = useMemo(
+    () =>
+      existingProduct
+        ? existingProduct.variants.map((v) => ({ ...v, ...valuesOf(current.variants[v.id] ?? {}) }))
+        : (draft.variants ?? []),
+    [existingProduct, current.variants, draft.variants],
+  )
+
+  /** An entry's line, built from the variants on screen so it names its row as it is now; none once the row is gone. */
+  const lineOf = (entry: Unread): string | undefined => {
+    if (entry.line !== undefined) return entry.line
+    const variant = variants.find((v) => v.id === entry.id)
+    if (!entry.left || !variant || currency === undefined) return undefined
+    return variantLabel(variants, variant) + unreadLine(entry, variant, currency)
+  }
+  const lines = unread.map(lineOf).filter((line) => line !== undefined)
+
+  /** The price or weight box is left: by the cursor, by Save, or by a tab that takes the box away. */
+  const leaveBox = () => {
+    setEdits(settled)
+    setUnread((prev) => prev.map((entry) => ({ ...entry, left: true })))
+  }
+
+  const updateVariants = (next: Variant[], changed?: VariantEdit) => {
+    if (changed?.typing) {
+      const { id, typing: field, unread: text } = changed
+      // A written-out line speaks of the product as created, so typing in any of its boxes ends it.
+      setUnread((prev) => [
+        ...prev.filter((e) => e.line === undefined && (e.id !== id || e.field !== field)),
+        ...(text ? [{ ...text, id }] : []),
+      ])
+    }
+    if (isNew) {
+      setIsDirty(true)
+      setDraft((prev) => ({ ...prev, variants: next }))
+      return
+    }
+    if (!changed) return
+    const { id, typing } = changed
+    const edit = variantEditsOf(changed.fields)
+    setEdits((prev) =>
+      typing ? { ...prev, typing: { id, edits: edit } } : withVariantEdits(prev, id, edit),
+    )
+  }
+
+  const pending = existingProduct ? patchOf(existingProduct, current) : null
+  // Text in a price or weight box that cannot be read is nothing to send, but leaving the page would lose it.
+  const unsaved = isNew
+    ? isDirty
+    : Object.keys(pending?.patch ?? {}).length > 0 || edits.typing !== null
+
   const handleSave = async () => {
+    setSaveError(null)
+    // A touch screen can press Save with the cursor still in a price or weight box: the box is left, so it shows the
+    // value saved and not text that was not.
+    if (
+      (edits.typing || unread.some((entry) => !entry.left)) &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      document.activeElement.blur()
+    }
+    setEdits(settled)
+    if (!isNew && pending && Object.keys(pending.patch).length === 0) return
     const idempotencyKey = saveKey
     renewSaveKey()
-    setSaveError(null)
     try {
       if (isNew) {
-        const created = await createProduct.mutateAsync({ product: form, idempotencyKey })
+        const created = await createProduct.mutateAsync({ product: draft, idempotencyKey })
         // Rendered now, so the unsaved-changes guard already sees a clean form when the navigation reaches it.
         flushSync(() => setIsDirty(false))
-        navigate(`/products/${created.slug}`)
-      } else if (existingProduct) {
-        // The update keeps each own variant's prices and GTIN and nothing else of it; a cleared GTIN is sent as null.
-        const own = new Set(existingProduct.variants.map((v) => v.id))
-        const variants = (form.variants ?? [])
-          .filter((v) => own.has(v.id))
-          .map(({ id, priceMinor, compareAtPriceMinor, gtin }) => ({
-            id,
-            priceMinor,
-            compareAtPriceMinor,
-            gtin: gtin || null,
-          }))
-        const data = { ...form, variants }
-        // The update writes its answer into the detail query before it resolves, so the clean form takes the saved
-        // copy, never the one it held off while the merchant typed.
-        await updateProduct.mutateAsync({ id: existingProduct.id, data, idempotencyKey })
-        setIsDirty(false)
+        setUnread((prev) =>
+          prev.flatMap((entry) => {
+            const line = lineOf({ ...entry, left: true })
+            return line === undefined ? [] : [{ ...entry, line, created: created.slug }]
+          }),
+        )
+        navigate(urlPath`/products/${created.slug}`)
+      } else if (existingProduct && pending) {
+        await updateProduct.mutateAsync({
+          id: existingProduct.id,
+          data: pending.patch,
+          idempotencyKey,
+        })
+        // Only the edits this save carried are cleared: one typed while it was in flight, here or on the product moved
+        // to since, stays.
+        setEdits((prev) => without(prev, pending.carried))
       }
     } catch (err) {
       // The form keeps what was typed, so the merchant can correct it and save again.
-      setSaveError(refusalOf(err))
+      setSaveError(refusalOf(err, 'The product was not saved'))
     }
   }
 
@@ -167,13 +332,19 @@ export function ProductEditPage() {
   }
 
   const productId = existingProduct?.id ?? 'new'
+  // Enhance checks its suggestion against the texts as the merchant would save them now.
+  const enhanceContext = {
+    name: form.name,
+    description: form.description,
+    shortDescription: form.shortDescription,
+  }
 
   return (
     <div className="space-y-4">
-      <UnsavedChangesGuard when={isDirty} />
+      <UnsavedChangesGuard when={unsaved} />
       {/* Header */}
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <Link
             to="/products"
             className="flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-700"
@@ -182,10 +353,10 @@ export function ProductEditPage() {
             Products
           </Link>
           <span className="text-zinc-300">/</span>
-          <h1 className="text-base font-semibold text-zinc-900">
+          <h1 className="min-w-0 text-base font-semibold text-zinc-900 [overflow-wrap:anywhere]">
             {isNew ? 'New Product' : form.name || 'Edit Product'}
           </h1>
-          {isDirty && (
+          {unsaved && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
               Unsaved changes
             </span>
@@ -194,7 +365,7 @@ export function ProductEditPage() {
         <Button
           onClick={() => void handleSave()}
           disabled={isSaving || !form.name}
-          className="gap-1.5"
+          className="shrink-0 gap-1.5"
           data-testid={tid('product', 'save')}
         >
           {isSaving ? (
@@ -221,7 +392,8 @@ export function ProductEditPage() {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Main column */}
         <div className="md:col-span-2">
-          <Tabs defaultValue="general">
+          {/* A tab opens on the press, which takes a box away before it is left: the typing in it ends here. */}
+          <Tabs defaultValue="general" onValueChange={leaveBox}>
             <TabsList className="mb-4">
               <TabsTrigger value="general">General</TabsTrigger>
               <TabsTrigger value="variants" data-testid={tid('product', 'tab', 'variants')}>
@@ -256,11 +428,15 @@ export function ProductEditPage() {
                   <Label>Slug</Label>
                   <div className="flex items-center gap-2">
                     <span className="text-sm text-zinc-400 shrink-0">/products/</span>
+                    {/* An existing product's slug is not changed by its save, so it is shown, not edited. */}
                     <Input
                       value={form.slug ?? ''}
+                      readOnly={!isNew}
                       onChange={(e) => {
+                        if (!isNew) return
                         setSlugManual(true)
-                        update('slug', e.target.value)
+                        setIsDirty(true)
+                        setDraft((prev) => ({ ...prev, slug: e.target.value }))
                       }}
                       placeholder="classic-white-t-shirt"
                       className="font-mono text-sm"
@@ -273,12 +449,10 @@ export function ProductEditPage() {
                     <Label>Description</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="description"
-                        context={{
-                          ...(form.name ? { name: form.name } : {}),
-                          ...(form.description ? { current: form.description } : {}),
-                        }}
+                        context={enhanceContext}
                         onApply={(s) => update('description', s)}
                       />
                     )}
@@ -311,6 +485,25 @@ export function ProductEditPage() {
                     data-testid={tid('product', 'brand')}
                   />
                 </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="product-tax-code">Tax code</Label>
+                  <Input
+                    id="product-tax-code"
+                    value={form.taxCode ?? ''}
+                    // A blank field is no code (the standard rate); the route refuses '' as a code.
+                    onChange={(e) =>
+                      update('taxCode', e.target.value.trim() === '' ? null : e.target.value)
+                    }
+                    placeholder="e.g. reduced"
+                    maxLength={64}
+                    data-testid={tid('product', 'tax-code')}
+                  />
+                  <p className="text-xs text-zinc-500">
+                    What this product is taxed as: a code from your tax rates or your tax provider.
+                    Empty for the standard rate.
+                  </p>
+                </div>
               </div>
             </TabsContent>
 
@@ -318,12 +511,13 @@ export function ProductEditPage() {
             <TabsContent value="variants">
               <div className="rounded-lg border border-zinc-200 bg-white p-5">
                 <h3 className="text-sm font-semibold text-zinc-900 mb-3">Variants</h3>
-                {/* The table reads the currency into its inputs once, at mount, so it waits for the store's. */}
+                {/* A price is shown and read in the store's currency, so the table waits for it. */}
                 {currency !== undefined ? (
                   <VariantTable
                     productId={productId}
-                    variants={form.variants ?? []}
-                    onChange={(v: Variant[]) => update('variants', v)}
+                    variants={variants}
+                    onChange={updateVariants}
+                    onTyped={leaveBox}
                     currency={currency}
                     existing={!isNew}
                   />
@@ -338,6 +532,7 @@ export function ProductEditPage() {
               <div className="rounded-lg border border-zinc-200 bg-white p-5">
                 <h3 className="text-sm font-semibold text-zinc-900 mb-3">Media</h3>
                 <MediaUploader
+                  key={existingProduct?.id ?? 'new'}
                   media={form.media ?? []}
                   onChange={(m: ProductMedia[]) => update('media', m)}
                 />
@@ -352,9 +547,10 @@ export function ProductEditPage() {
                     <Label>SEO Title</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="title"
-                        context={form.name ? { name: form.name } : {}}
+                        context={enhanceContext}
                         onApply={(s) => update('seoTitle', s)}
                         className="scale-90 origin-right"
                       />
@@ -372,12 +568,10 @@ export function ProductEditPage() {
                     <Label>SEO Description</Label>
                     {!isNew && (
                       <AiEnrichButton
+                        key={productId}
                         productId={productId}
                         field="seoDescription"
-                        context={{
-                          ...(form.name ? { name: form.name } : {}),
-                          ...(form.seoDescription ? { current: form.seoDescription } : {}),
-                        }}
+                        context={enhanceContext}
                         onApply={(s) => update('seoDescription', s)}
                         className="scale-90 origin-right"
                       />
@@ -410,7 +604,7 @@ export function ProductEditPage() {
                   <HistoryTab
                     collection="products"
                     id={existingProduct.id}
-                    detailPath={`/api/admin/products/${encodeURIComponent(existingProduct.id)}`}
+                    detailPath={urlPath`/api/admin/products/${existingProduct.id}`}
                   />
                 </div>
               </TabsContent>
@@ -462,6 +656,11 @@ export function ProductEditPage() {
             </Select>
           </div>
 
+          <CategoriesCard
+            checked={form.categoryIds ?? []}
+            onChange={(ids) => update('categoryIds', ids)}
+          />
+
           {/* Summary */}
           {!isNew && existingProduct && (
             <div className="rounded-lg border border-zinc-200 bg-white p-4 space-y-2 text-xs text-zinc-500">
@@ -484,6 +683,72 @@ export function ProductEditPage() {
           )}
         </div>
       </div>
+
+      {/* Always here, so a screen reader hears a line when it comes; last on the page and stuck to the
+          window's foot, so it moves nothing above it and the page can scroll clear of it. */}
+      <div
+        role="status"
+        className={
+          lines.length > 0
+            ? 'sticky bottom-4 z-50 mx-auto max-h-[40vh] max-w-xl space-y-1 overflow-y-auto rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 shadow [overflow-wrap:anywhere]'
+            : 'sr-only'
+        }
+      >
+        {lines.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** The categories the product is in, one checkbox per category, indented as the tree. */
+function CategoriesCard({
+  checked,
+  onChange,
+}: {
+  checked: readonly string[]
+  onChange: (ids: string[]) => void
+}) {
+  const { data: categories, isLoading, isError } = useCategories()
+  const toggle = (id: string) =>
+    onChange(checked.includes(id) ? checked.filter((c) => c !== id) : [...checked, id])
+
+  return (
+    <div
+      className="min-w-0 rounded-lg border border-zinc-200 bg-white p-4 space-y-3"
+      data-testid={tid('product', 'categories')}
+    >
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Categories</h3>
+      {isLoading ? (
+        <Skeleton className="h-16 w-full" />
+      ) : isError ? (
+        <p className="text-xs text-zinc-500">The categories could not be loaded.</p>
+      ) : !categories || categories.length === 0 ? (
+        <p className="text-xs text-zinc-500">
+          No categories yet.{' '}
+          <Link to="/categories" className="text-blue-600 hover:underline">
+            Make one
+          </Link>
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {categoryTree(categories).map(({ category, depth }) => (
+            <li key={category.id} style={{ paddingLeft: `${depth}rem` }}>
+              <label className="flex items-start gap-2 text-sm text-zinc-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 shrink-0"
+                  checked={checked.includes(category.id)}
+                  onChange={() => toggle(category.id)}
+                  data-testid={tid('product', 'category', category.id)}
+                />
+                <span className="min-w-0 break-all">{category.name}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

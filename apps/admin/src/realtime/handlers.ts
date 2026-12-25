@@ -6,6 +6,7 @@ import {
   type Order,
 } from '@nymbalhq/types'
 import { useNotifications } from '@/hooks/useNotifications'
+import { IMPORT_PROPOSER, PROPOSAL_BULK_KEY } from '@/hooks/useProposals'
 
 /** An event as the admin handles it: its type and the payload that type carries. */
 export type DomainEvent = {
@@ -101,6 +102,15 @@ export async function resyncLiveQueries(queryClient: QueryClient): Promise<void>
 export function createEventHandlers(queryClient: QueryClient) {
   const push = useNotifications.getState().pushNotification
 
+  /** Marks the proposals stale; while a run decides many, it reads them once at its end instead of per event. */
+  function proposalsChanged(): void {
+    const running = queryClient.isMutating({ mutationKey: PROPOSAL_BULK_KEY }) > 0
+    void queryClient.invalidateQueries({
+      queryKey: ['proposals'],
+      ...(running && { refetchType: 'none' }),
+    })
+  }
+
   function handle(event: DomainEvent): void {
     switch (event.type) {
       case 'order.placed.v1': {
@@ -179,7 +189,9 @@ export function createEventHandlers(queryClient: QueryClient) {
       }
 
       case 'proposal.created.v1': {
-        void queryClient.invalidateQueries({ queryKey: ['proposals'] })
+        proposalsChanged()
+        // An import proposes copy for every product it brings: its own tab counts them.
+        if (event.payload.proposerId === IMPORT_PROPOSER) break
         push({
           type: 'info',
           title: 'Inbox',
@@ -191,12 +203,12 @@ export function createEventHandlers(queryClient: QueryClient) {
       case 'proposal.approved.v1':
       case 'proposal.rejected.v1':
       case 'proposal.applied.v1': {
-        void queryClient.invalidateQueries({ queryKey: ['proposals'] })
+        proposalsChanged()
         break
       }
 
       case 'proposal.failed.v1': {
-        void queryClient.invalidateQueries({ queryKey: ['proposals'] })
+        proposalsChanged()
         if (event.payload.outcome.code === PROPOSAL_OUTCOME_UNKNOWN) {
           push({
             type: 'error',

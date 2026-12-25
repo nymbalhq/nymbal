@@ -322,20 +322,22 @@ describe('WooCommerce importer integration', () => {
 
   it('skips AI enrichment when ai=false', async () => {
     const env = await buildTestEnv()
-    const aiComplete = vi.fn(async () => 'an enriched description')
+    const aiChat = vi.fn(async () => {
+      throw new Error('not asked: enrichment is off')
+    })
     const mockAi: AiAdapter = {
       kind: 'ai',
       providerName: 'fake',
-      capabilities: () => ['complete'],
+      capabilities: () => ['complete', 'chat'],
       producesEvents: [],
       consumesEvents: [],
       initialize: async () => {},
       healthCheck: async () => ({ status: 'healthy' }),
       embed: async (texts) => texts.map(() => [0]),
-      complete: aiComplete,
-      chat: async () => {
-        throw new Error('not used: the import calls complete')
+      complete: async () => {
+        throw new Error('not used: enrichment asks through chat')
       },
+      chat: aiChat,
     }
 
     const report = await runWooCommerceImport(opts({ entities: ['products'], ai: false }), {
@@ -347,7 +349,13 @@ describe('WooCommerce importer integration', () => {
     })
 
     expect(report.imported.products).toBe(2)
-    expect(report.enriched).toEqual({ enriched: 0, skipped: 0, failed: 0 })
-    expect(aiComplete).not.toHaveBeenCalled()
+    expect(report.enriched).toEqual({
+      proposed: 0,
+      skipped: 0,
+      noSource: 0,
+      withheld: 0,
+      failed: 0,
+    })
+    expect(aiChat).not.toHaveBeenCalled()
   })
 })

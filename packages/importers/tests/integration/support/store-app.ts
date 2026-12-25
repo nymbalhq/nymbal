@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { vi } from 'vitest'
-import { nymbalConfigSchema } from '@nymbalhq/config'
+import { nymbalConfigSchema, type NymbalConfig } from '@nymbalhq/config'
 import {
   createApp,
   createCommandStore,
@@ -42,6 +42,7 @@ export type { TableSnapshot }
 
 export interface StoreApp {
   app: NymbalApp
+  config: NymbalConfig
   dir: string
   dbPath: string
   statePath: string
@@ -109,6 +110,7 @@ export async function openStoreApp(opts: StoreAppOptions = {}): Promise<StoreApp
 
   return {
     app,
+    config,
     dir,
     dbPath,
     statePath: join(dir, '.nymbal-migration.json'),

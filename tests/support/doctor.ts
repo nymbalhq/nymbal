@@ -1,5 +1,4 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
@@ -12,6 +11,9 @@ import {
 } from '@nymbalhq/config'
 import { createCommandStore } from '../../packages/platform/src/db/command-store.js'
 import { runMigrations } from '../../packages/platform/src/db/migrate.js'
+import { freePort } from './ports.js'
+
+export { closedPort, freePort } from './ports.js'
 
 // What the doctor and dev tests share. They spawn the built CLI (`pnpm build` first) and read its output: doctor's one
 // line per check (`<ok|warn|down>  <name>  <detail>`) and its `--json` form, and dev's startup output. Nothing here
@@ -27,20 +29,6 @@ export const MIGRATIONS_ROOT = fileURLToPath(
 export const CUSTOM_FIXTURE_DIR = fileURLToPath(
   new URL('../e2e/fixtures/custom-providers', import.meta.url),
 )
-
-export function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
-
-/** A port nothing listens on: free a moment ago, and never bound by the test. */
-export const closedPort = freePort
 
 /**
  * The child's environment: this process's, without Vitest's variables, without a log level or any store selection

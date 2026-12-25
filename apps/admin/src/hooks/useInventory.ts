@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient, type QueryKey } from '@tanstack/
 import { api } from '@/lib/api'
 import type { StockAdjustment, StockAdjustmentReason, StockStatus } from '@nymbalhq/types'
 import type { InventoryRow } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 interface InventoryFilters {
   status?: string | undefined
@@ -21,7 +22,7 @@ export function useInventoryHistory(variantId: string) {
   return useQuery({
     queryKey: ['inventory', 'history', variantId],
     // The route answers the adjustments themselves, newest first.
-    queryFn: () => api.get<StockAdjustment[]>(`/api/admin/inventory/${variantId}/history`),
+    queryFn: () => api.get<StockAdjustment[]>(urlPath`/api/admin/inventory/${variantId}/history`),
     enabled: !!variantId,
   })
 }
@@ -51,7 +52,7 @@ export function useAdjustStock() {
       idempotencyKey?: string
     }) =>
       api.post<{ newQty: number; variantId: string }>(
-        `/api/admin/inventory/${variantId}/adjust`,
+        urlPath`/api/admin/inventory/${variantId}/adjust`,
         { delta, reason },
         idempotencyKey === undefined ? undefined : { idempotencyKey },
       ),

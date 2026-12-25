@@ -173,7 +173,7 @@ describe('AC-6: an update merges the buyer and address and replaces the lines, o
     ])
     const before = await state(session.id)
     // The read model still shows 40; the command store has none left.
-    takeStockBehindReadModel(store.kernel.target, raced!.variantId, 0)
+    await takeStockBehindReadModel(store.kernel, raced!.variantId, 0)
 
     const refused = await agent.update(session.id, {
       line_items: [

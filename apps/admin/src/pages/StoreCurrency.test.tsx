@@ -129,7 +129,8 @@ function fakeApi(session: Session) {
 
 /** Text as a reader sees it: whitespace (ICU's no-break spaces included) as single spaces. */
 const text = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
-const shownAs = (minor: number, currency: string) => formatMoney(minor, currency).replace(/\s+/g, ' ')
+const shownAs = (minor: number, currency: string) =>
+  formatMoney(minor, currency).replace(/\s+/g, ' ')
 
 /** Each currency's sign as the admin writes it: £, US$, JP¥, KWD. */
 const SIGNS = CURRENCIES.map((c) => formatMoney(0, c).replace(/[\d.,\s]/g, ''))

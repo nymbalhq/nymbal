@@ -55,7 +55,11 @@ const NOT_DECLINES = new Set([
   'amount_mismatch',
   'malformed_capture',
 ])
-const NOT_DECLINE_PREFIXES = ['order_not_pending:', 'duplicate_capture_refund_', 'stock_unavailable:']
+const NOT_DECLINE_PREFIXES = [
+  'order_not_pending:',
+  'duplicate_capture_refund_',
+  'stock_unavailable:',
+]
 
 /**
  * Whether a `payment.failed.v1` reason is a payment the provider declined, rather than a captured payment that could

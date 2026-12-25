@@ -3,7 +3,13 @@ import type { LighthouseSection } from './lighthouse.js'
 
 export type DiffField = 'name' | 'price' | 'variants' | 'images' | 'categories'
 
-export const DIFF_FIELDS: readonly DiffField[] = ['name', 'price', 'variants', 'images', 'categories']
+export const DIFF_FIELDS: readonly DiffField[] = [
+  'name',
+  'price',
+  'variants',
+  'images',
+  'categories',
+]
 
 export interface ProductDiff {
   wcId: number

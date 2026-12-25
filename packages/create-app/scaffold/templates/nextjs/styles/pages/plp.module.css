@@ -145,3 +145,22 @@
     display: none;
   }
 }
+
+/* ── Buying Guide ─────────────────────────────────────────────────── */
+
+.guide {
+  max-width: 70ch;
+  margin-top: var(--nymbal-spacing-xl);
+  padding-top: var(--nymbal-spacing-lg);
+  border-top: 1px solid var(--nymbal-color-border);
+}
+
+.guide h2 {
+  font-size: 1.25rem;
+  font-weight: var(--nymbal-font-weight-bold);
+  margin-bottom: var(--nymbal-spacing-sm);
+}
+
+.guide p {
+  margin-bottom: var(--nymbal-spacing-sm);
+}

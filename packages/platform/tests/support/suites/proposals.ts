@@ -4,13 +4,20 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { NymbalConfig } from '@nymbalhq/config'
 import {
   ConfigError,
+  type Caller,
   type PaymentsAdapter,
   type ProposalPage,
   type ProposalView,
   type Refund,
 } from '@nymbalhq/types'
 import { auditRows, type AuditRow } from '../audit.js'
-import { adminSession, customerSession, type AdminSession, type Answer } from '../audit-http.js'
+import {
+  IDEMPOTENCY_KEY,
+  adminSession,
+  customerSession,
+  type AdminSession,
+  type Answer,
+} from '../audit-http.js'
 import { serveKernel, type ServedKernel } from '../http.js'
 import { address, checkoutOf, createKernel, seedVariant, type Kernel } from '../kernel.js'
 import {
@@ -23,6 +30,7 @@ import {
   productBody,
   toolSurface,
   type Account,
+  type CallOptions,
   type ToolSurface,
 } from '../mcp.js'
 import { storedMoney, storedRefunds } from '../money.js'
@@ -33,7 +41,8 @@ import { shopper } from '../shopper.js'
 // Agent writes as rows a person decides: the `proposals` table, the `proposal.*` events, the admin's approve and reject
 // routes, and the policies that approve a command at the call. Each store is a kernel served over HTTP on a database
 // of its own, read back on a second connection; agents call through the app's in-process tool surface, admins over
-// HTTP. Nothing here knows how the table is written or how an approval runs the command.
+// HTTP. A key an agent sends twice stands for one write; an approval and the approver's own write under one key are two. Nothing here
+// knows how the table is written or how an approval runs the command.
 
 type Dialect = Kernel['dialect']
 
@@ -229,8 +238,9 @@ async function call(
   name: string,
   args: Record<string, unknown>,
   caller = store.proposer.caller,
+  options?: CallOptions,
 ) {
-  const result = await store.tools.call(name, args, caller)
+  const result = await store.tools.call(name, args, caller, options)
   return { result, structured: contentOf(result).structured, isError: result.isError ?? false }
 }
 
@@ -275,6 +285,85 @@ function errorOf(answer: Answer<unknown>): {
     | { code?: string; context?: Record<string, unknown> }
     | undefined
   return { status: answer.status, code: error?.code, context: error?.context }
+}
+
+// --- one key, one write --------------------------------------------------------------------------------------------
+
+/** A keyed `admin_inventory_adjust` as an agent sends it. */
+type Adjust = { variantId: string; delta: number; reason: string; idempotencyKey: string }
+
+/** Where a keyed row is taken before its key is used again. */
+type End = 'kept' | 'policy' | 'approved' | 'rejected' | 'failed'
+
+const STATUS_AT: Record<End, string> = {
+  kept: 'pending',
+  policy: 'applied',
+  approved: 'applied',
+  rejected: 'rejected',
+  failed: 'failed',
+}
+
+const agentOf = (admin: AdminSession): Caller => ({
+  auth: { userId: admin.userId, roles: ['admin'] },
+  agent: AGENT,
+})
+
+const adjustOf = (variantId: string, delta: number): Adjust => ({
+  variantId,
+  delta,
+  reason: 'manual',
+  idempotencyKey: `agent:${randomUUID()}`,
+})
+
+function adjust(
+  store: Store,
+  args: Record<string, unknown>,
+  caller = store.proposer.caller,
+  options?: CallOptions,
+) {
+  return call(store, 'admin_inventory_adjust', args, caller, options)
+}
+
+/** Sends `args` as `caller` and takes its row to `end`, a person deciding as the store's approver. */
+async function adjustTo(
+  store: Store,
+  end: End,
+  args: Adjust,
+  caller = store.proposer.caller,
+): Promise<ProposalRow> {
+  await adjust(store, args, caller, { proposeWrites: end !== 'policy' })
+  const [row] = await proposalRows(store.raw, 'idempotency_key = ?', [args.idempotencyKey])
+  if (row === undefined) throw new Error('a keyed adjustment left no row')
+  if (end === 'approved' || end === 'failed') await approve(store.approver, row.id)
+  if (end === 'rejected') await reject(store.approver, row.id)
+  const ended = await proposalRow(store.raw, row.id)
+  if (ended.status !== STATUS_AT[end]) throw new Error(`the row to be ${end} is ${ended.status}`)
+  return ended
+}
+
+/** All a call could have changed: every proposal, the counts, the event log's end and the variants' stock. */
+async function footprint(store: Store, variantIds: string[]) {
+  await store.kernel.app.relay.drain()
+  return {
+    proposals: await proposalRows(store.raw),
+    counts: await tableCounts(store.raw),
+    seq: await maxSeq(store.raw),
+    stock: await Promise.all(variantIds.map((id) => stockOf(store.raw, id))),
+  }
+}
+
+/** A stock change of at most 20 either way, never none. */
+const deltas = fc.integer({ min: 1, max: 20 }).chain((n) => fc.constantFrom(n, -n))
+
+/** The same JSON, every object's keys in the opposite order. */
+function keysReversed(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keysReversed)
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(
+    Object.entries(value)
+      .map(([key, inner]) => [key, keysReversed(inner)])
+      .reverse(),
+  )
 }
 
 /** A product read with what differs between two stores (ids, times) taken out. */
@@ -520,6 +609,469 @@ export function proposalsSuite(dialect: Dialect, fresh: FreshDatabase): void {
         expect(await store.raw.count('proposals')).toBe(rows)
         expect(await maxSeq(store.raw)).toBe(seq)
       })
+    })
+
+    describe('one key stands for one write', () => {
+      const autoAdjust = () =>
+        pool.get('auto-update-adjust', withAutoApprove(['product.update', 'inventory.adjust']))
+      const POLICIES = [
+        ["autoApprove ['inventory.adjust']", autoAdjust],
+        ["writes 'apply'", apply],
+      ] as const
+
+      for (const [policy, open, ends] of [
+        ['no policy', defaults, ['kept', 'approved', 'rejected', 'failed']],
+        ...POLICIES.map(
+          ([name, store]) =>
+            [name, store, ['kept', 'policy', 'approved', 'rejected', 'failed']] as const,
+        ),
+      ] as ReadonlyArray<readonly [string, () => Promise<Store>, readonly End[]]>) {
+        it(`AC-1: property (${policy}): a key used again with any argument changed is refused idempotency.key_reused with the older row's id, whatever became of that row and with or without proposeWrites; rows, products, stock, events and audit stay as they were`, async () => {
+          const store = await open()
+          await fc.assert(
+            fc.asyncProperty(
+              deltas,
+              fc.constantFrom('delta', 'reason', 'variantId', 'one more'),
+              fc.integer({ min: 1, max: 30 }),
+              async (delta, changed, by) => {
+                const { variantId } = await seedVariant(store.kernel, 100)
+                const other = (await seedVariant(store.kernel, 100)).variantId
+                const change = {
+                  delta: (sent: Adjust) => ({ delta: sent.delta + by }),
+                  reason: () => ({ reason: 'return' }),
+                  variantId: () => ({ variantId: other }),
+                  'one more': () => ({ note: 'counted twice' }),
+                }[changed]
+                for (const end of ends) {
+                  for (const proposeWrites of [false, true]) {
+                    const sent = adjustOf(variantId, end === 'failed' ? -1000 : delta)
+                    const row = await adjustTo(store, end, sent)
+                    const before = await footprint(store, [variantId, other])
+
+                    const reused = await adjust(
+                      store,
+                      { ...sent, ...change(sent) },
+                      store.proposer.caller,
+                      { proposeWrites },
+                    )
+
+                    const cell = `${end}, proposeWrites ${proposeWrites}`
+                    expect([reused.isError, reused.structured], cell).toEqual([
+                      true,
+                      {
+                        code: 'idempotency.key_reused',
+                        message: expect.stringContaining('Nothing was changed'),
+                        id: row.id,
+                      },
+                    ])
+                    expect(await footprint(store, [variantId, other]), cell).toEqual(before)
+                  }
+                }
+              },
+            ),
+            { numRuns: 6 },
+          )
+        }, 120_000)
+      }
+
+      for (const [policy, open] of POLICIES) {
+        it(`AC-2: property (${policy}): a write kept by proposeWrites and asked again without it, under its key and by its proposer, answers proposed with its id and stays pending with the store unchanged; a person's approve then moves the stock by delta once`, async () => {
+          const store = await open()
+          await fc.assert(
+            fc.asyncProperty(deltas, async (delta) => {
+              const { variantId } = await seedVariant(store.kernel, 100)
+              const sent = adjustOf(variantId, delta)
+              const row = await adjustTo(store, 'kept', sent)
+              const before = await footprint(store, [variantId])
+
+              const again = await adjust(store, sent)
+              const after = await footprint(store, [variantId])
+              const approved = await approve(store.approver, row.id)
+
+              expect([again.isError, again.structured]).toEqual([
+                false,
+                {
+                  status: 'proposed',
+                  id: row.id,
+                  tool: 'admin_inventory_adjust',
+                  command: 'inventory.adjust',
+                },
+              ])
+              expect(after).toEqual(before)
+              expect(approved.body.data?.status).toBe('applied')
+              expect(await stockOf(store.raw, variantId)).toBe(before.stock[0]! + delta)
+            }),
+            { numRuns: 5 },
+          )
+        }, 60_000)
+      }
+
+      it("AC-4: property: a keyed adjustment repeated exactly 1 to 4 times moves the stock by delta once if it was approved and never if not: under a policy each repeat answers the route's result when the policy or the proposer approved it, and proposal.decided with the status when another admin approved it or anyone rejected it; with no policy each answers proposed with the id", async () => {
+        type Answered = 'the result' | 'decided' | 'proposed'
+        const underPolicy: Array<[End, 'proposer' | 'another', Answered]> = [
+          ['policy', 'another', 'the result'],
+          ['approved', 'proposer', 'the result'],
+          ['rejected', 'another', 'decided'],
+          ['rejected', 'proposer', 'decided'],
+          ['approved', 'another', 'decided'],
+        ]
+        const withNone: typeof underPolicy = [
+          ['kept', 'another', 'proposed'],
+          ['approved', 'proposer', 'proposed'],
+          ['approved', 'another', 'proposed'],
+          ['rejected', 'another', 'proposed'],
+        ]
+        const stores = [
+          { name: 'no policy', store: await defaults(), cells: withNone },
+          { name: 'autoApprove', store: await autoAdjust(), cells: underPolicy },
+          { name: 'apply', store: await apply(), cells: underPolicy },
+        ]
+
+        await fc.assert(
+          fc.asyncProperty(deltas, fc.integer({ min: 1, max: 4 }), async (delta, repeats) => {
+            for (const { name, store, cells } of stores) {
+              for (const [end, decidedBy, answered] of cells) {
+                const { variantId } = await seedVariant(store.kernel, 100)
+                const sent = adjustOf(variantId, delta)
+                const caller =
+                  decidedBy === 'proposer' ? agentOf(store.approver) : store.proposer.caller
+                const before = await stockOf(store.raw, variantId)
+                const row = await adjustTo(store, end, sent, caller)
+                const moved = before + (row.status === 'applied' ? delta : 0)
+
+                const answers = []
+                for (let n = 0; n < repeats; n += 1) answers.push(await adjust(store, sent, caller))
+
+                const expected = {
+                  'the result': [false, expect.objectContaining({ newQty: moved })],
+                  decided: [
+                    true,
+                    {
+                      code: 'proposal.decided',
+                      message: expect.any(String),
+                      id: row.id,
+                      status: row.status,
+                    },
+                  ],
+                  proposed: [false, expect.objectContaining({ status: 'proposed', id: row.id })],
+                }[answered]
+                const cell = `${name}: ${end}, decided by ${decidedBy}`
+                expect(await stockOf(store.raw, variantId), cell).toBe(moved)
+                expect(
+                  answers.map((a) => [a.isError, a.structured]),
+                  cell,
+                ).toEqual(answers.map(() => expected))
+                expect(await proposalRow(store.raw, row.id), cell).toEqual(row)
+              }
+            }
+          }),
+          { numRuns: 4 },
+        )
+      }, 120_000)
+
+      it("AC-4: property, money: under writes 'apply', while another admin's approval of a partial admin_orders_refund waits on the provider, the proposer's exact repeat answers proposal.decided with status approved, the provider is asked for one refund of the amount in all, and one refund is audited as applied", async () => {
+        const store = await apply()
+        const payments = store.kernel.app.adapters.payments
+        const stubRefund = payments.refund.bind(payments) as RefundImpl
+        await fc.assert(
+          fc.asyncProperty(
+            fc.integer({ min: 100, max: 20_000 }),
+            fc.integer({ min: 1, max: 45 }),
+            async (priceMinor, percent) => {
+              const seeded = await seedVariant(store.kernel, 2, { priceMinor })
+              const order = await checkoutOf(
+                store.kernel,
+                seeded,
+                1,
+                `refund-${randomUUID()}@proposals.test`,
+              )
+              // Under half, so the order would bear a second refund of the same amount.
+              const amountMinor = Math.ceil((order.totalMinor * percent) / 100)
+              const sent = {
+                id: order.orderId,
+                amountMinor,
+                idempotencyKey: `agent:${randomUUID()}`,
+              }
+              const kept = await call(store, 'admin_orders_refund', sent, store.proposer.caller, {
+                proposeWrites: true,
+              })
+              const id = kept.structured['id'] as string
+              const money = await storedMoney(store.raw, order.orderId)
+
+              let release = () => {}
+              const held = new Promise<void>((resolve) => (release = resolve))
+              let asked = 0
+              payments.refund = async (...args: unknown[]) => {
+                asked += 1
+                if (asked === 1) await held
+                return stubRefund(...args)
+              }
+              let repeat: Awaited<ReturnType<typeof call>>
+              let approved: Answer<ProposalView>
+              try {
+                const approving = approve(store.approver, id)
+                try {
+                  await until(() => asked === 1, 'the approval to reach the provider')
+                  repeat = await call(store, 'admin_orders_refund', sent)
+                } finally {
+                  release()
+                  approved = await approving
+                }
+              } finally {
+                payments.refund = stubRefund as PaymentsAdapter['refund']
+              }
+              const after = await storedMoney(store.raw, order.orderId)
+              // Under either key: a second run would leave its entry under the one the approval did not use.
+              const ran = await auditRows(store.raw, 'idempotency_key IN (?, ?) AND outcome = ?', [
+                sent.idempotencyKey,
+                `proposal:${id}`,
+                'applied',
+              ])
+
+              expect(money.capturedMinor).toBe(order.totalMinor)
+              expect(asked).toBe(1)
+              expect(after.refundedMinor).toBe(money.refundedMinor + amountMinor)
+              expect(await storedRefunds(store.raw, order.orderId)).toHaveLength(1)
+              expect(ran.map((entry) => [entry.command, entry.actorId])).toEqual([
+                ['order.refund', store.approver.userId],
+              ])
+              expect([repeat.isError, repeat.structured]).toEqual([
+                true,
+                {
+                  code: 'proposal.decided',
+                  message: expect.any(String),
+                  id,
+                  status: 'approved',
+                },
+              ])
+              expect(approved.body.data?.status).toBe('applied')
+            },
+          ),
+          { numRuns: 4 },
+        )
+      }, 60_000)
+    })
+
+    describe("another admin's approval and that admin's own writes share a key and nothing else", () => {
+      const ORDERS = ['before', 'after'] as const
+
+      it("AC-2: property, stock: an admin's own keyed adjustment (by their agent under a policy, by approving their own row, or over HTTP), made before or after they approve another admin's row under the same key, with equal or different deltas: both run, stock moves by the sum, and two adjustments are audited as theirs", async () => {
+        const store = await apply()
+        const approver = store.approver
+        /** Each way the approving admin makes a write of their own: whether it succeeded, and the stock it answers. */
+        const ownWrites = {
+          'their agent under a policy': async (args: Adjust) => {
+            const { isError, structured } = await adjust(store, args, agentOf(approver))
+            return { succeeded: !isError, newQty: structured['newQty'] }
+          },
+          'their approval of their own row': async (args: Adjust) => {
+            const own = await adjust(store, args, agentOf(approver), { proposeWrites: true })
+            const answer = await approve(approver, own.structured['id'] as string)
+            return {
+              succeeded: answer.body.data?.status === 'applied',
+              newQty: await stockOf(store.raw, args.variantId),
+            }
+          },
+          'their HTTP request': async ({ variantId, delta, reason, idempotencyKey }: Adjust) => {
+            const answer = await approver.send<{ newQty: number }>(
+              'POST',
+              `/api/admin/inventory/${variantId}/adjust`,
+              { delta, reason },
+              { [IDEMPOTENCY_KEY]: idempotencyKey },
+            )
+            return { succeeded: answer.status === 200, newQty: answer.body.data?.newQty }
+          },
+        }
+
+        await fc.assert(
+          fc.asyncProperty(
+            fc.uniqueArray(deltas, { minLength: 2, maxLength: 2 }),
+            async ([delta, other]) => {
+              for (const [way, write] of Object.entries(ownWrites)) {
+                for (const order of ORDERS) {
+                  for (const ownDelta of [delta!, other!]) {
+                    const { variantId } = await seedVariant(store.kernel, 100)
+                    const sent = adjustOf(variantId, delta!)
+                    const row = await adjustTo(store, 'kept', sent)
+                    const before = await stockOf(store.raw, variantId)
+
+                    if (order === 'after') await approve(approver, row.id)
+                    const own = await write({ ...sent, delta: ownDelta })
+                    if (order === 'before') await approve(approver, row.id)
+
+                    const cell = `${way}, ${order} the approval, ${delta} and ${ownDelta}`
+                    const audited = (
+                      await auditRows(store.raw, 'command = ? AND outcome = ? AND actor_id = ?', [
+                        'inventory.adjust',
+                        'applied',
+                        approver.userId,
+                      ])
+                    ).filter((entry) => entry.subjects.some((s) => s.id === variantId))
+                    expect(await stockOf(store.raw, variantId), cell).toBe(
+                      before + delta! + ownDelta,
+                    )
+                    expect((await proposalRow(store.raw, row.id)).status, cell).toBe('applied')
+                    expect(own, cell).toEqual({
+                      succeeded: true,
+                      newQty: before + ownDelta + (order === 'after' ? delta! : 0),
+                    })
+                    expect(audited, cell).toHaveLength(2)
+                  }
+                }
+              }
+            },
+          ),
+          { numRuns: 3 },
+        )
+      }, 120_000)
+
+      it("AC-3: property, stock: 2 or 3 admins' rows on one variant share a key, with equal or different deltas, and one other admin approves them all: every row is applied and stock moves by the sum", async () => {
+        const store = await defaults()
+        const proposers = [store.proposer]
+        while (proposers.length < 3) proposers.push(await adminAccount(store.kernel, store.baseUrl))
+
+        await fc.assert(
+          fc.asyncProperty(
+            fc.uniqueArray(deltas, { minLength: 2, maxLength: 3 }),
+            async (different) => {
+              for (const sizes of [different, different.map(() => different[0]!)]) {
+                const { variantId } = await seedVariant(store.kernel, 100)
+                const { idempotencyKey } = adjustOf(variantId, 1)
+                const before = await stockOf(store.raw, variantId)
+                const ids: string[] = []
+                for (const [i, delta] of sizes.entries()) {
+                  const sent = { ...adjustOf(variantId, delta), idempotencyKey }
+                  const kept = await adjust(store, sent, proposers[i]!.caller)
+                  ids.push(kept.structured['id'] as string)
+                }
+
+                const answers = []
+                for (const id of ids) answers.push(await approve(store.approver, id))
+
+                const cell = `deltas ${sizes.join(', ')}`
+                expect(await stockOf(store.raw, variantId), cell).toBe(
+                  sizes.reduce((sum, delta) => sum + delta, before),
+                )
+                expect(
+                  answers.map((a) => a.body.data?.status),
+                  cell,
+                ).toEqual(sizes.map(() => 'applied'))
+              }
+            },
+          ),
+          { numRuns: 5 },
+        )
+      }, 60_000)
+
+      it("AC-4: property, money: another admin's approval of a keyed partial admin_orders_refund and that admin's own refund of the order under the same key, in either order and of equal or different amounts, refund the sum as two refunds the provider is asked for under two keys; the proposer's exact repeat then answers proposal.decided, applied, and asks the provider for nothing", async () => {
+        const store = await apply()
+        const approver = store.approver
+        const payments = store.kernel.app.adapters.payments
+        const stubRefund = payments.refund.bind(payments) as RefundImpl
+        type SentRefund = { id: string; amountMinor: number; idempotencyKey: string }
+        /** Each way the approving admin refunds the order themselves: whether it succeeded. */
+        const ownRefunds = {
+          'their agent under a policy': async (args: SentRefund) =>
+            !(await call(store, 'admin_orders_refund', args, agentOf(approver))).isError,
+          'their HTTP request': async ({ id, amountMinor, idempotencyKey }: SentRefund) =>
+            (
+              await approver.send(
+                'POST',
+                `/api/admin/orders/${id}/refund`,
+                { amountMinor },
+                { [IDEMPOTENCY_KEY]: idempotencyKey },
+              )
+            ).status === 200,
+        }
+
+        await fc.assert(
+          fc.asyncProperty(
+            fc.integer({ min: 1_000, max: 20_000 }),
+            // Each under half, so the capture bears both; one percent of the total is at least 10, so they differ.
+            fc.uniqueArray(fc.integer({ min: 1, max: 45 }), { minLength: 2, maxLength: 2 }),
+            async (priceMinor, percents) => {
+              for (const [way, refund] of Object.entries(ownRefunds)) {
+                for (const order of ORDERS) {
+                  for (const ownPercent of percents) {
+                    const seeded = await seedVariant(store.kernel, 2, { priceMinor })
+                    const { orderId, totalMinor } = await checkoutOf(
+                      store.kernel,
+                      seeded,
+                      1,
+                      `refund-${randomUUID()}@proposals.test`,
+                    )
+                    const share = (percent: number) => Math.ceil((totalMinor * percent) / 100)
+                    const amountMinor = share(percents[0]!)
+                    const ownMinor = share(ownPercent)
+                    const sent = {
+                      id: orderId,
+                      amountMinor,
+                      idempotencyKey: `agent:${randomUUID()}`,
+                    }
+                    const kept = await call(
+                      store,
+                      'admin_orders_refund',
+                      sent,
+                      store.proposer.caller,
+                      { proposeWrites: true },
+                    )
+                    const id = kept.structured['id'] as string
+                    const before = await storedMoney(store.raw, orderId)
+
+                    const asked: Array<{ amountMinor: unknown; key: string | undefined }> = []
+                    payments.refund = (...args: unknown[]) => {
+                      const options = args[3] as { idempotencyKey?: string } | undefined
+                      asked.push({ amountMinor: args[1], key: options?.idempotencyKey })
+                      return stubRefund(...args)
+                    }
+                    let own: boolean
+                    let askedBeforeRepeat: number
+                    let repeat: Awaited<ReturnType<typeof call>>
+                    try {
+                      if (order === 'after') await approve(approver, id)
+                      own = await refund({ ...sent, amountMinor: ownMinor })
+                      if (order === 'before') await approve(approver, id)
+                      askedBeforeRepeat = asked.length
+                      repeat = await call(store, 'admin_orders_refund', sent)
+                    } finally {
+                      payments.refund = stubRefund as PaymentsAdapter['refund']
+                    }
+
+                    const cell = `${way}, ${order} the approval, ${amountMinor} and ${ownMinor}`
+                    const inOrder =
+                      order === 'after' ? [amountMinor, ownMinor] : [ownMinor, amountMinor]
+                    const refunds = await storedRefunds(store.raw, orderId)
+                    expect((await storedMoney(store.raw, orderId)).refundedMinor, cell).toBe(
+                      before.refundedMinor + amountMinor + ownMinor,
+                    )
+                    expect(
+                      refunds.map((r) => [r.amountMinor, r.status]),
+                      cell,
+                    ).toEqual(inOrder.map((minor) => [minor, 'succeeded']))
+                    expect(
+                      asked.map((one) => one.amountMinor),
+                      cell,
+                    ).toEqual(inOrder)
+                    expect(new Set(asked.map((one) => one.key ?? 'none')).size, cell).toBe(2)
+                    expect(own, cell).toBe(true)
+                    expect([repeat.isError, repeat.structured], cell).toEqual([
+                      true,
+                      {
+                        code: 'proposal.decided',
+                        message: expect.any(String),
+                        id,
+                        status: 'applied',
+                      },
+                    ])
+                    expect(asked.length, cell).toBe(askedBeforeRepeat)
+                  }
+                }
+              }
+            },
+          ),
+          { numRuns: 3 },
+        )
+      }, 120_000)
     })
 
     describe('AC-5: no agent write reaches a service without a row', () => {
@@ -1095,18 +1647,89 @@ type RefundImpl = (...args: unknown[]) => Promise<Refund>
 export function proposalRacesSuite(dialect: Dialect, fresh: FreshDatabase): void {
   describe(`one row, one decision, one run (${dialect})`, () => {
     let store: Store
+    /** The same under `writes: 'apply'`. */
+    let applying: Store
     let payments: PaymentsAdapter
     let stubRefund: RefundImpl
 
     beforeAll(async () => {
       store = await openStore(dialect, fresh, 'races')
+      applying = await openStore(dialect, fresh, 'races-apply', withWrites('apply'))
       payments = store.kernel.app.adapters.payments
       stubRefund = payments.refund.bind(payments) as RefundImpl
     }, 60_000)
 
     afterAll(async () => {
       await store?.close()
+      await applying?.close()
     })
+
+    it("AC-5: property: under writes 'apply', k in 2..6 simultaneous first calls with one key, some with the same arguments in another key order and some with others, leave one row, one product, one applied command and one each of created, approved and applied; every call whose arguments are the row's answers that product, and every other is refused idempotency.key_reused with the row's id", async () => {
+      const sends = fc.record({ body: fc.integer({ min: 0, max: 2 }), reversed: fc.boolean() })
+      await fc.assert(
+        fc.asyncProperty(fc.array(sends, { maxLength: 4 }), fc.boolean(), async (rest, swap) => {
+          const bodies = [productBody(), productBody(), productBody()]
+          const calls = [{ body: 0, reversed: false }, { body: 1, reversed: false }, ...rest]
+          if (swap) calls.reverse()
+          const key = `agent:${randomUUID()}`
+          const before = await proposalRows(applying.raw)
+          const products = await applying.raw.count('products')
+          const seq = await maxSeq(applying.raw)
+
+          const answers = await Promise.all(
+            calls.map(({ body, reversed }) => {
+              const args = { ...bodies[body]!, idempotencyKey: key }
+              return call(
+                applying,
+                'admin_products_create',
+                reversed ? (keysReversed(args) as typeof args) : args,
+              )
+            }),
+          )
+          const added = await rowsSince(applying.raw, before)
+          const won = bodies.findIndex(
+            (body) => body.slug === (added[0]?.args as { slug?: string } | undefined)?.slug,
+          )
+          const [product] = await applying.raw.rows<{ id: string }>(
+            'SELECT id FROM products WHERE slug = ?',
+            [bodies[won]?.slug],
+          )
+          const ran = await auditRows(applying.raw, 'idempotency_key = ? AND outcome = ?', [
+            key,
+            'applied',
+          ])
+          const events = proposalEvents(await eventRows(applying.raw, 'seq > ?', [seq]))
+
+          expect(added.map((row) => [row.status, row.args])).toEqual([['applied', bodies[won]]])
+          expect(await applying.raw.count('products')).toBe(products + 1)
+          expect(ran.map((entry) => entry.command)).toEqual(['product.create'])
+          expect(events.map((event) => event.type)).toEqual([
+            'proposal.created.v1',
+            'proposal.approved.v1',
+            'proposal.applied.v1',
+          ])
+          expect(answers.map((a) => [a.isError, a.structured['code'], a.structured['id']])).toEqual(
+            calls.map(({ body }) =>
+              body === won
+                ? [false, undefined, product?.id]
+                : [true, 'idempotency.key_reused', added[0]!.id],
+            ),
+          )
+        }),
+        {
+          numRuns: 8,
+          examples: [
+            [
+              [
+                { body: 0, reversed: true },
+                { body: 1, reversed: true },
+              ],
+              false,
+            ],
+          ],
+        },
+      )
+    }, 120_000)
 
     it('AC-2: property: k in 2..6 simultaneous admin_products_create calls by one admin with one idempotencyKey leave one row whose id every answer carries; the same arguments under another key make a second row', async () => {
       await fc.assert(
@@ -1149,6 +1772,22 @@ export function proposalRacesSuite(dialect: Dialect, fresh: FreshDatabase): void
       expect([bad.isError, bad.structured['code']]).toEqual([true, 'validation.failed'])
       expect(await store.raw.count('proposals')).toBe(rows)
       expect(proposalEvents(await eventRows(store.raw, 'seq > ?', [seq]))).toEqual([])
+    })
+
+    // A write kept without a key runs under `proposal:<its id>`, and agents can list ids.
+    it('AC-2: an idempotencyKey that names another waiting write (proposal:<its id>) answers validation.failed and keeps nothing, and that write still runs once when it is approved', async () => {
+      const { body, id } = await proposeProduct(store)
+      const rows = await store.raw.count('proposals')
+
+      const bad = await call(store, 'admin_products_create', {
+        ...body,
+        idempotencyKey: `proposal:${id}`,
+      })
+
+      expect([bad.isError, bad.structured['code']]).toEqual([true, 'validation.failed'])
+      expect(await store.raw.count('proposals')).toBe(rows)
+      expect((await approve(store.approver, id)).body.data?.status).toBe('applied')
+      expect(await store.raw.count('products', 'slug = ?', [body['slug']])).toBe(1)
     })
 
     it('AC-8: property: k in 2..6 simultaneous approves of one proposal: one answers 200 applied, every other 409 proposal.decided with status approved or applied, the product is created once, and a later approve answers 409', async () => {

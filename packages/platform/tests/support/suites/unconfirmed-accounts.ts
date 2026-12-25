@@ -21,7 +21,7 @@ import {
   type OpenStore,
   type PasswordStore,
 } from '../password-reset.js'
-import { writeRaw } from '../raw.js'
+import { writeRaw, writeUnserved } from '../raw.js'
 import { clockAt, openReplica } from '../replica.js'
 import {
   age,
@@ -146,12 +146,7 @@ export function unconfirmedAccountsSuite(
           { status: 'pending', customerId: unpaid.customerId },
           { status: 'confirmed', customerId: paid.customerId, capturedMinor: 1200 },
         ])
-        await writeRaw(
-          s.k.dialect,
-          s.k.target,
-          'UPDATE customers SET order_count = 1 WHERE id = ?',
-          [paid.customerId],
-        )
+        await writeRaw(s.k, 'UPDATE customers SET order_count = 1 WHERE id = ?', [paid.customerId])
         const supportLink = await signedUp(s, 'ac1-support-link')
         const sent = await admin.call(
           'POST',
@@ -392,7 +387,8 @@ export function unconfirmedAccountsSuite(
               const ids = await real.listUnconfirmed(...args)
               if (!raced && ids.includes(target.customerId)) {
                 raced = true
-                await writeRaw(
+                // Inside the sweeper's read, which holds the store's connection: no transaction of it can be open.
+                await writeUnserved(
                   s.k.dialect,
                   s.k.target,
                   'UPDATE customers SET password_hash = ?, updated_at = ? WHERE id = ?',

@@ -1,8 +1,12 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import fc from 'fast-check'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider, createMemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { OrderStatus, PaymentState } from '@nymbalhq/types'
-import { renderWithProviders } from '@/tests/render'
+import { useShortcuts } from '@/hooks/useShortcuts'
+import { JsdomRequest, renderWithProviders } from '@/tests/render'
 import {
   STATUS_LABEL,
   fakeOrderApi,
@@ -57,9 +61,27 @@ const MOVES: Array<{
   inFlightLabel?: string
 }> = [
   { from: 'pending', capturedMinor: 0, option: 'record-payment', action: 'mark-paid' },
-  { from: 'pending', capturedMinor: 0, option: 'cancelled', action: 'cancel', inFlightLabel: 'Cancelled' },
-  { from: 'confirmed', capturedMinor: 2500, option: 'processing', action: 'process', inFlightLabel: 'Processing' },
-  { from: 'shipped', capturedMinor: 2500, option: 'delivered', action: 'mark-delivered', inFlightLabel: 'Delivered' },
+  {
+    from: 'pending',
+    capturedMinor: 0,
+    option: 'cancelled',
+    action: 'cancel',
+    inFlightLabel: 'Cancelled',
+  },
+  {
+    from: 'confirmed',
+    capturedMinor: 2500,
+    option: 'processing',
+    action: 'process',
+    inFlightLabel: 'Processing',
+  },
+  {
+    from: 'shipped',
+    capturedMinor: 2500,
+    option: 'delivered',
+    action: 'mark-delivered',
+    inFlightLabel: 'Delivered',
+  },
 ]
 
 const messageFor = (move: (typeof MOVES)[number]) =>
@@ -318,5 +340,265 @@ describe('the status select follows the fulfilment moves', () => {
     expect(await offeredMoves(user)).toBeNull()
     expect(view.container.textContent).toContain(STATUS_LABEL.confirmed)
     expect(api.writes).toEqual([])
+  })
+})
+
+// A key typed while the select has focus and its list is closed. Each order below has a move a lone letter would pick
+// by typeahead: r and c on the unpaid pending order, p on the confirmed one, s on the processing one, d on the shipped.
+
+const KEYED: Array<{ status: OrderStatus; capturedMinor: number; paymentState: PaymentState }> = [
+  { status: 'pending', capturedMinor: 0, paymentState: 'unpaid' },
+  { status: 'confirmed', capturedMinor: 2500, paymentState: 'paid' },
+  { status: 'processing', capturedMinor: 2500, paymentState: 'paid' },
+  { status: 'shipped', capturedMinor: 2500, paymentState: 'paid' },
+]
+
+const LETTERS_AND_DIGITS = [
+  ...'abcdefghijklmnopqrstuvwxyz',
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  ...'0123456789',
+]
+
+/** Lets a write the key may have started reach the fake API: the CSRF read, then the POST. */
+async function settle() {
+  for (let i = 0; i < 4; i += 1) {
+    await act(async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    })
+  }
+}
+
+function renderKeyed(order: (typeof KEYED)[number]) {
+  return renderWithProviders(
+    <OrderStatusSelect
+      orderId="o-1"
+      currentStatus={order.status}
+      orderNumber="NYM-1001"
+      capturedMinor={order.capturedMinor}
+      paymentState={order.paymentState}
+    />,
+  )
+}
+
+/** The labels of the open list's options, in order. */
+const listedLabels = () =>
+  screen.queryAllByRole('option').map((option) => option.textContent?.trim() ?? '')
+
+describe('a key typed on the closed status select', () => {
+  // Kills: Radix typeahead reaching the change handler, so `d` on a shipped order posts mark-delivered.
+  it('AC-1: property: on an unpaid pending, a confirmed, a processing and a shipped order, any letter in either case or digit typed on the focused, closed select sends no write, opens no ship dialog and leaves the select reading the current status', async () => {
+    const byStatus = new Map(KEYED.map((order) => [order.status, order]))
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...KEYED),
+        fc.constantFrom(...LETTERS_AND_DIGITS),
+        async (order, key) => {
+          const api = fakeOrderApi(orderIn(order.status), () =>
+            refusal(500, 'test.unexpected', 'no write expected'),
+          )
+          const user = userEvent.setup()
+          const view = renderKeyed(order)
+          try {
+            const select = screen.getByTestId('admin-order-status-select')
+            const before = select.textContent
+            act(() => select.focus())
+            await user.keyboard(key)
+            await settle()
+            expect(
+              {
+                writes: api.writes.map((w) => w.action),
+                dialog: screen.queryByRole('dialog'),
+                shown: screen.queryByTestId('admin-order-status-select')?.textContent,
+              },
+              `"${key}" on a ${order.status} order`,
+            ).toEqual({ writes: [], dialog: null, shown: before })
+          } finally {
+            view.unmount()
+            vi.unstubAllGlobals()
+          }
+        },
+      ),
+      {
+        numRuns: 40,
+        endOnFailure: true,
+        examples: [
+          [byStatus.get('shipped')!, 'd'],
+          [byStatus.get('shipped')!, 'D'],
+          [byStatus.get('confirmed')!, 'p'],
+          [byStatus.get('pending')!, 'c'],
+          [byStatus.get('pending')!, 'r'],
+          [byStatus.get('processing')!, 's'],
+        ],
+      },
+    )
+  }, 60_000)
+})
+
+describe('the status select still opens and picks from the keyboard', () => {
+  const PENDING = KEYED[0]!
+  const PENDING_LABELS = [
+    `${STATUS_LABEL.pending} (current)`,
+    'Record payment',
+    STATUS_LABEL.cancelled,
+  ]
+
+  // Kills: a handler that also blocks Space or the open keys; on base, Space within a second of a letter does not open.
+  it('AC-2: Enter, Space, ArrowDown and ArrowUp each open the closed list, also straight after a letter, and opening sends no write', async () => {
+    const cases: Array<{ before: string; key: string }> = []
+    for (const before of ['', 'x', 'c']) {
+      for (const key of ['{Enter}', '[Space]', '{ArrowDown}', '{ArrowUp}'])
+        cases.push({ before, key })
+    }
+    const seen: unknown[] = []
+    for (const { before, key } of cases) {
+      const api = fakeOrderApi(orderIn('pending'), () =>
+        refusal(500, 'test.unexpected', 'no write expected'),
+      )
+      const user = userEvent.setup()
+      const view = renderKeyed(PENDING)
+      const select = screen.getByTestId('admin-order-status-select')
+      act(() => select.focus())
+      if (before !== '') await user.keyboard(before)
+      await user.keyboard(key)
+      await settle()
+      seen.push({ before, key, listed: listedLabels(), writes: api.writes.map((w) => w.action) })
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(seen).toEqual(
+      cases.map(({ before, key }) => ({ before, key, listed: PENDING_LABELS, writes: [] })),
+    )
+  })
+
+  // Kills: a handler that also swallows letters inside the open list, or a letter there that posts by itself.
+  it('AC-2: in the open list a letter moves to its option without a write, and Enter then sends that one move, once', async () => {
+    const order = orderIn('pending')
+    const api = fakeOrderApi(order, () => movedTo(order, 'cancelled'))
+    const user = userEvent.setup()
+    renderKeyed(PENDING)
+    act(() => screen.getByTestId('admin-order-status-select').focus())
+    await user.keyboard('{Enter}')
+    await screen.findByRole('listbox')
+
+    await user.keyboard('c')
+    await settle()
+    expect(
+      {
+        focused: document.activeElement?.getAttribute('data-testid'),
+        writes: api.writes.map((w) => w.action),
+      },
+      'after c in the open list',
+    ).toEqual({ focused: 'admin-order-status-option-cancelled', writes: [] })
+
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(api.answered).toBe(1))
+    await settle()
+    expect(api.writes.map((w) => w.action)).toEqual(['cancel'])
+    expect(api.writes.length, 'writes after Enter').toBe(api.answered)
+  })
+})
+
+describe('the page shortcuts from the focused status select', () => {
+  function Shortcuts() {
+    useShortcuts()
+    return null
+  }
+
+  /** The shipped order's select on its order route, beside the shortcut listener; `/` is the dashboard. */
+  function renderOnOrderRoute() {
+    vi.stubGlobal('Request', JsdomRequest)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const router = createMemoryRouter(
+      [
+        { path: '/', element: <p>Dashboard</p> },
+        {
+          path: '/orders/:orderNumber',
+          element: (
+            <>
+              <Shortcuts />
+              <OrderStatusSelect
+                orderId="o-1"
+                currentStatus="shipped"
+                orderNumber="NYM-1001"
+                capturedMinor={2500}
+                paymentState="paid"
+              />
+            </>
+          ),
+        },
+      ],
+      { initialEntries: ['/orders/NYM-1001'] },
+    )
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    return { ...view, path: () => router.state.location.pathname }
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  // Kills: on base the paused pair also moves the order (Radix has forgotten the g and finds Delivered by d); a fix that
+  // stops the key's propagation loses the shortcut.
+  it('AC-3: g then d from the focused, closed select goes to the dashboard with no write, both at once and after 1.2 s', async () => {
+    const seen: unknown[] = []
+    for (const pauseMs of [0, 1200]) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      // Testing Library drains each event with a setTimeout(0) and advances it only for a `jest` it can see.
+      vi.stubGlobal('jest', { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) })
+      const order = orderIn('shipped')
+      const api = fakeOrderApi(order, () => movedTo(order, 'delivered'))
+      const user = userEvent.setup({ delay: null })
+      const view = renderOnOrderRoute()
+      const start = view.path()
+      act(() => screen.getByTestId('admin-order-status-select').focus())
+
+      await user.keyboard('g')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(pauseMs)
+      })
+      await user.keyboard('d')
+      await settle()
+      seen.push({ pauseMs, from: start, to: view.path(), writes: api.writes.map((w) => w.action) })
+      view.unmount()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+    expect(seen).toEqual([
+      { pauseMs: 0, from: '/orders/NYM-1001', to: '/', writes: [] },
+      { pauseMs: 1200, from: '/orders/NYM-1001', to: '/', writes: [] },
+    ])
+  })
+
+  // Kills: a fix that blocks every one-character key, modifiers included, which takes reload and copy from the browser.
+  it('AC-3: Ctrl or Meta with a letter on the focused, closed select keeps its browser default and moves nothing', async () => {
+    const order = orderIn('shipped')
+    const api = fakeOrderApi(order, () => movedTo(order, 'delivered'))
+    const view = renderOnOrderRoute()
+    const select = screen.getByTestId('admin-order-status-select')
+    const before = select.textContent
+    act(() => select.focus())
+    const chords = [
+      { key: 'r', ctrlKey: true },
+      { key: 'c', ctrlKey: true },
+      { key: 'd', ctrlKey: true },
+      { key: 'r', metaKey: true },
+      { key: 'c', metaKey: true },
+      { key: 'v', metaKey: true },
+    ]
+    // fireEvent answers false when a handler prevented the default.
+    const kept = chords.map((chord) => fireEvent.keyDown(select, chord))
+    await settle()
+    expect(kept).toEqual(chords.map(() => true))
+    expect(screen.getByTestId('admin-order-status-select').textContent).toBe(before)
+    expect({ path: view.path(), writes: api.writes }).toEqual({
+      path: '/orders/NYM-1001',
+      writes: [],
+    })
   })
 })

@@ -26,7 +26,7 @@ import {
   PRODUCTS_BY_CATEGORY,
   type DenormalisedProduct,
 } from '../../read-models/builders.js'
-import { settle } from '../../read-models/settle.js'
+import { settle, type DocumentKey, type Projected } from '../../read-models/settle.js'
 import { loadProduct } from '../../read-models/sources.js'
 import { subscribeDerived, type DerivedHandler } from '../derived.js'
 
@@ -67,30 +67,30 @@ export function productReprojector(deps: ProductProjectionDeps): ProductReprojec
     return (existing?.categories ?? []).map((c) => productByCategoryKey(c.slug, slug))
   }
 
+  /** Every document of the product, the stored one last: it is the only record of the categories it is filed under. */
+  async function documentsOf(slug: string): Promise<DocumentKey[]> {
+    return [
+      ...(await filedUnder(slug)).map((key) => ({ collection: PRODUCTS_BY_CATEGORY, key })),
+      { collection: PRODUCTS, key: slug },
+    ]
+  }
+
   async function remove(slug: string): Promise<void> {
-    for (const key of await filedUnder(slug)) {
-      await documentStore.delete(PRODUCTS_BY_CATEGORY, key)
-    }
-    await documentStore.delete(PRODUCTS, slug)
+    for (const k of await documentsOf(slug)) await documentStore.delete(k.collection, k.key)
     logger.debug({ slug }, 'product projection deleted')
   }
 
   return {
     async reproject(productId) {
+      let slug: string | undefined
+      const removed = (of: string): Projected => ({ puts: [], deletes: () => documentsOf(of) })
       await settle(documentStore, `product ${productId}`, async () => {
         const loaded = await repos.product.store.read((tx) => loadProduct(tx, repos, productId))
-        if (!loaded) return { puts: [] }
+        // Gone after an earlier round wrote it: another reprojection may have filed it under more categories since.
+        if (!loaded) return slug === undefined ? { puts: [] } : removed(slug)
+        slug = loaded.snapshot.slug
         const listed = listedSnapshot(loaded.snapshot)
-        if (!listed) {
-          const slug = loaded.snapshot.slug
-          return {
-            puts: [],
-            deletes: async () => [
-              ...(await filedUnder(slug)).map((key) => ({ collection: PRODUCTS_BY_CATEGORY, key })),
-              { collection: PRODUCTS, key: slug },
-            ],
-          }
-        }
+        if (!listed) return removed(slug)
         const doc = buildProductDoc(listed, loaded.categories, { storeId, currency, logger })
         return {
           puts: productWrites(doc),

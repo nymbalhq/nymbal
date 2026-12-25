@@ -1,4 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -167,6 +168,58 @@ describe('nymbal seed in a fresh project', () => {
     for (const table of TABLES) {
       expect(after[table], `${table} after the partial seed`).toBeLessThanOrEqual(once[table])
     }
+  }, 90_000)
+})
+
+describe('nymbal seed in production', () => {
+  const production = (password?: string): NodeJS.ProcessEnv => {
+    const env = cleanEnv({ NODE_ENV: 'production' })
+    delete env['NYMBAL_ADMIN_EMAIL']
+    delete env['NYMBAL_ADMIN_PASSWORD']
+    return password === undefined ? env : { ...env, NYMBAL_ADMIN_PASSWORD: password }
+  }
+
+  it.each([
+    ['no NYMBAL_ADMIN_PASSWORD', undefined],
+    ['the development default as NYMBAL_ADMIN_PASSWORD', 'nymbal-admin-dev'],
+  ])(
+    'with %s it exits 1 naming the variable, and writes no customer or product',
+    async (_, password) => {
+      const dir = await project()
+      const run = nymbal(dir, ['seed'], production(password))
+
+      expect(run.status, why(run)).toBe(1)
+      expect(run.stderr).toContain('NYMBAL_ADMIN_PASSWORD')
+      expect(counts(join(dir, 'nymbal.db'))).toMatchObject({ customers: 0, products: 0 })
+    },
+    60_000,
+  )
+
+  it('with a password of its own it seeds the store and prints the admin email without the password', async () => {
+    const dir = await project()
+    const password = randomBytes(18).toString('base64url')
+    const run = nymbal(dir, ['seed'], production(password))
+
+    expect(run.status, why(run)).toBe(0)
+    expect(counts(join(dir, 'nymbal.db')).products).toBe(seedProducts.length)
+    expect(run.stdout).toContain('admin@nymbal.local')
+    expect(run.stdout + run.stderr).not.toContain(password)
+  }, 60_000)
+
+  it('on a store seeded earlier with the default admin, a re-run without the variable exits 0, changes nothing and says where to change the password', async () => {
+    const dir = await project()
+    const first = nymbal(dir, ['seed'])
+    expect(first.status, why(first)).toBe(0)
+    const before = counts(join(dir, 'nymbal.db'))
+
+    const again = nymbal(dir, ['seed'], production())
+
+    expect(again.status, why(again)).toBe(0)
+    expect(again.stdout).toContain(
+      "demo content already present, nothing to seed; the admin's password was not changed",
+    )
+    expect(again.stdout).toContain('/account/profile')
+    expect(counts(join(dir, 'nymbal.db'))).toEqual(before)
   }, 90_000)
 })
 

@@ -173,17 +173,27 @@ export function createRefundService(deps: CreateRefundServiceDeps): RefundServic
         return { repeat: { order, payment: orderPayment(order, refunds), refund: earlier } }
       }
     }
-    const line =
+    // The variant only labels the refund with a product, so it must pick out one line that has one; an import gives
+    // unmatched lines a shared variant, and a fee line no product.
+    const holding =
       input.variantId === undefined
-        ? undefined
-        : order.lineItems.find((l) => l.variantId === input.variantId)
-    if (input.variantId !== undefined && line === undefined) {
+        ? []
+        : order.lineItems.filter((l) => l.variantId === input.variantId)
+    if (input.variantId !== undefined && holding.length === 0) {
       throw new OrderConflictError(
         'refund.line_unknown',
         `Order ${order.orderNumber} has no line for that variant`,
         { context: { variantId: input.variantId } },
       )
     }
+    if (holding.length > 1 || holding[0]?.productId === '') {
+      throw new OrderConflictError(
+        'refund.line_unknown',
+        `Order ${order.orderNumber} cannot tie this refund to one product by that variant: leave variantId out`,
+        { context: { variantId: input.variantId } },
+      )
+    }
+    const line = holding[0]
     if (
       order.capturedMinor <= 0 ||
       (order.captureMethod === 'provider' && !order.paymentIntentId)

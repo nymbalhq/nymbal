@@ -9,6 +9,7 @@ import { createEventPublisher, createRelay } from '../index.js'
 import { createLogger } from '../logger.js'
 import { buildRepositories } from '../repositories/index.js'
 import { wirePublisher } from '../tests/publisher.js'
+import { timersDuring } from '../tests/timers.js'
 import { createAuthService, DUMMY_PASSWORD, type AuthService } from './auth-service.js'
 import { vector } from './fixtures/wordpress-vectors.js'
 import type { OldPlatformCheck, RemoteAnswer } from './legacy-remote.js'
@@ -17,7 +18,8 @@ import type { OldPlatformCheck, RemoteAnswer } from './legacy-remote.js'
 // of the window (bcrypt to 2^(maxCost - 10) cost-10 units, one phpass of 8,193 MD5 digests, one HMAC-SHA384, no hash),
 // whether the old platform was asked or not. A refusal for which a request was sent waits for nothing more; one for
 // which none was sent waits once, `sleep(remote.decoyMs())`. The work is counted by delegating mocks of bcryptjs and
-// node:crypto, the wait by an injected `sleep`, and the old platform is a scripted check: nothing here is timed.
+// node:crypto, the wait by an injected `sleep`, any other wait by the timers set, and the old platform is a scripted check: nothing
+// here is timed.
 
 const ledger = vi.hoisted(() => ({
   on: false,
@@ -134,6 +136,8 @@ interface Spent {
   /** Compares handed a string other than the public dummy password. */
   notDummy: number
   slept: number[]
+  /** Delays given to `setTimeout`: waits beside `sleep`. */
+  timers: number[]
   decoys: number[]
   asked: number
 }
@@ -192,15 +196,14 @@ async function spent(
   const decoysBefore = s?.decoys.length ?? 0
   const askedBefore = s?.asked.length ?? 0
   ledger.on = true
-  let answer = 'signed in'
-  try {
-    await call()
-  } catch (error) {
-    answer =
-      error instanceof AuthError ? `${error.code}: ${error.message}` : `threw ${String(error)}`
-  } finally {
-    ledger.on = false
-  }
+  const { result: answer, delays: timers } = await timersDuring(() =>
+    call().then(
+      () => 'signed in',
+      (error: unknown) =>
+        error instanceof AuthError ? `${error.code}: ${error.message}` : `threw ${String(error)}`,
+    ),
+  )
+  ledger.on = false
   return {
     answer,
     units: units(ledger.compares),
@@ -209,6 +212,7 @@ async function spent(
     hashes: ledger.hashes,
     notDummy: ledger.compares.filter((c) => c.candidate !== DUMMY_PASSWORD).length,
     slept: [...o.slept],
+    timers,
     decoys: s?.decoys.slice(decoysBefore) ?? [],
     asked: (s?.asked.length ?? 0) - askedBefore,
   }
@@ -274,6 +278,7 @@ describe('AC-10: with the old platform’s check on, the work and the wait of a 
       notAsked('legacy $2y$10$, wrong', await legacy(vector('bcrypt 10 ascii').hash)),
       notAsked('legacy $wp$2y$11$, wrong', await legacy(vector('wp bcrypt 11 ascii').hash)),
       notAsked('legacy $wp$2y$12$, wrong', await legacy(vector('wp bcrypt 12 ascii').hash)),
+      notAsked('pending, wrong password', pending.get(LENGTHS[0])!),
       ...LENGTHS.map(
         (bytes): Probe => ({
           cls: `pending, right password (${bytes} bytes)`,
@@ -362,7 +367,7 @@ describe('AC-10: with the old platform’s check on, the work and the wait of a 
     await o?.store.close()
   })
 
-  it('AC-10: every refusal class, asked or not, spends the window’s ledger; one that sent a request calls sleep zero times, one that sent none calls it once with remote.decoyMs()', async () => {
+  it('AC-10: every refusal class, asked or not, spends the window’s ledger; one that sent a request calls sleep zero times, one that sent none calls it once with remote.decoyMs(), and none sets a timer of its own', async () => {
     const got: Array<[string, number, unknown]> = []
     const want: Array<[string, number, unknown]> = []
     for (const p of probes) {
@@ -385,6 +390,7 @@ describe('AC-10: with the old platform’s check on, the work and the wait of a 
             hashes: 0,
             notDummy: 1,
             slept: p.sent ? [] : r.decoys,
+            timers: [],
             decoys: r.decoys,
             asked: p.remote === undefined ? 0 : 1,
             sleptIsDecoy: !p.sent,

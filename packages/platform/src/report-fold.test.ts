@@ -232,9 +232,7 @@ describe('AC-2: money stays on the day it moved', () => {
             expect(sales.capturedMinor).toBe(0)
             expect(sales.capturedMinor - sales.refundedMinor).toBe(-sales.refundedMinor)
           }
-          const untouched = [dayIn(placedDay)].filter(
-            (d) => d !== captureDay && !refundDays.has(d),
-          )
+          const untouched = [dayIn(placedDay)].filter((d) => d !== captureDay && !refundDays.has(d))
           for (const day of untouched) {
             expect(salesOnDay(rows, day)).toEqual({
               capturedMinor: 0,
@@ -279,7 +277,10 @@ describe('AC-3: an imported order counts on its own date', () => {
       refundedMinor: 0,
     })
 
-    const atTill = rowsOf([event.placed(placedAtTill, noon('2026-02-05'))], lookupOf([placedAtTill]))
+    const atTill = rowsOf(
+      [event.placed(placedAtTill, noon('2026-02-05'))],
+      lookupOf([placedAtTill]),
+    )
     const imported = rowsOf([event.placed(uncaptured, noon('2026-04-01'))], lookupOf([uncaptured]))
 
     expect(atTill.salesHours).toHaveLength(0)
@@ -291,8 +292,7 @@ describe('AC-3: an imported order counts on its own date', () => {
 describe('AC-4: a synthetic order or cart leaves no trace', () => {
   it('AC-4: property: every event of a synthetic order or cart folds to no delta, while the same event of an import or a storefront order does', () => {
     const synthetic = orderAndCartEvents('synthetic')
-    const real = (i: number) =>
-      orderAndCartEvents(i === 3 || i === 4 ? 'import' : 'storefront')
+    const real = (i: number) => orderAndCartEvents(i === 3 || i === 4 ? 'import' : 'storefront')
 
     fc.assert(
       fc.property(fc.integer({ min: 0, max: synthetic.events.length - 1 }), (i) => {
@@ -309,7 +309,8 @@ describe('AC-4: a synthetic order or cart leaves no trace', () => {
     const real = orderAndCartEvents('storefront')
     const rows = rowsOf([...synthetic.events, ...real.events], {
       orderOf: (id) => synthetic.lookup.orderOf(id) ?? real.lookup.orderOf(id),
-      cartSourceOf: (token) => synthetic.lookup.cartSourceOf(token) ?? real.lookup.cartSourceOf(token),
+      cartSourceOf: (token) =>
+        synthetic.lookup.cartSourceOf(token) ?? real.lookup.cartSourceOf(token),
     })
 
     expect(JSON.stringify(rows)).not.toContain('synthetic')
@@ -333,9 +334,9 @@ describe('AC-5: the funnel counts carts and checkouts once a day, and only real 
     const carts = Object.fromEntries(rows.funnelDays.map((r) => [r.localDay, r.cartsWithItems]))
     expect(carts).toEqual({ '2026-02-10': 1, '2026-02-11': 1 })
     expect(ROLLUP_EVENT_TYPES).not.toContain('cart.created.v1')
-    expect(
-      foldEvent(makeEvent('cart.created.v1', { cartId: token, token }), lookup, ZONE),
-    ).toEqual([])
+    expect(foldEvent(makeEvent('cart.created.v1', { cartId: token, token }), lookup, ZONE)).toEqual(
+      [],
+    )
   })
 
   it('AC-5: a retried payment intent counts one checkout that day, and one more on another day', () => {
@@ -353,7 +354,12 @@ describe('AC-5: the funnel counts carts and checkouts once a day, and only real 
     expect(started).toEqual({ '2026-02-12': 1, '2026-02-13': 1 })
   })
 
-  const DECLINES = ['payment_failed', 'payment_requires_action', 'Your card was declined.', 'card_declined']
+  const DECLINES = [
+    'payment_failed',
+    'payment_requires_action',
+    'Your card was declined.',
+    'card_declined',
+  ]
   const NOT_DECLINES = [
     'no_order',
     'order_cancelled_refunded',
@@ -454,7 +460,9 @@ describe('AC-7: paid lines add up by variant, currency and source', () => {
         ),
         (orders) => {
           const built = orders.map((lines) =>
-            orderOf({ lineItems: lines.map(([qty, unit], i) => lineOf(`variant-${i}`, qty, unit)) }),
+            orderOf({
+              lineItems: lines.map(([qty, unit], i) => lineOf(`variant-${i}`, qty, unit)),
+            }),
           )
           const rows = rowsOf(
             built.map((o) => event.paid(o, noon('2026-02-21'))),

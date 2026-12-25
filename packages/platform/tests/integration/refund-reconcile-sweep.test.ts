@@ -348,6 +348,8 @@ describe('the refund reconcile sweep', () => {
   }, 60_000)
 
   it('AC-10: the option overrides the interval', async () => {
-    expect(await sweepAt({ refundReconcileSweep: { intervalMs: 123_456 } }, 123_456)).toBe('succeeded')
+    expect(await sweepAt({ refundReconcileSweep: { intervalMs: 123_456 } }, 123_456)).toBe(
+      'succeeded',
+    )
   }, 60_000)
 })

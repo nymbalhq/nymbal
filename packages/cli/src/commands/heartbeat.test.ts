@@ -200,14 +200,18 @@ describe('AC-13: nymbal heartbeat against the running local store', () => {
     RUN_MS,
   )
 
-  // Kills: payments resolved (and its provider's keys read or its process touched) on every run with no card set.
+  // Kills: payments resolved (and its provider's keys read or its process touched) on a run whose checks need none.
   it(
-    'AC-13: with no card ids, only the store line is printed and the project’s payments adapter is never used; with both ids the same adapter is charged',
+    'AC-13: with no card ids and the webhook check off, only the store line is printed and the project’s payments adapter is never used; with both ids the same adapter is charged',
     async () => {
       const write = (dir: string, marker: string, card: Record<string, string> | undefined) => {
         const config = heartbeatConfig(
           storePort,
-          { store: { email: HEARTBEAT, address: ADDRESS }, ...(card !== undefined && { card }) },
+          {
+            store: { email: HEARTBEAT, address: ADDRESS },
+            webhooks: false,
+            ...(card !== undefined && { card }),
+          },
           { payments: { provider: 'custom' } },
         )
         writeFileSync(
@@ -396,9 +400,9 @@ describe('AC-14: a payments outage meets the run that checks', () => {
   )
 
   // Kills: a payments adapter that cannot be built in this run (its saved settings unreadable) ending the run as a
-  // misconfiguration before the store is checked.
+  // misconfiguration before the store is checked, or a run that could not be recorded saying nothing of it.
   it(
-    'AC-14: with Stripe whose saved settings sit in a Postgres that does not answer: the store line is ok, the card check FAILED, exit 1',
+    'AC-14: with Stripe whose saved settings sit in a Postgres that does not answer: the store line is ok, the run says it was not recorded, the card check FAILED, exit 1',
     async () => {
       const [pgPort, stripePort] = [await closedPort(), await closedPort()]
       const config = heartbeatConfig(
@@ -443,6 +447,7 @@ describe('AC-14: a payments outage meets the run that checks', () => {
       expect(run.code, said(run)).toBe(1)
       expect(stripAnsi(run.stdout), said(run)).toMatch(STORE_OK)
       expect(lines(run.stderr, /^heartbeat: /), said(run)).toEqual([
+        expect.stringMatching(/^heartbeat: not recorded: \S/),
         expect.stringMatching(
           /^heartbeat: card FAILED failed: the payments adapter did not build: /,
         ),

@@ -105,7 +105,9 @@ async function goOrders(user: User) {
 async function pickFromPalette(user: User, query: string, option: RegExp) {
   await user.keyboard('{Control>}k{/Control}')
   const field = await screen.findByTestId('admin-search-input')
-  await waitFor(() => expect(document.activeElement, 'the palette field takes the keyboard').toBe(field))
+  await waitFor(() =>
+    expect(document.activeElement, 'the palette field takes the keyboard').toBe(field),
+  )
   await user.keyboard(query)
   const choice = await screen.findByRole('option', { name: option }, { timeout: 3000 })
   for (let i = 0; i < 12 && choice.getAttribute('aria-selected') !== 'true'; i += 1) {
@@ -324,7 +326,7 @@ describe('Stay keeps the edit; Leave goes where asked', () => {
 
 describe('an edit belongs to one product', () => {
   // Kills: an in-place move to another product dropping A's edit without asking; A's typed values carried to B.
-  it("AC-4: with an edit on product A, a palette pick of product B asks; Stay keeps A's path, typed name and description; picked again and Leave, the page shows B, and Save sends one PATCH, to B, with B's values and B's variant ids, while A is unchanged at the fake API", async () => {
+  it("AC-4: with an edit on product A, a palette pick of product B asks; Stay keeps A's path, typed name and description; picked again and Leave, the page shows B, and after typing there Save sends one PATCH, to B, with that text alone, while A is unchanged at the fake API", async () => {
     const api = seed()
     const user = userEvent.setup()
     const shell = await openProduct()
@@ -350,26 +352,117 @@ describe('an edit belongs to one product', () => {
     expect(shell.path()).toBe(`/products/${WOOL.slug}`)
     expect(descriptionField(), "B's description").toHaveValue(WOOL.description)
 
+    fireEvent.change(descriptionField(), { target: { value: 'Typed on B.' } })
     await user.click(saveButton())
     const patches = () => api.requests.filter((r) => r.method === 'PATCH')
     await waitFor(() => expect(patches().length, 'PATCHes sent').toBe(1))
-    const patch = patches()[0]! as {
-      path: string
-      body: Record<string, unknown> & { variants?: Array<{ id: string }> }
-    }
-    expect(patch.path, 'the product PATCHed').toBe(`/api/admin/products/${WOOL.id}`)
-    expect([patch.body['name'], patch.body['description']], 'the values sent').toEqual([
-      WOOL.name,
-      WOOL.description,
+    expect(patches().map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: `/api/admin/products/${WOOL.id}`, body: { description: 'Typed on B.' } },
     ])
-    expect(
-      patch.body.variants?.map((v) => v.id),
-      'the variant ids sent',
-    ).toEqual(WOOL.variants.map((v) => v.id))
     expect(
       (api.products as ProductSnapshot[]).find((p) => p.id === LINEN.id),
       'product A at the fake API',
     ).toEqual(LINEN)
+  })
+
+  // Kills: the variant table keeping the rows of the product it first showed, so B's page lists A's variants and Save
+  // drops the price typed there.
+  it("a palette pick from A's Variants tab to a product already loaded shows that product's variants, with and without an edit left on A; a price typed there is all the PATCH sends", async () => {
+    const api = seed()
+    const user = userEvent.setup()
+    const shell = await openProduct(`/products/${WOOL.slug}`, WOOL.name)
+    const rows = () =>
+      screen
+        .queryAllByTestId(/^admin-product-variant-row-/)
+        .map((row) => row.getAttribute('data-testid')!.replace('admin-product-variant-row-', ''))
+    const priceOf = (p: ProductSnapshot) =>
+      screen.getByTestId(`admin-product-variant-price-${p.variants[0]!.id}`)
+    const ids = (p: ProductSnapshot) => p.variants.map((v) => v.id)
+    const heading = (p: ProductSnapshot) => screen.findByRole('heading', { level: 1, name: p.name })
+
+    await pickFromPalette(user, 'linen', new RegExp(LINEN.name))
+    await heading(LINEN)
+    await user.click(screen.getByTestId('admin-product-tab-variants'))
+    expect(rows(), "A's rows").toEqual(ids(LINEN))
+
+    await pickFromPalette(user, 'wool', new RegExp(WOOL.name))
+    await heading(WOOL)
+    expect(rows(), "the rows under B's name").toEqual(ids(WOOL))
+
+    await pickFromPalette(user, 'linen', new RegExp(LINEN.name))
+    await heading(LINEN)
+    fireEvent.change(priceOf(LINEN), { target: { value: '99.00' } })
+    await pickFromPalette(user, 'wool', new RegExp(WOOL.name))
+    await user.click(await screen.findByTestId('admin-unsaved-leave'))
+    await heading(WOOL)
+    expect(rows(), "the rows under B's name, an edit left on A").toEqual(ids(WOOL))
+
+    fireEvent.change(priceOf(WOOL), { target: { value: '21.50' } })
+    await user.click(saveButton())
+    await waitFor(() => expect(marked(), 'the unsaved mark after Save').toBe(false))
+    const patches = api.requests.filter((r) => r.method === 'PATCH')
+    expect(patches.map((r) => r.path)).toEqual([`/api/admin/products/${WOOL.id}`])
+    expect(patches[0]!.body).toEqual({ variants: [{ id: WOOL.variants[0]!.id, priceMinor: 2150 }] })
+    expect(shell.path()).toBe(`/products/${WOOL.slug}`)
+
+    const mediaUrl = () => screen.getByPlaceholderText('https://cdn.example.com/image.jpg')
+    await user.click(screen.getByRole('tab', { name: 'Media' }))
+    fireEvent.change(mediaUrl(), { target: { value: 'https://cdn.example.com/wool' } })
+    await pickFromPalette(user, 'linen', new RegExp(LINEN.name))
+    await heading(LINEN)
+    expect(mediaUrl(), 'an image URL half typed on the other product').toHaveValue('')
+    await user.click(screen.getByTestId('admin-product-tab-variants'))
+    expect(priceOf(LINEN), "A's stored price, the edit left there dropped").toHaveValue('25.00')
+  })
+
+  // Kills: a finished save clearing every variant edit, so a price typed on the product moved to while it was in
+  // flight is dropped.
+  it('a price typed on B while the save of A is in flight stays unsaved when A answers, and the next Save sends it to B', async () => {
+    const api = seed()
+    const answer = globalThis.fetch
+    let open!: () => void
+    const released = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    let waiting = 0
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
+      if ((init.method ?? 'GET').toUpperCase() === 'PATCH') {
+        waiting += 1
+        await released
+      }
+      return answer(input, init)
+    })
+    const user = userEvent.setup()
+    await openProduct()
+    const priceOf = (p: ProductSnapshot) =>
+      screen.getByTestId(`admin-product-variant-price-${p.variants[0]!.id}`)
+    await user.click(screen.getByTestId('admin-product-tab-variants'))
+    fireEvent.change(priceOf(LINEN), { target: { value: '21.50' } })
+    await user.click(saveButton())
+    await waitFor(() => expect(waiting, 'PATCHes in flight').toBe(1))
+
+    await pickFromPalette(user, 'wool', new RegExp(WOOL.name))
+    await user.click(await screen.findByTestId('admin-unsaved-leave'))
+    await screen.findByRole('heading', { level: 1, name: WOOL.name })
+    await user.click(screen.getByTestId('admin-product-tab-variants'))
+    fireEvent.change(priceOf(WOOL), { target: { value: '21.50' } })
+    await act(async () => open())
+    await waitFor(() => expect(saveButton(), 'Save after A answers').toBeEnabled())
+    expect(marked(), "B's mark after A answers").toBe(true)
+
+    await user.click(saveButton())
+    const patches = () => api.requests.filter((r) => r.method === 'PATCH')
+    await waitFor(() => expect(patches().length, 'PATCHes sent').toBe(2))
+    expect(
+      patches().map((r) => [
+        r.path,
+        (r.body as { variants: Array<{ priceMinor: number }> }).variants[0]!.priceMinor,
+      ]),
+      'each PATCH and its first price',
+    ).toEqual([
+      [`/api/admin/products/${LINEN.id}`, 2150],
+      [`/api/admin/products/${WOOL.id}`, 2150],
+    ])
   })
 })
 

@@ -1,5 +1,7 @@
 import { connect, createServer, type Server, type Socket } from 'node:net'
 
+export { closedPort } from './ports.js'
+
 // A TCP proxy to a service, so a client that connects at construction (the Redis primitives) can be built while the
 // service is up and then left on a port that refuses: the way the health and contract tests make "unreachable".
 // `reopen()` listens on the same port again, so a test can see the client reconnect. `hold()` makes it a service that
@@ -82,15 +84,6 @@ export async function tcpProxy(target: URL): Promise<TcpProxy> {
       pipes.clear()
     },
   }
-}
-
-/** A port nothing listens on: bound, read and released. */
-export async function closedPort(): Promise<number> {
-  const s = createServer()
-  await new Promise<void>((resolve) => s.listen(0, '127.0.0.1', () => resolve()))
-  const { port } = s.address() as { port: number }
-  await new Promise<void>((resolve) => s.close(() => resolve()))
-  return port
 }
 
 /** How a call settled within `ms`: resolved, rejected, or still pending (`hung`), and how long it took. */

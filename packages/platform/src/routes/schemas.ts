@@ -1,5 +1,7 @@
 import { z, type ZodTypeAny } from 'zod'
 import { ASSISTANT_MASK_FIELDS } from '@nymbalhq/config'
+import { CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX } from './admin-customers.js'
+import { SEARCH_LIMIT } from './admin-search.js'
 import {
   CART_LINE_MAX_QTY,
   isCountryCode,
@@ -27,8 +29,9 @@ export interface RouteSchema {
    */
   command?: string | null
   /**
-   * The command moves money through the payments provider. A keyed one does not run inside the key's transaction:
-   * the service commits its own steps around the provider call, so what it holds is committed before money moves.
+   * The command calls a provider over the network (a payment, a notification), so a keyed one does not run inside the
+   * key's transaction: the service commits its own steps around the provider call, so what it holds is committed
+   * before the call.
    */
   provider?: true
   /**
@@ -93,6 +96,10 @@ const promotionPatchBody = z.object({
 const categoryFields = {
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).optional(),
+  // Each limit names its field: the admin shows an issue's message without its path.
+  seoTitle: z.string().trim().max(300, 'SEO title: at most 300 characters').optional(),
+  seoDescription: z.string().trim().max(300, 'SEO description: at most 300 characters').optional(),
+  guide: z.string().trim().max(5000, 'Buying guide: at most 5000 characters').optional(),
   parentId: z.string().min(1).nullable().optional(),
   position: z.number().int().min(0).optional(),
 }
@@ -110,7 +117,6 @@ const categoryPatchBody = z
   .strict()
 /** A query value as the HTTP layer hands it over: repeated keys arrive as an array. */
 const queryValue = z.union([z.string(), z.array(z.string())]).optional()
-const paging = { limit: queryValue, offset: queryValue }
 /** A list's paging, described for a tool: its default and maximum page size. */
 function pagingOf(size: number, max: number) {
   return {
@@ -198,13 +204,22 @@ const gtin = z
     (v) => v === '' || isGtin(v),
     'a GTIN is 8, 12, 13 or 14 digits ending in its check digit',
   )
+/** Whole grams; null when the variant has none and is rated at the store's default weight. */
+const WEIGHT_ISSUE = 'a weight is whole grams from 0 to 1,000,000'
+const weightGrams = z
+  .number({ error: WEIGHT_ISSUE })
+  .int(WEIGHT_ISSUE)
+  .min(0, WEIGHT_ISSUE)
+  .max(1_000_000, WEIGHT_ISSUE)
+  .nullable()
+  .optional()
 const productVariant = z.object({
   id: z.string().optional(),
   sku: z.string(),
   name: z.string(),
   priceMinor: money,
   compareAtPriceMinor: money.nullable().optional(),
-  weightGrams: z.number().nullable().optional(),
+  weightGrams,
   dimensions: variantDimensions.nullable().optional(),
   stock: z.number().int(),
   lowStockThreshold: z.number().int().optional(),
@@ -212,19 +227,21 @@ const productVariant = z.object({
   status: z.enum(['active', 'inactive']).optional(),
   gtin: gtin.nullable().optional(),
 })
-/** A variant's prices and GTIN in a product update: an omitted compare-at price or GTIN keeps the stored one, null
- *  clears it. */
+/** A variant's prices, GTIN and weight in a product update: each omitted keeps the stored one; null clears a
+ *  compare-at price, GTIN or weight, and a price is never null. */
 const variantPrices = z.object({
   id,
-  priceMinor: money.min(0),
+  priceMinor: money.min(0).optional(),
   compareAtPriceMinor: money.min(0).nullable().optional(),
   gtin: gtin.nullable().optional(),
+  weightGrams,
 })
 const productFields = {
   description: z.string().optional(),
   shortDescription: z.string().optional(),
   status: productStatus.optional(),
   type: z.enum(['simple', 'variable']).optional(),
+  taxCode: z.string().trim().min(1).max(64).nullable().optional(),
   seoTitle: z.string().optional(),
   seoDescription: z.string().optional(),
   media: z.array(productMedia).optional(),
@@ -343,6 +360,13 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'GET /api/categories': {
     name: 'categories.list',
     description: 'List the store categories in display order.',
+  },
+  'GET /api/categories/:slug': {
+    name: 'categories.get',
+    tool: false,
+    description:
+      'Get one category by slug, with its SEO title, SEO description and buying guide, for its storefront page.',
+    params: z.object({ slug: id }),
   },
   'GET /api/products/search': {
     name: 'products.search',
@@ -633,10 +657,26 @@ export const routeSchemas: Record<string, RouteSchema> = {
       ),
     }),
   },
+  // Admin: the heartbeat's runs and the store's notifications, and a test of the channels. A person's screen.
+  'GET /api/admin/heartbeat': {
+    name: 'admin.heartbeat.get',
+    tool: false,
+    description:
+      'What the heartbeat recorded: each check with its newest run and when it last passed, the newest 100 runs and the newest 50 notifications with how each channel took them, whether the heartbeat is on, and the configured channels.',
+  },
+  'POST /api/admin/notifications/test': {
+    name: 'admin.notifications.test',
+    command: 'notification.test',
+    // A channel can hold the send for its whole bound: it must not hold the key's transaction meanwhile.
+    provider: true,
+    tool: false,
+    description:
+      'Send one test notification to every configured channel and answer how each took it. Writes no notification.',
+  },
   'GET /api/admin/search': {
     name: 'admin.search',
     personal: ALL_PERSONAL,
-    description: 'Search orders, products and customers.',
+    description: `Find orders, products and customers by one term, at most ${SEARCH_LIMIT} of each; for more, use the list tool of that kind.`,
     query: z.object({ q: queryValue }),
   },
 
@@ -834,7 +874,7 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'admin.products.update',
     command: 'product.update',
     description:
-      "Update a product's fields and its variants' prices and GTINs; a variant left out keeps both, and stock moves only through inventory.",
+      "Update a product's fields (taxCode: what it is taxed as, null for the standard rate) and its variants' prices, GTINs and weights; a variant left out keeps them, and stock moves only through inventory.",
     params: idParams,
     body: z.object({
       name: z.string().optional(),
@@ -846,7 +886,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'admin.products.delete',
     command: 'product.delete',
     destructive: true,
-    description: 'Delete a product.',
+    description:
+      'Delete a product and all its variants. There is no undelete; to take it off the storefront and keep the record, unpublish or archive it.',
     params: idParams,
   },
   'POST /api/admin/products/:id/publish': {
@@ -858,14 +899,16 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'POST /api/admin/products/:id/unpublish': {
     name: 'admin.products.unpublish',
     command: 'product.unpublish',
-    description: 'Hide a product from the store.',
+    description:
+      'Set a product back to draft, which hides it from the storefront; publish makes it visible again.',
     params: idParams,
   },
   'POST /api/admin/products/:id/archive': {
     name: 'admin.products.archive',
     command: 'product.archive',
     destructive: true,
-    description: 'Archive a product.',
+    description:
+      'Set a product to archived: it leaves the storefront and its record and variants are kept.',
     params: idParams,
   },
   'POST /api/admin/products/:id/duplicate': {
@@ -899,7 +942,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'POST /api/admin/inventory/:variantId/adjust': {
     name: 'admin.inventory.adjust',
     command: 'inventory.adjust',
-    description: "Adjust a variant's stock by a delta, with a reason.",
+    description:
+      "Change a variant's stock by delta, not to it: 5 adds five, -5 takes five away. One that would leave stock below zero is refused. Answers the new quantity.",
     params: variantIdParams,
     body: z.object({
       delta: z.number().int(),
@@ -924,8 +968,14 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'admin.customers.list',
     personal: ALL_PERSONAL,
     record: 'customer',
-    description: 'List customers, filtered and sorted.',
-    query: z.object({ q: queryValue, sort: queryValue, ...paging }),
+    description: 'List customers, by part of an email or name.',
+    query: z.object({
+      q: queryValue.describe('Part of the email, first name or last name.'),
+      sort: queryValue.describe(
+        'orderCount or totalSpentMinor, then :asc or :desc; totalSpentMinor:desc by default.',
+      ),
+      ...pagingOf(CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX),
+    }),
   },
   'GET /api/admin/customers/:id': {
     name: 'admin.customers.get',
@@ -1035,9 +1085,10 @@ export const routeSchemas: Record<string, RouteSchema> = {
   'PATCH /api/admin/categories/:id': {
     name: 'admin.categories.update',
     command: 'category.update',
-    tool: false,
+    // The assistant has no tool that reads a category's copy, so it would write a guide blind.
+    agents: { assistant: false },
     description:
-      "Change a category's name, description, parent or position; its slug does not change.",
+      "Change a category's name, description, SEO title, SEO description, buying guide, parent or position; its slug does not change. No tool reads a category's current SEO copy or guide, and a guide sent replaces the whole one.",
     params: idParams,
     body: categoryPatchBody,
   },
@@ -1201,6 +1252,8 @@ export const routeSchemas: Record<string, RouteSchema> = {
     tool: false,
     description: 'Approve a pending proposal and run its command as the approving admin.',
     params: idParams,
+    // `unchanged`: only an import's copy whose product still has the text the copy was written to replace.
+    body: z.object({ unchanged: z.boolean().optional() }).optional(),
   },
   'POST /api/admin/proposals/:id/reject': {
     name: 'admin.proposals.reject',
@@ -1209,6 +1262,14 @@ export const routeSchemas: Record<string, RouteSchema> = {
     description: 'Reject a pending proposal, with an optional reason.',
     params: idParams,
     body: z.object({ reason: z.string().max(500).optional() }),
+  },
+
+  'GET /api/admin/import-copy': {
+    name: 'admin.importCopy.list',
+    tool: false,
+    description:
+      "List the copy an import's AI wrote, waiting for approval or decided, newest first, a page at a time.",
+    query: z.object({ status: queryValue, cursor: queryValue, limit: queryValue }),
   },
 
   // Admin: the night shift's insights. Agents read the open list; only a person dismisses one.

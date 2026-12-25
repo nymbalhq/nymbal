@@ -8,6 +8,8 @@ import { JOURNEY_STEPS, runJourney, type JourneyStep, type StepResult } from './
 // origin standing for a CDN. The fake behaves as a healthy store does unless a case breaks one thing: it demands the
 // double-submit CSRF pair on every POST, keeps the cart by cookie, refuses a sold-out variant, settles the order and
 // its stock a moment after checkout (as the projections do), and lets only the token login issued read admin orders.
+// It adds tax on top of its prices, as the kernel does then: a checkout whose total or delivery option is not the one
+// its quote gave is refused 409 (checkout.total_changed).
 // Each request is filed under the first step that may make it, so a case can tell which steps the journey reached.
 
 const ADMIN = { email: 'verify-admin@nymbal.local', password: 'verify-admin-password-0123' }
@@ -53,6 +55,12 @@ interface FakeOptions {
   adminListsFromRead?: number
   /** How long after checkout the order and its stock settle. */
   settleMs?: number
+  /** What the quote offers; a checkout paying anything else is refused. */
+  quoted?: { totalMinor: number; shippingOptionId: string }
+  /** The quote's answer instead of 200 with `quoted`: an error status, or a 200 whose data lacks a part. */
+  quoteAnswer?: { status: number; data?: unknown }
+  /** The total changes between the quote and the checkout (a price moved): every checkout is refused. */
+  totalMoves?: boolean
 }
 interface FakeStore {
   apiUrl: string
@@ -67,6 +75,7 @@ interface FakeStore {
 const HOME_SCRIPTS = ['/_astro/home.4f2a.js', '/_astro/shared.91bc.js']
 const PRODUCT_SCRIPTS = ['/_astro/product.7d1e.js']
 const START_STOCK = 7
+const QUOTED = { totalMinor: 2_878, shippingOptionId: 'standard' }
 
 function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<Server> {
   const server = createServer(handler)
@@ -118,7 +127,8 @@ function stepOf(origin: Origin, method: string, path: string): JourneyStep | nul
     if (method === 'GET' && path === '/health') return 'health'
     if (method === 'GET' && path.startsWith('/api/products')) return 'product'
     if (method === 'POST' && path === '/api/cart/items') return 'cart'
-    if (method === 'POST' && path === '/api/checkout') return 'checkout'
+    if (method === 'POST' && (path === '/api/checkout' || path === '/api/checkout/quote'))
+      return 'checkout'
     if (method === 'GET' && path.startsWith('/api/orders/')) return 'order'
     if (path.startsWith('/admin') || path === '/api/auth/login' || path.startsWith('/api/admin/'))
       return 'admin'
@@ -162,6 +172,7 @@ async function fakeStore(opts: FakeOptions = {}): Promise<FakeStore> {
   let order: { number: string; key: string } | null = null
   let token: string | null = null
   let adminReads = 0
+  let quotedNow: { totalMinor: number; shippingOptionId: string } | null = null
   const settled = () => checkedOutAt !== null && Date.now() - checkedOutAt >= (opts.settleMs ?? 60)
   const products = () => [
     {
@@ -297,12 +308,41 @@ async function fakeStore(opts: FakeOptions = {}): Promise<FakeStore> {
           { 'set-cookie': `nymbal.cart=${id}; Path=/; HttpOnly; SameSite=Lax` },
         )
       }
+      if (method === 'POST' && path === '/api/checkout/quote') {
+        const cart = carts.get(cookies(req).get('nymbal.cart') ?? '') ?? []
+        if (cart.length === 0)
+          return json(res, 409, { error: { code: 'checkout.cart_empty', message: 'empty' } })
+        if (opts.quoteAnswer !== undefined) {
+          const { status, data } = opts.quoteAnswer
+          return status === 200
+            ? json(res, 200, { data })
+            : json(res, status, { error: { code: 'checkout.quote_failed', message: 'no quote' } })
+        }
+        quotedNow = opts.quoted ?? QUOTED
+        return json(res, 200, {
+          data: {
+            shippingOptionId: quotedNow.shippingOptionId,
+            shippingOptions: [{ id: quotedNow.shippingOptionId, name: 'Standard' }],
+            totals: { totalMinor: quotedNow.totalMinor },
+          },
+        })
+      }
       if (method === 'POST' && path === '/api/checkout') {
         const cart = carts.get(cookies(req).get('nymbal.cart') ?? '') ?? []
         if (cart.length === 0)
           return json(res, 409, { error: { code: 'checkout.cart_empty', message: 'empty' } })
         if (typeof body['email'] !== 'string' || !String(body['email']).includes('@')) {
           return json(res, 400, { error: { code: 'checkout.invalid', message: 'email required' } })
+        }
+        if (
+          opts.totalMoves === true ||
+          quotedNow === null ||
+          body['expectedTotalMinor'] !== quotedNow.totalMinor ||
+          body['shippingOptionId'] !== quotedNow.shippingOptionId
+        ) {
+          return json(res, 409, {
+            error: { code: 'checkout.total_changed', message: 'The total changed' },
+          })
         }
         order = {
           number: String(1000 + Math.floor(Math.random() * 9000)),
@@ -623,6 +663,133 @@ describe('AC-5: the admin signs in and sees the order', () => {
       expect(results.at(-1)!.step).toBe('admin')
     })
   }
+})
+
+// ─── The quoted total ───────────────────────────────────────────────────────────────────────────────────────────────
+
+const isCart = (r: Seen) =>
+  r.origin === 'api' && r.method === 'POST' && r.path === '/api/cart/items'
+const isQuote = (r: Seen) =>
+  r.origin === 'api' && r.method === 'POST' && r.path === '/api/checkout/quote'
+const isCheckout = (r: Seen) =>
+  r.origin === 'api' && r.method === 'POST' && r.path === '/api/checkout'
+const STOPPED_AT_CHECKOUT = [
+  ...JOURNEY_STEPS.slice(0, 4).map((step) => [step, true]),
+  ['checkout', false],
+]
+
+describe('AC-1: checkout pays the total the store quoted', () => {
+  it('AC-1: for any quoted total (0 included) and option, the journey quotes once after the cart with its address and email, then checks out once with the same email and address paying exactly that total and option, and all seven steps are ok', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 100_000_000 })),
+        fc.stringMatching(/^[a-z][a-z0-9:_-]{0,30}$/),
+        async (totalMinor, shippingOptionId) => {
+          const fake = await fakeStore({ quoted: { totalMinor, shippingOptionId } })
+
+          const results = await runJourney(target(fake), FAST)
+
+          expect(
+            results.map((r) => [r.step, r.ok]),
+            JSON.stringify(results),
+          ).toEqual(JOURNEY_STEPS.map((step) => [step, true]))
+          const quotes = fake.requests.filter(isQuote)
+          const checkouts = fake.requests.filter(isCheckout)
+          expect([quotes.length, checkouts.length]).toEqual([1, 1])
+          const quoteAt = fake.requests.indexOf(quotes[0]!)
+          expect(quoteAt).toBeGreaterThan(fake.requests.findIndex(isCart))
+          expect(fake.requests.indexOf(checkouts[0]!)).toBeGreaterThan(quoteAt)
+          const quote = quotes[0]!.body!
+          const checkout = checkouts[0]!.body!
+          // The journey's own address (a GB one) and a fresh email, the same in both requests.
+          expect((quote['shippingAddress'] as { country?: unknown } | undefined)?.country).toBe(
+            'GB',
+          )
+          expect(String(quote['email'])).toMatch(/^[^@\s]+@[^@\s]+$/)
+          expect(quote).toEqual({
+            shippingAddress: checkout['shippingAddress'],
+            email: checkout['email'],
+          })
+          expect(checkout).toEqual({
+            email: quote['email'],
+            billingAddress: quote['shippingAddress'],
+            shippingAddress: quote['shippingAddress'],
+            expectedTotalMinor: totalMinor,
+            shippingOptionId,
+          })
+          await fake.close()
+        },
+      ),
+      { numRuns: 15 },
+    )
+  }, 60_000)
+})
+
+describe('AC-2: a store that cannot quote, or whose total moves, fails checkout', () => {
+  it('AC-2: for any error status the quote answers, checkout fails naming POST /api/checkout/quote and the status, five results come back, and no checkout or later step is sent', async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom(400, 404, 409, 422, 429, 500, 503), async (status) => {
+        const fake = await fakeStore({ quoteAnswer: { status } })
+
+        const results = await runJourney(target(fake), FAST)
+
+        expect(
+          results.map((r) => [r.step, r.ok]),
+          JSON.stringify(results),
+        ).toEqual(STOPPED_AT_CHECKOUT)
+        expect(results[4]!.detail).toBe(`POST /api/checkout/quote answered ${status}`)
+        expect(fake.requests.filter(isCheckout)).toEqual([])
+        expect(furthest(fake.requests)).toBeLessThanOrEqual(STEP_INDEX.get('checkout')!)
+        await fake.close()
+      }),
+      { numRuns: 14 },
+    )
+  }, 60_000)
+
+  it('AC-2: a 200 quote without a numeric total or a string option fails checkout naming POST /api/checkout/quote, five results come back, and no checkout is sent', async () => {
+    const lacking: Array<[string, unknown]> = [
+      ['no data', null],
+      ['no totals', { shippingOptionId: 'standard' }],
+      [
+        'a total that is a string',
+        { totals: { totalMinor: '2878' }, shippingOptionId: 'standard' },
+      ],
+      ['no option', { totals: { totalMinor: 2_878 } }],
+      ['an option that is a number', { totals: { totalMinor: 2_878 }, shippingOptionId: 7 }],
+    ]
+    for (const [why, data] of lacking) {
+      const fake = await fakeStore({ quoteAnswer: { status: 200, data } })
+
+      const results = await runJourney(target(fake), FAST)
+
+      expect(
+        results.map((r) => [r.step, r.ok]),
+        `${why}: ${JSON.stringify(results)}`,
+      ).toEqual(STOPPED_AT_CHECKOUT)
+      expect(results[4]!.detail, why).toBe(
+        'POST /api/checkout/quote answered no total or shipping option',
+      )
+      expect(fake.requests.filter(isCheckout), why).toEqual([])
+      expect(furthest(fake.requests), why).toBeLessThanOrEqual(STEP_INDEX.get('checkout')!)
+      await fake.close()
+    }
+  })
+
+  it('AC-2: when the total moves after the quote, checkout fails with the 409 after exactly one quote and one checkout: the journey does not retry at the new total', async () => {
+    const fake = await fakeStore({ totalMoves: true })
+
+    const results = await runJourney(target(fake), FAST)
+
+    expect(
+      results.map((r) => [r.step, r.ok]),
+      JSON.stringify(results),
+    ).toEqual(STOPPED_AT_CHECKOUT)
+    expect(results[4]!.detail).toContain('409')
+    expect([fake.requests.filter(isQuote).length, fake.requests.filter(isCheckout).length]).toEqual(
+      [1, 1],
+    )
+    expect(furthest(fake.requests)).toBeLessThanOrEqual(STEP_INDEX.get('checkout')!)
+  })
 })
 
 // ─── AC-6 ───────────────────────────────────────────────────────────────────────────────────────────────────────────

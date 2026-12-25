@@ -48,12 +48,6 @@ export function createAdapter(ctx: AdapterContext): SearchAdapter {
     })
   }
   const connection = ctx.config as unknown as AlgoliaConnection
-  if (typeof connection.appId !== 'string' || connection.appId === '') {
-    throw new ConfigError(
-      'commerce.search.config.appId is not set: set ALGOLIA_APP_ID to your Algolia application ID',
-      { code: 'adapter.algolia_app_id', context: { slot: ctx.slot } },
-    )
-  }
   // fetch refuses such a header, and its refusal quotes the value.
   if (typeof connection.apiKey === 'string' && /[\0\r\n]|[^\0-\xff]/.test(connection.apiKey)) {
     throw new ConfigError(

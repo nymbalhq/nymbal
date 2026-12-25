@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import {
   Table,
   TableBody,
@@ -15,6 +15,7 @@ import { formatRelative } from '@/lib/dates'
 import { tid } from '@/lib/testid'
 import { ShoppingBag } from 'lucide-react'
 import type { Order } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 interface CustomerOrdersTableProps {
   orders: Order[] | undefined
@@ -62,7 +63,7 @@ export function CustomerOrdersTable({ orders, isLoading }: CustomerOrdersTablePr
               key={order.id}
               data-testid={tid('customer', 'orders-row', order.id)}
               className="cursor-pointer"
-              onClick={() => navigate(`/orders/${order.orderNumber}`)}
+              onClick={() => navigate(urlPath`/orders/${order.orderNumber}`)}
             >
               <TableCell className="font-mono text-sm font-medium text-blue-600">
                 #{order.orderNumber}

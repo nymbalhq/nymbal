@@ -19,6 +19,7 @@ const COMMERCE = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const
 type Commerce = (typeof COMMERCE)[number]
@@ -33,6 +34,7 @@ const BUILT_IN: Record<Commerce, string> = {
   shipping: 'native',
   tax: 'native',
   promotions: 'native',
+  notifications: 'native',
   ai: 'none',
 }
 

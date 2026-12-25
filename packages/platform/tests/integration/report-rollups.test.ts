@@ -27,7 +27,6 @@ import {
 } from '../support/report-rollups.js'
 import { deliverCapture } from '../support/webhooks.js'
 
-
 // What the live handler leaves in the tables for one store day: how many viewers, on which day, and that the id of
 // nobody is stored beside the count.
 
@@ -252,7 +251,7 @@ describe('AC-9: over a real journey the rollup holds the store’s money', () =>
           ),
         ).toEqual(
           await netByCurrency(
-            "SELECT currency, SUM(captured_minor) - SUM(refunded_minor) AS net FROM orders GROUP BY currency HAVING SUM(captured_minor) > 0",
+            'SELECT currency, SUM(captured_minor) - SUM(refunded_minor) AS net FROM orders GROUP BY currency HAVING SUM(captured_minor) > 0',
           ),
         )
       }),

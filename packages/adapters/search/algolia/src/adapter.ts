@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  AdapterError,
   boundedHealthCheck,
   EVT_PRODUCT_CREATED,
   EVT_PRODUCT_DELETED,
@@ -96,6 +97,39 @@ function isOutage(error: unknown): boolean {
   return code === API_ERROR && typeof status === 'number' && (status >= 500 || status === 429)
 }
 
+// The kernel's own mark, a registered symbol, for a slot that is down until a restart: without it the relay would take
+// the slot for an outage and retry every failing event for ever.
+const NOT_CONFIGURED = Symbol.for('nymbal.adapter.notConfigured')
+
+/**
+ * The adapter for an application ID that is unset or is not one: it makes no request and says why it is down. It does not throw,
+ * since a store that could not start would leave the admin no way to correct the saved value. The value is not
+ * repeated: it may be a key pasted into the wrong field.
+ */
+function refusedAppIdAdapter(): SearchAdapter {
+  const detail =
+    "algolia is not configured: search.appId is not set or is not an Algolia application ID, which is letters and digits only (check the config, ALGOLIA_APP_ID or the admin's Settings)"
+  const refuse = async (): Promise<never> => {
+    throw new AdapterError('not_configured', detail, { context: { slot: 'search' } })
+  }
+  const adapter: SearchAdapter & { [NOT_CONFIGURED]: true } = {
+    [NOT_CONFIGURED]: true,
+    kind: 'search',
+    providerName: 'algolia',
+    capabilities: () => [],
+    producesEvents: [],
+    consumesEvents: [],
+    initialize: async () => undefined,
+    healthCheck: async () => ({ status: 'down', detail }),
+    index: refuse,
+    remove: refuse,
+    replaceAll: refuse,
+    search: refuse,
+    facet: refuse,
+  }
+  return adapter
+}
+
 export interface AlgoliaSearchAdapterDeps {
   connection: AlgoliaConnection
   logger: Logger
@@ -103,6 +137,10 @@ export interface AlgoliaSearchAdapterDeps {
 
 export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): SearchAdapter {
   const { connection, logger } = deps
+  // The ID is part of the host every request takes the key to: `evil.example/` would send it there.
+  if (typeof connection.appId !== 'string' || !/^[A-Za-z0-9]+$/.test(connection.appId)) {
+    return refusedAppIdAdapter()
+  }
   const indexName = connection.indexName || DEFAULT_INDEX
   const client: AlgoliaClient = createAlgoliaClient(connection)
   // Set when initialize could not reach Algolia: the settings are written before the next call instead.

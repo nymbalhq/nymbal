@@ -2,7 +2,16 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from 'vitest'
 import { main } from '../src/index.js'
 
 // AC-9: `create-nymbal-app` writes a fresh NYMBAL_SECRETS_KEY (32 bytes, canonical base64) into `.env` and never into

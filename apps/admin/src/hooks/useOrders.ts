@@ -9,6 +9,7 @@ import type {
   RefundAnswer,
   ResendConfirmationAnswer,
 } from '@/types'
+import { urlPath } from '@/lib/url-path'
 
 interface OrderFilters {
   status?: string | undefined
@@ -50,7 +51,7 @@ export function usePendingOrderCount() {
 export function useOrder(orderNumber: string) {
   return useQuery({
     queryKey: ['orders', 'detail', orderNumber],
-    queryFn: () => api.get<OrderWithHistory>(`/api/admin/orders/${orderNumber}`),
+    queryFn: () => api.get<OrderWithHistory>(urlPath`/api/admin/orders/${orderNumber}`),
     enabled: !!orderNumber,
   })
 }
@@ -58,7 +59,7 @@ export function useOrder(orderNumber: string) {
 export function useOrderTimeline(orderId: string) {
   return useQuery({
     queryKey: ['orders', 'timeline', orderId],
-    queryFn: () => api.get<OrderHistoryEntry[]>(`/api/admin/orders/${orderId}/timeline`),
+    queryFn: () => api.get<OrderHistoryEntry[]>(urlPath`/api/admin/orders/${orderId}/timeline`),
     enabled: !!orderId,
   })
 }
@@ -67,7 +68,7 @@ export function useOrderNotes(orderId: string) {
   return useQuery({
     queryKey: ['orders', 'notes', orderId],
     // GET /api/admin/orders/:id/notes returns NoteEntry[] inside the envelope
-    queryFn: () => api.get<NoteEntry[]>(`/api/admin/orders/${orderId}/notes`),
+    queryFn: () => api.get<NoteEntry[]>(urlPath`/api/admin/orders/${orderId}/notes`),
     enabled: !!orderId,
   })
 }
@@ -92,7 +93,7 @@ export function useUpdateOrderStatus() {
       action: string
       body?: Record<string, unknown>
     }) => {
-      return api.post<AdminOrder>(`/api/admin/orders/${orderId}/${action}`, body)
+      return api.post<AdminOrder>(urlPath`/api/admin/orders/${orderId}/${action}`, body)
     },
     onSuccess: (updatedOrder) => {
       queryClient.setQueryData(
@@ -111,7 +112,7 @@ export function useCancelOrder() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ orderId, reason }: { orderId: string; reason?: string }) =>
-      api.post<AdminOrder>(`/api/admin/orders/${orderId}/cancel`, { reason }),
+      api.post<AdminOrder>(urlPath`/api/admin/orders/${orderId}/cancel`, { reason }),
     onSuccess: (updatedOrder) => {
       queryClient.setQueryData(
         ['orders', 'detail', updatedOrder.orderNumber],
@@ -129,7 +130,7 @@ export function useMarkPaidOrder() {
   const [idempotencyKey, renewKey] = useIntentKey()
   return useMutation({
     mutationFn: ({ orderId, note }: { orderId: string; note?: string }) =>
-      api.post<AdminOrder>(`/api/admin/orders/${orderId}/mark-paid`, note ? { note } : {}, {
+      api.post<AdminOrder>(urlPath`/api/admin/orders/${orderId}/mark-paid`, note ? { note } : {}, {
         idempotencyKey,
       }),
     onSuccess: (updatedOrder) => {
@@ -151,7 +152,7 @@ export function useMarkDeliveredOrder() {
   const [idempotencyKey, renewKey] = useIntentKey()
   return useMutation({
     mutationFn: (orderId: string) =>
-      api.post<AdminOrder>(`/api/admin/orders/${orderId}/mark-delivered`, undefined, {
+      api.post<AdminOrder>(urlPath`/api/admin/orders/${orderId}/mark-delivered`, undefined, {
         idempotencyKey,
       }),
     onSuccess: (updatedOrder) => {
@@ -180,7 +181,7 @@ export function useShipOrder() {
       carrier: string
     }) =>
       api.post<AdminOrder>(
-        `/api/admin/orders/${orderId}/ship`,
+        urlPath`/api/admin/orders/${orderId}/ship`,
         { trackingNumber, carrier },
         { idempotencyKey },
       ),
@@ -215,7 +216,7 @@ export function useRefundOrder() {
       /** The order line the refund is for; absent for one not tied to a product. */
       variantId?: string
     }) =>
-      api.post<RefundAnswer>(`/api/admin/orders/${orderId}/refund`, {
+      api.post<RefundAnswer>(urlPath`/api/admin/orders/${orderId}/refund`, {
         amountMinor,
         requestId,
         ...(reason && { reason }),
@@ -240,7 +241,7 @@ export function useResendConfirmation() {
   return useMutation({
     mutationFn: ({ orderId }: { orderId: string }) =>
       api.post<ResendConfirmationAnswer>(
-        `/api/admin/orders/${orderId}/resend-confirmation`,
+        urlPath`/api/admin/orders/${orderId}/resend-confirmation`,
         undefined,
         { idempotencyKey },
       ),
@@ -252,7 +253,7 @@ export function useAddOrderNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ orderId, body }: { orderId: string; body: string }) =>
-      api.post<{ note: NoteEntry }>(`/api/admin/orders/${orderId}/notes`, { body }),
+      api.post<{ note: NoteEntry }>(urlPath`/api/admin/orders/${orderId}/notes`, { body }),
     onSuccess: (data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['orders', 'notes', vars.orderId] })
     },

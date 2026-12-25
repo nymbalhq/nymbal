@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { BlockList, isIP } from 'node:net'
 import { join } from 'node:path'
+import proxyAddr from '@fastify/proxy-addr'
 import fc from 'fast-check'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ConfigError, type SecurityNetwork } from '@nymbalhq/types'
-import { loadConfig, nymbalConfigSchema, type NymbalConfig } from './index.js'
+import { compileTrust, loadConfig, nymbalConfigSchema, type NymbalConfig } from './index.js'
 import { resolveTrustedProxies, trustSuggestion } from './trusted-proxies.js'
 
 // Which peers may tell the API a client's address: the store lists its proxies (NYMBAL_TRUSTED_PROXIES over
@@ -504,6 +506,108 @@ describe('AC-15: a contribution of nothing changes nothing', () => {
             'adapter',
           )
           expect(empty.clientIpRequiresLock).toBe(false)
+        },
+      ),
+      { numRuns: 200 },
+    )
+  })
+})
+
+// An IPv4-compatible IPv6 address (::a.b.c.d, the deprecated ::/96) is another machine, never the IPv4 host a.b.c.d,
+// though proxy-addr reads the dotted text as that host. It belongs to no preset and no list trusts it; every other
+// address is trusted exactly as proxy-addr reads the list.
+describe('an IPv4-compatible address (::a.b.c.d) is never a listed proxy', () => {
+  /** Every ::a.b.c.d in Node's dotted form, bar :: and ::1. */
+  const compatible = fc
+    .ipV4()
+    .filter((a) => a !== '0.0.0.0' && a !== '0.0.0.1')
+    .map((a) => `::${a}`)
+  const COMPATIBLE = new BlockList()
+  COMPATIBLE.addSubnet('::', 96, 'ipv6')
+  const inCompatibleRange = (address: string) =>
+    isIP(address) === 6 && COMPATIBLE.check(address, 'ipv6')
+
+  it('AC-5: trustSuggestion answers null for ::127.0.0.1, ::10.1.2.3 and ::169.254.1.1, while 127.0.0.1, 10.1.2.3 and 169.254.1.1 still answer loopback, uniquelocal and linklocal', () => {
+    const peers = ['::127.0.0.1', '::10.1.2.3', '::169.254.1.1']
+
+    expect(peers.map((peer) => trustSuggestion(peer))).toEqual([null, null, null])
+    expect(peers.map((peer) => trustSuggestion(peer.slice(2)))).toEqual([
+      'loopback',
+      'uniquelocal',
+      'linklocal',
+    ])
+  })
+
+  it('AC-5: property: for any ::a.b.c.d but :: and ::1, trustSuggestion answers null, never a preset and never the address (which a list would read as a.b.c.d)', () => {
+    fc.assert(
+      fc.property(compatible, (peer) => {
+        expect(trustSuggestion(peer)).toBe(null)
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  /** An address some entry of `list` holds, by proxy-addr's reading: a preset's member or an entry's own address. */
+  const heldBy = (list: readonly string[]): fc.Arbitrary<string> =>
+    fc.constantFrom(...list).chain((entry): fc.Arbitrary<string> => {
+      const octet = fc.integer({ min: 0, max: 255 })
+      const quad = (a: number, b: fc.Arbitrary<number> = octet) =>
+        fc.tuple(b, octet, octet).map(([x, y, z]) => `${a}.${x}.${y}.${z}`)
+      switch (entry) {
+        case 'loopback':
+          return fc.oneof(quad(127), fc.constant('::1'))
+        case 'uniquelocal':
+          return fc.oneof(
+            quad(10),
+            quad(172, fc.integer({ min: 16, max: 31 })),
+            quad(192, fc.constant(168)),
+            fc.constant('fd12:3456:789a::1'),
+          )
+        case 'linklocal':
+          return fc.oneof(quad(169, fc.constant(254)), fc.constant('fe80::1'))
+        default:
+          return fc.constant(entry.split('/')[0]!)
+      }
+    })
+  /** IPv4, IPv6 and IPv4-mapped addresses, held by `list` or drawn at random, none in ::/96. */
+  const ordinaryFor = (list: readonly string[]) =>
+    fc
+      .oneof(heldBy(list), ipv4, ipv6)
+      .chain((address) =>
+        isIP(address) === 4 ? fc.constantFrom(address, `::ffff:${address}`) : fc.constant(address),
+      )
+      .filter((address) => !inCompatibleRange(address))
+
+  it('AC-6: property: over generated valid lists, compileTrust(list) answers as proxyAddr.compile(list) for every IPv4, IPv6 and IPv4-mapped address outside ::/96, at any hop, trusted and untrusted alike', () => {
+    let trusted = 0
+    let untrusted = 0
+    fc.assert(
+      fc.property(
+        validList.chain((list) => fc.tuple(fc.constant(list), ordinaryFor(list))),
+        fc.nat(4),
+        ([list, address], hop) => {
+          const expected = proxyAddr.compile(list)(address, hop)
+          expect(compileTrust(list)(address, hop)).toBe(expected)
+          if (expected) trusted += 1
+          else untrusted += 1
+        },
+      ),
+      { numRuns: 400 },
+    )
+    // Both answers were compared: the generator reaches addresses each list trusts and ones it does not.
+    expect(Math.min(trusted, untrusted)).toBeGreaterThanOrEqual(40)
+  })
+
+  it('AC-6: a remote address that is not an IP (not-an-ip, empty, a host:port, a bracketed address, and the shorthand IPv4 forms 127.1, 2130706433 and 0x7f.0.0.1 that proxy-addr would trust) is untrusted under a list holding every IPv4 address, without throwing', () => {
+    const trust = compileTrust(['loopback', 'linklocal', 'uniquelocal', '0.0.0.0/1', '128.0.0.0/1'])
+    const notIps = ['not-an-ip', '', '127.0.0.1:443', '[::1]', '127.1', '2130706433', '0x7f.0.0.1']
+
+    expect(notIps.map((value) => trust(value, 0))).toEqual(notIps.map(() => false))
+    fc.assert(
+      fc.property(
+        fc.string().filter((value) => isIP(value) === 0),
+        (value) => {
+          expect(trust(value, 0)).toBe(false)
         },
       ),
       { numRuns: 200 },

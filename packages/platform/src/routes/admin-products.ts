@@ -1,11 +1,20 @@
 import {
+  AdapterError,
   NotFoundError,
   type HttpAdapter,
   type AiAdapter,
   type ProductSnapshot,
   type ProductStatus,
 } from '@nymbalhq/types'
+import type { CategoryService } from '../services/category-service.js'
 import type { ProductService } from '../services/product-service.js'
+import {
+  enhanceSource,
+  enhanceSystem,
+  enhanceWarnings,
+  type EnhanceField,
+} from '../roles/enhance.js'
+import { enrichmentRequest, hasSource } from '../roles/product-facts.js'
 import { answerAsOf, answerHistory, atOf } from '../history/http.js'
 import type { HistoryReader, HistorySubject } from '../history/read.js'
 import { ok, fail, renderError } from './envelope.js'
@@ -15,7 +24,11 @@ export interface RegisterAdminProductsRoutesDeps {
   product: ProductService
   ai: AiAdapter | null
   history: HistoryReader
+  category: Pick<CategoryService, 'list'>
 }
+
+/** A name alone is nothing to write these from; a title or an alt text needs only the name. */
+const NEEDS_FACTS: readonly EnhanceField[] = ['description', 'seoDescription']
 
 async function orNull<T>(found: Promise<T>): Promise<T | null> {
   try {
@@ -232,10 +245,7 @@ export function registerAdminProductsRoutes(
         const id = ctx.params.id
         if (!id) return fail('admin.invalid', 'id required', 400)
         const body = ctx.body as
-          | {
-              field?: 'description' | 'alt' | 'title' | 'seoDescription'
-              context?: Record<string, string>
-            }
+          | { field?: EnhanceField; context?: Record<string, string> }
           | undefined
         if (!body?.field) return fail('admin.invalid', 'field required', 400)
         const validFields = ['description', 'alt', 'title', 'seoDescription']
@@ -245,28 +255,38 @@ export function registerAdminProductsRoutes(
         if (!deps.ai) {
           return fail('admin.unavailable', 'AI adapter not configured', 503)
         }
+        const stored = await orNull(product.getById(id))
+        if (stored === null) return notFound(id)()
 
-        const context = body.context ?? {}
-        let prompt: string
-        switch (body.field) {
-          case 'description':
-            prompt = `Write a compelling product description for: ${context['name'] ?? 'this product'}. Current description: ${context['current'] ?? '(empty)'}. Keep it under 200 words, engaging, and highlight key benefits.`
-            break
-          case 'seoDescription':
-            prompt = `Write an SEO meta description (under 155 chars) for product: ${context['name'] ?? 'this product'}`
-            break
-          case 'title':
-            prompt = `Write an SEO title tag (under 60 chars) for product: ${context['name'] ?? 'this product'}`
-            break
-          case 'alt':
-            prompt = `Write alt text for a product image of: ${context['name'] ?? 'this product'}. Keep it under 100 chars, descriptive.`
-            break
-          default:
-            return fail('admin.invalid', 'unknown field', 400)
+        const names = new Map((await deps.category.list()).map((c) => [c.id, c.name]))
+        const source = enhanceSource(
+          stored,
+          body.context ?? {},
+          stored.categoryIds.flatMap((c) => names.get(c) ?? []),
+        )
+        if (NEEDS_FACTS.includes(body.field) && !hasSource(source)) {
+          return fail(
+            'admin.enhance_no_facts',
+            'There is nothing to write from yet: add a description, options or attributes first',
+            422,
+          )
         }
 
-        const suggestion = await deps.ai.complete(prompt, { maxTokens: 300 })
-        return ok({ suggestion })
+        const reply = await deps.ai.chat([{ role: 'user', content: enrichmentRequest(source) }], {
+          system: enhanceSystem(body.field),
+          maxTokens: 1024,
+        })
+        if (reply.stopReason === 'refusal') {
+          return fail('admin.enhance_refused', 'The AI provider declined to write this text', 502)
+        }
+        if (reply.stopReason === 'max_tokens') {
+          return fail('admin.enhance_cut', 'The AI text was cut off before it ended', 502)
+        }
+        const suggestion = reply.text.trim()
+        if (suggestion === '') {
+          throw new AdapterError('unexpected_response', 'The AI provider answered with no text')
+        }
+        return ok({ suggestion, warnings: enhanceWarnings(body.field, suggestion, source) })
       } catch (err) {
         return renderError(err, ctx.logger)
       }

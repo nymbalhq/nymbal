@@ -49,7 +49,11 @@ export interface ReviewKey {
 export interface ReviewRepository extends StoreRepository {
   findById(tx: ReadTx, id: string): Promise<Review | null>
   /** The customer's review of the product, whatever its moderation status. */
-  findByProductAndCustomer(tx: ReadTx, productId: string, customerId: string): Promise<Review | null>
+  findByProductAndCustomer(
+    tx: ReadTx,
+    productId: string,
+    customerId: string,
+  ): Promise<Review | null>
   /**
    * Holds the (product, customer) pair until the transaction ends, so a find then insert for it runs one at a time:
    * a Postgres advisory lock; on SQLite the open `BEGIN IMMEDIATE` transaction already holds every write.
@@ -230,7 +234,10 @@ export function createReviewRepository(store: CommandStore): ReviewRepository {
           .map((r) => r.id)
       }
       const t = postgresSchema.reviews
-      const rows = await postgresDb(tx).select({ id: t.id }).from(t).where(gte(t.submittedAt, since))
+      const rows = await postgresDb(tx)
+        .select({ id: t.id })
+        .from(t)
+        .where(gte(t.submittedAt, since))
       return rows.map((r) => r.id)
     },
     async setModerationStatus(tx, id, status, moderatedBy, moderatedAt) {

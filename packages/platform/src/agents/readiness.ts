@@ -55,7 +55,12 @@ function customerFieldsText(agents: NymbalConfig['agents']): string {
 function acpText(acp: NymbalConfig['agents']['acp']): { text: string; refused: boolean } {
   if (!acp.enabled) return { text: 'acp off', refused: false }
   try {
-    return { text: `acp keys: ${acpKeys(acp).map((k) => k.name).join(', ')}`, refused: false }
+    return {
+      text: `acp keys: ${acpKeys(acp)
+        .map((k) => k.name)
+        .join(', ')}`,
+      refused: false,
+    }
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error
     return { text: error.message, refused: true }

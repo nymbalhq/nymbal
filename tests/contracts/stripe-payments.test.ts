@@ -13,6 +13,7 @@ import {
   startStripeFake,
   type StripeFake,
 } from '../fixtures/stripe-api/server.mjs'
+import { closedPort } from '../support/ports'
 
 const SECRET_KEY = 'sk_test_mock'
 const WEBHOOK_SECRET = 'whsec_test_mock'
@@ -20,20 +21,12 @@ const WEBHOOK_SECRET = 'whsec_test_mock'
 // The offline Stripe API (tests/fixtures/stripe-api/server.mjs), on loopback: what the adapter calls, as Stripe answers.
 let fake: StripeFake
 let port = 0
-let closedPort = 0
+let deadPort = 0
 
 beforeAll(async () => {
   fake = await startStripeFake({ host: '127.0.0.1', secretKey: SECRET_KEY })
   port = fake.port
-
-  // Reserve and release a second ephemeral port so the "provider down" tests
-  // have an address that refuses connections.
-  const throwaway = createServer()
-  throwaway.listen(0, '127.0.0.1')
-  await once(throwaway, 'listening')
-  closedPort = (throwaway.address() as AddressInfo).port
-  throwaway.close()
-  await once(throwaway, 'close')
+  deadPort = await closedPort()
 })
 
 afterAll(async () => {
@@ -66,7 +59,7 @@ runPaymentsContract('stripe', buildAdapter, {
         secretKey: SECRET_KEY,
         webhookSecret: WEBHOOK_SECRET,
         host: '127.0.0.1',
-        port: closedPort,
+        port: deadPort,
         protocol: 'http',
       },
     }),
@@ -168,7 +161,7 @@ describe('Stripe payments adapter against the mock Stripe API', () => {
         secretKey: SECRET_KEY,
         webhookSecret: WEBHOOK_SECRET,
         host: '127.0.0.1',
-        port: closedPort,
+        port: deadPort,
         protocol: 'http',
       },
     })
@@ -184,7 +177,7 @@ describe('Stripe payments adapter against the mock Stripe API', () => {
         secretKey: SECRET_KEY,
         webhookSecret: WEBHOOK_SECRET,
         host: '127.0.0.1',
-        port: closedPort,
+        port: deadPort,
         protocol: 'http',
       },
     })
@@ -464,7 +457,7 @@ describe('AC-8: chargeSavedCard against the offline Stripe', () => {
     const forbidden = await charge(stripeOn(keyed.port, RESTRICTED_KEY), 'pm_card_visa')
     const serverError = await charge(stripeOn(port), 'pm_fake_api_error')
     const rateLimited = await charge(stripeOn(port), 'pm_fake_rate_limited')
-    const down = await charge(stripeOn(closedPort), 'pm_card_visa')
+    const down = await charge(stripeOn(deadPort), 'pm_card_visa')
 
     expect(
       Object.fromEntries(

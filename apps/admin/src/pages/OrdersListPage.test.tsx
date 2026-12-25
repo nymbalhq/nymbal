@@ -12,8 +12,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const FILTER = 'admin-orders-payment-filter'
 
 const paid = { ...orderIn('shipped', { id: 'paid', orderNumber: 'NYM-PAID' }) }
-const partly = { ...orderIn('confirmed', { id: 'part', orderNumber: 'NYM-PART', refundedMinor: 1000 }) }
-const whole = { ...orderIn('confirmed', { id: 'all', orderNumber: 'NYM-ALL', refundedMinor: 2500 }) }
+const partly = {
+  ...orderIn('confirmed', { id: 'part', orderNumber: 'NYM-PART', refundedMinor: 1000 }),
+}
+const whole = {
+  ...orderIn('confirmed', { id: 'all', orderNumber: 'NYM-ALL', refundedMinor: 2500 }),
+}
 const ALL = [paid, partly, whole]
 
 function stub() {
@@ -28,7 +32,9 @@ function stub() {
     const payment = url.searchParams.get('payment')
     queries.push({ status, payment })
     const rows = ALL.filter(
-      (o) => (status === null || o.status === status) && (payment === null || o.payment.state === payment),
+      (o) =>
+        (status === null || o.status === status) &&
+        (payment === null || o.payment.state === payment),
     )
     return json({ data: rows, meta: { total: rows.length } })
   })
@@ -65,7 +71,15 @@ describe('the admin order list’s filters', () => {
     renderWithProviders(<OrdersListPage />)
     await screen.findByTestId('admin-orders-row-NYM-PAID')
     const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim())
-    const expected = ['All', 'Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+    const expected = [
+      'All',
+      'Pending',
+      'Confirmed',
+      'Processing',
+      'Shipped',
+      'Delivered',
+      'Cancelled',
+    ]
     expect(labels.filter((l) => expected.includes(l ?? ''))).toEqual(expected)
     expect(labels.filter((l) => l === 'Refunded' || l === 'Partially refunded')).toEqual([])
   })
@@ -84,7 +98,9 @@ describe('the admin order list’s filters', () => {
     expect(queries.at(-1)).toEqual({ status: null, payment: 'refunded' })
 
     await user.click(within(document.body).getByRole('button', { name: 'Confirmed' }))
-    await waitFor(() => expect(queries.at(-1)).toEqual({ status: 'confirmed', payment: 'refunded' }))
+    await waitFor(() =>
+      expect(queries.at(-1)).toEqual({ status: 'confirmed', payment: 'refunded' }),
+    )
     expect(shownRows()).toEqual(['NYM-ALL'])
   })
 })

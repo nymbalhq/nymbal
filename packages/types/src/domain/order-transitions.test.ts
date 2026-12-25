@@ -72,7 +72,9 @@ describe('AC-1: the status table is fulfilment only', () => {
           walk.push(row![pick % row!.length]!)
         }
         for (let i = 1; i < walk.length; i += 1) {
-          expect(STATUSES, `${walk.join(' → ')}: a move out of the fulfilment order`).toContain(walk[i])
+          expect(STATUSES, `${walk.join(' → ')}: a move out of the fulfilment order`).toContain(
+            walk[i],
+          )
           expect(RANK[walk[i]!]!, walk.join(' → ')).toBeGreaterThan(RANK[walk[i - 1]!]!)
         }
         expect(new Set(walk).size, walk.join(' → ')).toBe(walk.length)

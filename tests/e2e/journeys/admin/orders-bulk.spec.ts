@@ -141,9 +141,9 @@ test.describe('The order list’s bulk actions', () => {
     await page.getByTestId('admin-orders-bulk-process').click()
     const summary = page.getByTestId('admin-orders-bulk-summary')
     await expect(summary).toHaveText(/^\D*2\D+1\D*$/)
-    await expect(page.getByTestId(`admin-orders-bulk-skipped-${pending.orderNumber}`)).toContainText(
-      pending.orderNumber,
-    )
+    await expect(
+      page.getByTestId(`admin-orders-bulk-skipped-${pending.orderNumber}`),
+    ).toContainText(pending.orderNumber)
 
     await page.getByTestId('admin-orders-bulk-submit').click()
     await expect(page.getByTestId('admin-orders-bulk-result')).toBeVisible({ timeout: 15_000 })
@@ -173,7 +173,10 @@ test.describe('The order list’s bulk actions', () => {
   }) => {
     test.setTimeout(120_000)
     const token = await adminToken(request)
-    const cancelled = [await placeHoldingStock(request, token, 2), await placeHoldingStock(request, token, 1)]
+    const cancelled = [
+      await placeHoldingStock(request, token, 2),
+      await placeHoldingStock(request, token, 1),
+    ]
     const paid = await place(request, token, 'paid')
     const paidBefore = await readOrder(request, token, paid.orderNumber)
 

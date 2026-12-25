@@ -1,4 +1,5 @@
 import type { DenormalisedProduct } from '@nymbalhq/sdk'
+import type { Category } from '@nymbalhq/types'
 import { descriptionText } from '@nymbalhq/web-components/ssr'
 
 export { descriptionText, serializeJsonLd } from '@nymbalhq/web-components/ssr'
@@ -22,6 +23,32 @@ export function productHead(
         : descriptionText(product.shortDescription || product.description),
     absolute,
   }
+}
+
+/**
+ * The category page's <title> and meta description: a set SEO title is the whole title, with no store suffix; the
+ * description is the first that is not blank of the SEO description, the description and a line of the store's own.
+ */
+export function categoryHead(
+  category: Pick<Category, 'name' | 'description' | 'seoTitle' | 'seoDescription'>,
+): { title: string; description: string; absolute: boolean } {
+  const absolute = category.seoTitle.trim() !== ''
+  return {
+    title: absolute ? category.seoTitle : `${category.name} | Nymbal`,
+    description:
+      [category.seoDescription, category.description].find((text) => text.trim() !== '') ??
+      `Browse ${category.name} products.`,
+    absolute,
+  }
+}
+
+/** A buying guide's paragraphs, trimmed: blocks of text between blank lines, a line of spaces counting as blank. */
+export function guideParagraphs(guide: string): string[] {
+  return guide
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== '')
 }
 
 export function productJsonLd(product: DenormalisedProduct, baseUrl: string) {

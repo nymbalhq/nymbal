@@ -205,6 +205,37 @@ describe('webhook outcomes', () => {
     expect(await paidFor(raw, started.orderId)).toEqual([])
   })
 
+  // Defect: the route settles a capture its payments adapter answered as not verified, so a forged one pays for an order.
+  it('a capture the payments adapter answers as not verified gets 400 webhook.invalid, leaves the order pending and no record; the same delivery verified then confirms it', async () => {
+    const seeded = await seedVariant(k, 3)
+    const started = await checkoutOf(k, seeded, 1)
+    const eventId = `evt_${randomUUID()}`
+    const request = stubPaymentWebhook({
+      paymentIntentId: started.paymentIntent.id,
+      amountMinor: started.totalMinor,
+      currency: started.currency,
+      eventId,
+    })
+    const { payments } = k.app.adapters
+    const parse = payments.parseWebhook.bind(payments)
+    payments.parseWebhook = async (body, signature) => ({
+      ...(await parse(body, signature)),
+      verified: false,
+    })
+    const forged = await deliver(served.baseUrl, request).finally(() => {
+      payments.parseWebhook = parse
+    })
+
+    expect([forged.status, forged.error?.code]).toEqual([400, 'webhook.invalid'])
+    expect(await orderStatus(raw, started.orderId)).toBe('pending')
+    expect(await processedCount(raw, eventId)).toBe(0)
+
+    const genuine = await deliver(served.baseUrl, request)
+
+    expect(genuine.data?.finalized).toBe(true)
+    expect(await orderStatus(raw, started.orderId)).toBe('confirmed')
+  })
+
   it("AC-7: a payment.failed webhook for an intent with an order publishes payment.failed with that order's id", async () => {
     const seeded = await seedVariant(k, 3)
     const started = await checkoutOf(k, seeded, 1)

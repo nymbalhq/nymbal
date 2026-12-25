@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { CONTENT_ROLE_FIELDS, nymbalConfigSchema } from './schema.js'
+import { CATEGORY_ROLE_FIELDS, CONTENT_ROLE_FIELDS, nymbalConfigSchema } from './schema.js'
 
 // `agents.roles.content` in nymbal.config.ts: off by default, bounded in what it may propose and spend, and refused at
 // load when it is switched on where it could never run (no AI provider, or the night shift off).
@@ -11,6 +11,8 @@ const DEFAULTS = {
   fields: ['seoTitle', 'seoDescription'],
   maxProducts: 20,
   maxTokensPerRun: 100_000,
+  categoryFields: ['seoTitle', 'seoDescription', 'guide'],
+  maxCategories: 5,
 }
 
 const ANTHROPIC = { provider: 'anthropic', config: { apiKey: 'k' } }
@@ -123,6 +125,39 @@ describe('AC-1: agents.roles.content config', () => {
         const role = roleOf(withRole({ maxTokensPerRun: n })) as { maxTokensPerRun: number } | null
         expect(role?.maxTokensPerRun ?? null).toBe(n >= 1000 ? n : null)
       }),
+    )
+  })
+
+  it('AC-1: categoryFields left out is all three and maxCategories 5; an empty list turns the category review off alone, a repeated field is kept once, and a field outside the three is refused at categoryFields', () => {
+    expect([...CATEGORY_ROLE_FIELDS]).toEqual(DEFAULTS.categoryFields)
+    expect(roleOf(withRole({ categoryFields: [] }))).toEqual({ ...DEFAULTS, categoryFields: [] })
+    expect(roleOf(withRole({ categoryFields: ['guide', 'seoTitle', 'guide'] }))).toEqual({
+      ...DEFAULTS,
+      categoryFields: ['guide', 'seoTitle'],
+    })
+    for (const field of ['description', 'name', 'slug']) {
+      expect(
+        refusedAt(
+          withRole({ categoryFields: ['seoTitle', field] }),
+          'agents.roles.content.categoryFields',
+        ),
+        field,
+      ).toBe(true)
+    }
+  })
+
+  it('AC-1: property: maxCategories loads exactly when it is a whole number from 1 to 20, and is otherwise refused at maxCategories', () => {
+    fc.assert(
+      fc.property(fc.oneof(fc.integer({ min: -2, max: 25 }), fc.constant(2.5)), (n) => {
+        const input = withRole({ maxCategories: n })
+        const role = roleOf(input) as { maxCategories: number } | null
+        const loads = Number.isInteger(n) && n >= 1 && n <= 20
+        expect([
+          role?.maxCategories ?? null,
+          refusedAt(input, 'agents.roles.content.maxCategories'),
+        ]).toEqual(loads ? [n, false] : [null, true])
+      }),
+      { examples: [[0], [1], [20], [21]] },
     )
   })
 

@@ -1,6 +1,7 @@
 import {
   NotFoundError,
   PREVIEWED_COMMANDS,
+  type Category,
   type Order,
   type ProductSnapshot,
   type ProposalChange,
@@ -23,6 +24,7 @@ export interface PreviewReads {
   variant(id: string): Promise<{ variant: Variant; productName: string } | null>
   /** An order by id, else by number. */
   order(idOrNumber: string): Promise<Order | null>
+  category(id: string): Promise<Category | null>
 }
 
 /** A product update's body fields, in the schema's order, with what the admin reads each as. */
@@ -32,6 +34,7 @@ const SCALARS = [
   ['shortDescription', 'Short description'],
   ['status', 'Status'],
   ['type', 'Type'],
+  ['taxCode', 'Tax code'],
   ['seoTitle', 'SEO title'],
   ['seoDescription', 'SEO description'],
   ['brand', 'Brand'],
@@ -40,6 +43,17 @@ const COLLECTIONS = [
   ['media', 'Media'],
   ['metadata', 'Metadata'],
   ['categoryIds', 'Categories'],
+] as const
+
+/** A category update's body fields, in the form's order; the parent is shown by name. */
+const CATEGORY_FIELDS = [
+  ['name', 'Name'],
+  ['description', 'Description'],
+  ['parentId', 'Parent'],
+  ['position', 'Position'],
+  ['seoTitle', 'SEO title'],
+  ['seoDescription', 'SEO description'],
+  ['guide', 'Buying guide'],
 ] as const
 
 type Rec = Record<string, unknown>
@@ -88,12 +102,14 @@ function productChanges(product: ProductSnapshot, args: Rec): ProposalChange[] {
       })
       continue
     }
-    changes.push({
-      label: `Price of ${variant.name}`,
-      kind: 'money',
-      current: variant.priceMinor,
-      proposed: valueOf(entry['priceMinor']),
-    })
+    if ('priceMinor' in entry) {
+      changes.push({
+        label: `Price of ${variant.name}`,
+        kind: 'money',
+        current: variant.priceMinor,
+        proposed: valueOf(entry['priceMinor']),
+      })
+    }
     if ('compareAtPriceMinor' in entry) {
       changes.push({
         label: `Compare-at price of ${variant.name}`,
@@ -111,6 +127,37 @@ function productChanges(product: ProductSnapshot, args: Rec): ProposalChange[] {
         proposed: valueOf(entry['gtin']) || null,
       })
     }
+    if ('weightGrams' in entry) {
+      changes.push({
+        label: `Weight of ${variant.name} (g)`,
+        kind: 'value',
+        current: variant.weightGrams,
+        proposed: valueOf(entry['weightGrams']),
+      })
+    }
+  }
+  return changes
+}
+
+async function categoryChanges(
+  category: Category,
+  args: Rec,
+  reads: PreviewReads,
+): Promise<ProposalChange[]> {
+  const now = category as unknown as Rec
+  /** A parent by name, null for the top level, its id when it names no category. */
+  const parentOf = async (id: unknown): Promise<string | null> => {
+    if (typeof id !== 'string') return null
+    return (await reads.category(id))?.name ?? id
+  }
+  const changes: ProposalChange[] = []
+  for (const [key, label] of CATEGORY_FIELDS) {
+    if (!(key in args)) continue
+    const [current, proposed] =
+      key === 'parentId'
+        ? [await parentOf(now[key]), await parentOf(args[key])]
+        : [valueOf(now[key]), valueOf(args[key])]
+    changes.push({ label, kind: 'value', current, proposed })
   }
   return changes
 }
@@ -134,6 +181,15 @@ export async function previewOf(
     return {
       target: { kind: 'product', id: product.id, label: product.name },
       changes: productChanges(product, args),
+      currency: reads.currency,
+    }
+  }
+  if (view.command === 'category.update') {
+    const category = await reads.category(named('id'))
+    if (category === null) return missing(reads.currency)
+    return {
+      target: { kind: 'category', id: category.id, label: category.name },
+      changes: await categoryChanges(category, args, reads),
       currency: reads.currency,
     }
   }
@@ -185,7 +241,7 @@ async function orNull<T>(found: Promise<T>): Promise<T | null> {
 /** The preview's reads over the store's own services and repositories. */
 export function storePreviewReads(deps: {
   product: Pick<ProductService, 'getById' | 'getBySlug'>
-  repos: Pick<Repositories, 'product' | 'variant' | 'order'>
+  repos: Pick<Repositories, 'product' | 'variant' | 'order' | 'category'>
   currency: string
 }): PreviewReads {
   const { product, repos, currency } = deps
@@ -209,5 +265,6 @@ export function storePreviewReads(deps: {
           (await repos.order.findById(tx, idOrNumber)) ??
           (await repos.order.findByOrderNumber(tx, idOrNumber)),
       ),
+    category: (id) => repos.category.store.read((tx) => repos.category.findById(tx, id)),
   }
 }

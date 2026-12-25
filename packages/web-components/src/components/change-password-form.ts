@@ -29,7 +29,7 @@ export class NymbalChangePasswordForm extends NymbalFormElement {
   protected override render() {
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="change-password-form" @submit=${this.onSubmit}>
+      <form part="form" method="post" data-testid="change-password-form" @submit=${this.onSubmit}>
         ${renderField({
           id: 'change-current',
           name: 'currentPassword',

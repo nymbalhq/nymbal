@@ -1,6 +1,12 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { paymentState, type NymbalEvent, type Order, type OrderStatus, type PaymentState } from '@nymbalhq/types'
+import {
+  paymentState,
+  type NymbalEvent,
+  type Order,
+  type OrderStatus,
+  type PaymentState,
+} from '@nymbalhq/types'
 import type { LoggedEvent } from '../repositories/event-log.js'
 import { foldHistory } from './fold.js'
 import type { OrderAsOf } from './views.js'
@@ -127,7 +133,12 @@ const movesFrom = (status: OrderStatus, payment: PaymentState): OrderStatus[] =>
 describe('AC-9: the history fold reads refunds as money', () => {
   type Op = { kind: 'partial'; percent: number } | { kind: 'full' } | { kind: 'move'; pick: number }
   const op: fc.Arbitrary<Op> = fc.oneof(
-    { weight: 3, arbitrary: fc.integer({ min: 1, max: 40 }).map((percent): Op => ({ kind: 'partial', percent })) },
+    {
+      weight: 3,
+      arbitrary: fc
+        .integer({ min: 1, max: 40 })
+        .map((percent): Op => ({ kind: 'partial', percent })),
+    },
     { weight: 3, arbitrary: fc.nat({ max: 5 }).map((pick): Op => ({ kind: 'move', pick })) },
     { weight: 1, arbitrary: fc.constant<Op>({ kind: 'full' }) },
   )

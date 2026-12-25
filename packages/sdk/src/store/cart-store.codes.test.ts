@@ -232,7 +232,9 @@ describe('AC-3: a refused code call says why and keeps the cart', () => {
             errorCode: refusal.code,
           })
           expect(fromApi(store)).toEqual(before)
-          expect(store.getState().itemCount).toBe(loaded.items.reduce((n: number, l: CartItem) => n + l.qty, 0))
+          expect(store.getState().itemCount).toBe(
+            loaded.items.reduce((n: number, l: CartItem) => n + l.qty, 0),
+          )
 
           await store.load()
           expect({ error: store.getState().error, errorCode: store.getState().errorCode }).toEqual({

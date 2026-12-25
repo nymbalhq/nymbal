@@ -93,12 +93,8 @@ export async function logEvents(
 export async function resetReports(k: Pick<Kernel, 'app' | 'dialect' | 'target'>): Promise<void> {
   await clearReports(k)
   const types = ROLLUP_EVENT_TYPES.map(() => '?').join(', ')
-  await writeRaw(k.dialect, k.target, `DELETE FROM events WHERE type IN (${types})`, [
-    ...ROLLUP_EVENT_TYPES,
-  ])
-  await writeRaw(k.dialect, k.target, 'DELETE FROM processed_events WHERE handler_name = ?', [
-    REPORT_HANDLER,
-  ])
+  await writeRaw(k, `DELETE FROM events WHERE type IN (${types})`, [...ROLLUP_EVENT_TYPES])
+  await writeRaw(k, 'DELETE FROM processed_events WHERE handler_name = ?', [REPORT_HANDLER])
 }
 
 const asDate = (value: unknown): Date =>

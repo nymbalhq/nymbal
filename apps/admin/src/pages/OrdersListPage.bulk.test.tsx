@@ -121,7 +121,10 @@ afterEach(() => {
 
 describe('the admin order list’s bulk actions', () => {
   it('AC-7: a selected row the status filter hides leaves the bar’s count, and a submit sends nothing for it', async () => {
-    const { writes } = fakeListApi([unpaid('confirmed', 'NYM-HIDDEN'), rowIn('pending', 'NYM-SHOWN')])
+    const { writes } = fakeListApi([
+      unpaid('confirmed', 'NYM-HIDDEN'),
+      rowIn('pending', 'NYM-SHOWN'),
+    ])
     const user = userEvent.setup()
     renderWithProviders(<OrdersListPage />)
     await select(user, ['NYM-HIDDEN', 'NYM-SHOWN'])
@@ -238,7 +241,10 @@ describe('the admin order list’s bulk actions', () => {
   })
 
   it('AC-10: with nothing eligible Submit is disabled and pressing it sends nothing', async () => {
-    const { writes } = fakeListApi([rowIn('confirmed', 'NYM-PAID'), unpaid('delivered', 'NYM-DONE')])
+    const { writes } = fakeListApi([
+      rowIn('confirmed', 'NYM-PAID'),
+      unpaid('delivered', 'NYM-DONE'),
+    ])
     const user = userEvent.setup()
     renderWithProviders(<OrdersListPage />)
     await select(user, ['NYM-PAID', 'NYM-DONE'])
@@ -254,7 +260,8 @@ describe('the admin order list’s bulk actions', () => {
     const message = 'Order NYM-REFUSED is paid: refund it instead'
     const { writes } = fakeListApi(
       [rowIn('pending', 'NYM-DONE'), rowIn('pending', 'NYM-REFUSED')],
-      (path) => (path === route('NYM-REFUSED', 'cancel') ? refusal(409, 'order.paid', message) : accepted),
+      (path) =>
+        path === route('NYM-REFUSED', 'cancel') ? refusal(409, 'order.paid', message) : accepted,
     )
     const user = userEvent.setup()
     renderWithProviders(<OrdersListPage />)

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { EVT_PROPOSAL_APPLIED, EVT_PROPOSAL_FAILED, type OrderRefundStatus } from '@nymbalhq/types'
+import {
+  EVT_PROPOSAL_APPLIED,
+  EVT_PROPOSAL_FAILED,
+  type OrderRefundStatus,
+  type ProposalDecider,
+} from '@nymbalhq/types'
 import { auditRows } from '../audit.js'
 import { checkoutOf, createKernel, seedVariant, type Dialect, type Kernel } from '../kernel.js'
 import { storedMoney, storedRefunds } from '../money.js'
@@ -295,19 +300,79 @@ export function stuckProposalsSuite(dialect: Dialect, fresh: FreshDatabase): voi
       expect((await read(onlyUnderRule.id)).outcomeCode).toBe(INTERRUPTED_CODE)
     })
 
-    it('AC-6: a row carrying the agent’s own idempotency key is looked up under that key, not proposal:<id>', async () => {
-      const keyed = await seed({ command: 'product.update', idempotencyKey: `agent-${randomUUID()}` })
-      await entry(keyed)
-      const underDerivedKey = await seed({
-        command: 'product.update',
-        idempotencyKey: `agent-${randomUUID()}`,
+    describe('AC-5: a keyed row settles by the key its run used', () => {
+      const PROVIDER_COMMANDS = ['order.refund', 'order.markPaid'] as const
+      const commands = fc.oneof(
+        fc.constantFrom(...ADMIN_COMMANDS),
+        fc.constantFrom(...PROVIDER_COMMANDS),
+      )
+      const statuses = fc.constantFrom(200, 201, 204)
+      const agentKey = () => `agent-${randomUUID()}`
+
+      it("AC-5: property: approved by another admin, a row settles applied by that admin's entry under proposal:<id>, and that admin's own write under the row's key proves nothing: an admin command reads interrupted, a money command Outcome unknown", async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            commands,
+            fc.constantFrom(PROPOSER, null),
+            statuses,
+            async (command, proposerId, responseStatus) => {
+              const ran = await seed({ command, proposerId, idempotencyKey: agentKey() })
+              await entry(ran, { idempotencyKey: `proposal:${ran.id}`, responseStatus })
+              const neverRan = await seed({ command, proposerId, idempotencyKey: agentKey() })
+              await entry(neverRan, {
+                idempotencyKey: neverRan.idempotencyKey,
+                correlationId: randomUUID(),
+                responseStatus,
+              })
+
+              await sweeper().tick()
+
+              const [settled, unproven] = [await read(ran.id), await read(neverRan.id)]
+              const movesMoney = PROVIDER_COMMANDS.some((one) => one === command)
+              expect([unproven.status, unproven.outcomeCode]).toEqual([
+                'failed',
+                movesMoney ? UNKNOWN_CODE : INTERRUPTED_CODE,
+              ])
+              expect([settled.status, settled.outcomeStatus]).toEqual(['applied', responseStatus])
+            },
+          ),
+          {
+            numRuns: 10,
+            examples: [
+              ['inventory.adjust', PROPOSER, 200],
+              ['order.refund', PROPOSER, 200],
+            ],
+          },
+        )
       })
-      await entry(underDerivedKey, { idempotencyKey: `proposal:${underDerivedKey.id}` })
 
-      await sweeper().tick()
+      it("AC-5: property: approved by its proposer or by a policy, a row settles applied by its proposer's entry under its own key", async () => {
+        await fc.assert(
+          fc.asyncProperty(
+            commands,
+            fc.constantFrom<ProposalDecider>(
+              { kind: 'admin', id: PROPOSER },
+              { kind: 'policy', rule: 'agents.mcp.writes' },
+              { kind: 'policy', rule: 'agents.autoApprove' },
+            ),
+            statuses,
+            async (command, decider, responseStatus) => {
+              const row = await seed({ command, decider, idempotencyKey: agentKey() })
+              await entry(row, {
+                actorId: PROPOSER,
+                idempotencyKey: row.idempotencyKey,
+                responseStatus,
+              })
 
-      expect((await read(keyed.id)).status).toBe('applied')
-      expect((await read(underDerivedKey.id)).outcomeCode).toBe(INTERRUPTED_CODE)
+              await sweeper().tick()
+
+              const settled = await read(row.id)
+              expect([settled.status, settled.outcomeStatus]).toEqual(['applied', responseStatus])
+            },
+          ),
+          { numRuns: 10 },
+        )
+      })
     })
 
     it('AC-7: property: a row settles only when decided strictly before the bound; at the cutoff or younger, or pending, rejected, applied or failed however old, it is untouched, and a second tick changes nothing', async () => {

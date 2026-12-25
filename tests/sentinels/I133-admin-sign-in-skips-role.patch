@@ -1,0 +1,19 @@
+# id: I133
+# kind: injected
+# defect: signing in to the admin no longer checks the admin role, so a storefront customer's right password opens the admin
+# where: apps/admin/src/hooks/useAuth.ts:38
+# killed-by: apps/admin/src/hooks/useAuth.test.tsx (a customer who is no admin is told why and holds no token)
+# suite: pnpm vitest run --project admin apps/admin/src/hooks/useAuth.test.tsx
+diff --git a/apps/admin/src/hooks/useAuth.ts b/apps/admin/src/hooks/useAuth.ts
+--- a/apps/admin/src/hooks/useAuth.ts
++++ b/apps/admin/src/hooks/useAuth.ts
+@@ -35,9 +35,6 @@ export function useAuth() {
+       }
+ 
+       const { accessToken, customer } = data.data
+-      if (!customer.roles.includes('admin')) {
+-        throw new Error('Not authorized: admin role required')
+-      }
+ 
+       setToken(accessToken)
+       await queryClient.invalidateQueries({ queryKey: ['me'] })

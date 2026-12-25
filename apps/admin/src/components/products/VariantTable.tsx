@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,16 +12,33 @@ import {
 } from '@/components/ui/select'
 import { parseMoney, toMoneyInput } from '@/lib/money'
 import { tid } from '@/lib/testid'
+import { parseWeight, type UnreadEntry } from '@/lib/variant-entry'
 import type { Variant } from '@nymbalhq/types'
+
+export interface VariantEdit {
+  id: string
+  /** The fields set. */
+  fields: Partial<Variant>
+  /**
+   * The price or weight box still being typed in: each such edit replaces the one before it, until `onTyped`. No
+   * fields means the text cannot be read now, and the value from before the typing stands.
+   */
+  typing?: UnreadEntry['field']
+  /** With `typing`: the text now in the box when it cannot be read. An emptied price is not one. */
+  unread?: UnreadEntry
+}
 
 interface VariantTableProps {
   productId: string
   variants: Variant[]
-  onChange: (variants: Variant[]) => void
+  /** The rows after a change and, for an edit of one variant, that edit. */
+  onChange: (variants: Variant[], edit?: VariantEdit) => void
+  /** The price or weight being typed was left: its last `onChange` stands. */
+  onTyped?: () => void
   currency: string
   /**
-   * An existing product's save keeps only price and GTIN: SKU, name, stock and status read as text (stock links to the
-   * variant in Inventory), and rows are neither added nor removed.
+   * An existing product's save keeps only price, GTIN and weight: SKU, name, stock and status read as text (stock
+   * links to the variant in Inventory), and rows are neither added nor removed.
    */
   existing?: boolean
 }
@@ -45,55 +62,89 @@ function createEmptyVariant(productId: string): Variant {
   }
 }
 
-interface EditableVariant extends Variant {
-  _priceDisplay: string
+/** The price or weight field being typed in: its text shows as typed until the field is left. */
+interface Typing {
+  id: string
+  field: 'price' | 'weight'
+  text: string
+  /** The row's price and weight from before the typing. */
+  before: Pick<Variant, 'priceMinor' | 'weightGrams'>
 }
+
+const toWeightInput = (grams: number | null): string => (grams === null ? '' : String(grams))
 
 export function VariantTable({
   productId,
   variants,
   onChange,
+  onTyped,
   currency,
   existing = false,
 }: VariantTableProps) {
-  const [editing, setEditing] = useState<EditableVariant[]>(
-    variants.map((v) => ({
-      ...v,
-      _priceDisplay: toMoneyInput(v.priceMinor, currency),
-    })),
-  )
-
-  const updateVariant = (id: string, field: keyof Variant | '_priceDisplay', value: unknown) => {
-    setEditing((prev) => {
-      const updated = prev.map((v) => {
-        if (v.id !== id) return v
-        if (field === '_priceDisplay') {
-          const price = parseMoney(value as string, currency)
-          return { ...v, _priceDisplay: value as string, priceMinor: price ?? v.priceMinor }
-        }
-        return { ...v, [field]: value }
-      })
-      onChange(updated.map(({ _priceDisplay: _, ...rest }) => rest))
-      return updated
-    })
+  const [rows, setRows] = useState(variants)
+  const [seen, setSeen] = useState(variants)
+  const [typing, setTyping] = useState<Typing | null>(null)
+  // New variants from the form (one changed elsewhere, or an edit handed back) replace the rows, never the typed text.
+  if (variants !== seen) {
+    setSeen(variants)
+    setRows(variants)
   }
 
-  const addVariant = () => {
-    const empty = createEmptyVariant(productId)
-    const next = [...editing, { ...empty, _priceDisplay: toMoneyInput(empty.priceMinor, currency) }]
-    setEditing(next)
-    onChange(next.map(({ _priceDisplay: _, ...rest }) => rest))
+  const change = (next: Variant[], edit?: VariantEdit) => {
+    setRows(next)
+    onChange(next, edit)
   }
 
-  const removeVariant = (id: string) => {
-    const next = editing.filter((v) => v.id !== id)
-    setEditing(next)
-    onChange(next.map(({ _priceDisplay: _, ...rest }) => rest))
+  const updateVariant = (id: string, fields: Partial<Variant>) =>
+    change(
+      rows.map((v) => (v.id === id ? { ...v, ...fields } : v)),
+      { id, fields },
+    )
+
+  const leave = () => {
+    setTyping(null)
+    onTyped?.()
   }
+
+  /** Text that cannot be read puts back the value from before the typing, not one read on the way to it. */
+  const type = (variant: Variant, field: Typing['field'], text: string) => {
+    const { id, priceMinor, weightGrams } = variant
+    const same = typing?.id === id && typing.field === field
+    if (typing && !same) leave()
+    const before = same ? typing.before : { priceMinor, weightGrams }
+    setTyping({ id, field, text, before })
+
+    const fields: Partial<Variant> = {}
+    if (field === 'price') {
+      const price = parseMoney(text, currency)
+      if (price !== null) fields.priceMinor = price
+    } else {
+      const grams = parseWeight(text)
+      if (grams !== undefined) fields.weightGrams = grams
+    }
+    const previous =
+      field === 'price' ? { priceMinor: before.priceMinor } : { weightGrams: before.weightGrams }
+    change(
+      rows.map((v) => (v.id === id ? { ...v, ...previous, ...fields } : v)),
+      {
+        id,
+        fields,
+        typing: field,
+        ...(Object.keys(fields).length === 0 && text.trim() !== '' && { unread: { field, text } }),
+      },
+    )
+  }
+
+  const shown = (id: string, field: Typing['field'], stored: string) =>
+    typing?.id === id && typing.field === field ? typing.text : stored
+
+  const addVariant = () => change([...rows, createEmptyVariant(productId)])
+
+  const removeVariant = (id: string) => change(rows.filter((v) => v.id !== id))
 
   return (
     <div className="space-y-2">
-      <div className="rounded-md border border-zinc-200 overflow-hidden">
+      <div className="rounded-md border border-zinc-200 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-zinc-50 border-b border-zinc-200">
             <tr>
@@ -110,6 +161,9 @@ export function VariantTable({
                 GTIN
               </th>
               <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-zinc-500">
+                Weight (g)
+              </th>
+              <th className="px-3 py-2 text-right text-xs font-medium uppercase tracking-wider text-zinc-500">
                 Stock
               </th>
               <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">
@@ -119,14 +173,14 @@ export function VariantTable({
             </tr>
           </thead>
           <tbody>
-            {editing.length === 0 && (
+            {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-sm text-zinc-400">
+                <td colSpan={8} className="px-3 py-6 text-center text-sm text-zinc-400">
                   {existing ? 'No variants.' : 'No variants yet. Add one below.'}
                 </td>
               </tr>
             )}
-            {editing.map((variant) => (
+            {rows.map((variant) => (
               <tr
                 key={variant.id}
                 className="border-b border-zinc-100 last:border-0"
@@ -138,7 +192,7 @@ export function VariantTable({
                   ) : (
                     <Input
                       value={variant.sku}
-                      onChange={(e) => updateVariant(variant.id, 'sku', e.target.value)}
+                      onChange={(e) => updateVariant(variant.id, { sku: e.target.value })}
                       placeholder="SKU-001"
                       className="h-7 font-mono text-xs w-28"
                     />
@@ -150,7 +204,7 @@ export function VariantTable({
                   ) : (
                     <Input
                       value={variant.name}
-                      onChange={(e) => updateVariant(variant.id, 'name', e.target.value)}
+                      onChange={(e) => updateVariant(variant.id, { name: e.target.value })}
                       placeholder="Variant name"
                       className="h-7 text-xs"
                     />
@@ -160,16 +214,10 @@ export function VariantTable({
                   <div className="flex items-center justify-end gap-1">
                     <span className="text-xs text-zinc-400">{currency}</span>
                     <Input
-                      value={variant._priceDisplay}
-                      onChange={(e) => updateVariant(variant.id, '_priceDisplay', e.target.value)}
+                      value={shown(variant.id, 'price', toMoneyInput(variant.priceMinor, currency))}
+                      onChange={(e) => type(variant, 'price', e.target.value)}
                       data-testid={tid('product', 'variant-price', variant.id)}
-                      onBlur={() =>
-                        updateVariant(
-                          variant.id,
-                          '_priceDisplay',
-                          toMoneyInput(variant.priceMinor, currency),
-                        )
-                      }
+                      onBlur={leave}
                       className="h-7 w-20 text-right font-mono text-xs"
                     />
                   </div>
@@ -177,11 +225,23 @@ export function VariantTable({
                 <td className="px-3 py-2">
                   <Input
                     value={variant.gtin ?? ''}
-                    onChange={(e) => updateVariant(variant.id, 'gtin', e.target.value)}
+                    onChange={(e) => updateVariant(variant.id, { gtin: e.target.value })}
                     data-testid={tid('product', 'variant-gtin', variant.id)}
                     inputMode="numeric"
                     placeholder="UPC or EAN"
                     className="h-7 w-32 font-mono text-xs"
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Input
+                    type="text"
+                    value={shown(variant.id, 'weight', toWeightInput(variant.weightGrams))}
+                    onChange={(e) => type(variant, 'weight', e.target.value)}
+                    onBlur={leave}
+                    data-testid={tid('product', 'variant-weight', variant.id)}
+                    aria-label={`Weight of ${variant.name} in grams`}
+                    inputMode="numeric"
+                    className="h-7 w-20 ml-auto text-right font-mono text-xs"
                   />
                 </td>
                 <td className="px-3 py-2 text-right">
@@ -199,7 +259,7 @@ export function VariantTable({
                       type="number"
                       value={variant.stock}
                       onChange={(e) =>
-                        updateVariant(variant.id, 'stock', parseInt(e.target.value) || 0)
+                        updateVariant(variant.id, { stock: parseInt(e.target.value) || 0 })
                       }
                       className="h-7 w-16 text-right font-mono text-xs ml-auto"
                       min={0}
@@ -212,7 +272,9 @@ export function VariantTable({
                   ) : (
                     <Select
                       value={variant.status}
-                      onValueChange={(v) => updateVariant(variant.id, 'status', v)}
+                      onValueChange={(v) =>
+                        updateVariant(variant.id, { status: v as Variant['status'] })
+                      }
                     >
                       <SelectTrigger className="h-7 w-24 text-xs">
                         <SelectValue />
@@ -243,8 +305,8 @@ export function VariantTable({
 
       <div className="flex items-center justify-between pt-1">
         <p className="text-xs text-zinc-400">
-          {editing.length} variant{editing.length !== 1 ? 's' : ''}
-          {editing.length > 0 && <> · Total stock: {editing.reduce((a, v) => a + v.stock, 0)}</>}
+          {rows.length} variant{rows.length !== 1 ? 's' : ''}
+          {rows.length > 0 && <> · Total stock: {rows.reduce((a, v) => a + v.stock, 0)}</>}
         </p>
         {!existing && (
           <Button variant="outline" size="sm" onClick={addVariant} className="gap-1.5">

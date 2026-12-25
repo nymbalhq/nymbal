@@ -7,6 +7,7 @@ import type { Dialect } from '../kernel.js'
 import {
   anthropicBlock,
   cleanups,
+  describedProduct,
   newSecretsKey,
   openStore,
   putSetting,
@@ -27,7 +28,7 @@ import {
 // - Stripe, with no `secretKey` in config or env and a stub Stripe API (the adapter's host/port/protocol seam): the
 //   store boots, a PUT answers `restartRequired: true`, the running adapter is the same object and still unconfigured,
 //   and after createApp again the stub's first call carries the saved key.
-// - Anthropic, with the stub at the declared `baseUrl`: the product-enhance route reaches the stub with the saved key
+// - Anthropic, with the stub at the `baseUrl`: the product-enhance route reaches the stub with the saved key
 //   only after the restart.
 // - Env over Settings: with a row saved and STRIPE_SECRET_KEY then exported, the stub sees the env value (the declared
 //   env is honoured by the kernel, not only by a package that reads it).
@@ -125,15 +126,18 @@ export function settingsRestartSuite(
       expect(health.status).toBe('healthy')
     }, 60_000)
 
-    it('AC-3: Anthropic apiKey saved in Settings reaches the stub at the declared baseUrl through product enhance, only after a restart', async () => {
+    it('AC-3: Anthropic apiKey saved in Settings reaches the stub at the baseUrl through product enhance, only after a restart', async () => {
       const { stub, target } = await begin('anthropic')
       const commerce = { ai: anthropicBlock(stub) }
       const key = `sk-ant-settings-${randomUUID()}`
-      const enhance = (client: ApiClient) =>
-        client.call<{ suggestion: string }>('POST', `/api/admin/products/${randomUUID()}/enhance`, {
-          field: 'description',
-          context: { name: 'Settings Widget' },
-        })
+      const enhance = async (client: ApiClient) => {
+        const productId = await describedProduct(client)
+        return client.call<{ suggestion: string }>(
+          'POST',
+          `/api/admin/products/${productId}/enhance`,
+          { field: 'description', context: { name: 'Settings Widget' } },
+        )
+      }
 
       const first = await boot(target, commerce)
       const admin = await first.admin()

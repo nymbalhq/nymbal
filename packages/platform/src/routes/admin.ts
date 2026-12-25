@@ -18,6 +18,8 @@ import { registerAdminReviewsRoutes } from './admin-reviews.js'
 import { registerAdminPromotionsRoutes } from './admin-promotions.js'
 import { registerAdminCategoriesRoutes } from './admin-categories.js'
 import { registerAdminSettingsRoutes } from './admin-settings.js'
+import { registerAdminHeartbeatRoutes } from './admin-heartbeat.js'
+import type { Notifier } from '../notifications/notifier.js'
 import { createHistoryReader } from '../history/read.js'
 
 export interface RegisterAdminRoutesDeps {
@@ -27,6 +29,7 @@ export interface RegisterAdminRoutesDeps {
   adapters: AdapterRegistry
   publisher: EventPublisher
   settingsSlots: readonly DeclaredSlot[]
+  notifier: Notifier
 }
 
 export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRoutesDeps): void {
@@ -40,6 +43,7 @@ export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRou
   registerAdminMeRoute(adapter, { config })
   registerAdminDashboardRoute(adapter, { repos, config })
   registerAdminReportsRoute(adapter, { repos, config })
+  registerAdminHeartbeatRoutes(adapter, { config, repos, notifier: deps.notifier })
   registerAdminOrdersRoutes(adapter, {
     order: services.order,
     checkout: services.checkout,
@@ -52,6 +56,7 @@ export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRou
     product: services.product,
     ai: adapters.ai,
     history,
+    category: services.category,
   })
   registerAdminInventoryRoutes(adapter, {
     inventory: services.inventory,

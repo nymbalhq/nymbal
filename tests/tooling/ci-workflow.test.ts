@@ -447,7 +447,7 @@ function evaluate(source: string, ctx: Ctx): unknown {
   const equal = (a: unknown, b: unknown): boolean => {
     if ((a ?? null) === null || (b ?? null) === null) return (a ?? null) === (b ?? null)
     if (typeof a === 'string' && typeof b === 'string') return a.toLowerCase() === b.toLowerCase()
-    // GitHub coerces mismatched types to numbers: `matrix.shard == 1` holds for the matrix value 1.
+    // GitHub coerces mismatched types to numbers: `matrix.shard == 3` holds for the matrix value 3.
     if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b)
     return a === b
   }
@@ -1409,7 +1409,7 @@ describe('the nightly blocks on every job but the quarantine and every step but 
 })
 
 // The gate's tests step split over a matrix of shards: every shard runs the same tests call but for its `--shard`,
-// and shard 1 alone runs lint, typecheck and census trend besides, so each step runs once per push and every test
+// and shard 3 alone runs lint, typecheck and census trend besides, so each step runs once per push and every test
 // file in one shard.
 const SHARDED_JOB = 'gate-tests'
 
@@ -1487,7 +1487,7 @@ const bareCondition = (condition: string | undefined): string =>
   (condition ?? '').replace(/^\s*\$\{\{\s*|\s*\}\}\s*$/g, '').trim()
 
 describe('AC-3: the workflow splits the Gate job without dropping a step', () => {
-  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and shard 1 alone runs lint, typecheck and census trend', () => {
+  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and shard 3 alone runs lint, typecheck and census trend', () => {
     const ci = loadWorkflow(WORKFLOW)
     expect(Object.keys(ci.jobs), 'the single Gate job is gone').not.toContain('gate')
     const matrix = ci.jobs[SHARDED_JOB]?.strategy?.matrix?.['shard']
@@ -1529,8 +1529,15 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
       calls
         .filter((c) => !onlyOf(c.args).includes('tests'))
         .map((c) => `shard ${c.shard}: ${onlyOf(c.args).sort().join(',')}`),
-      'the lint, typecheck and census trend call runs in shard 1 alone',
-    ).toEqual(['shard 1: census trend,lint,typecheck'])
+      'the lint, typecheck and census trend call runs in shard 3 alone',
+    ).toEqual(['shard 3: census trend,lint,typecheck'])
+    const packageTypechecks = execute(ci, DEV_PUSH).filter((r) =>
+      /^pnpm -r --no-bail typecheck$/m.test(r.script),
+    )
+    expect(
+      packageTypechecks.map((r) => `${r.job} ${r.matrix.shard}`),
+      "every package's own typecheck script runs once per push",
+    ).toEqual([`${SHARDED_JOB} 3`])
     const runsPerStep: Record<string, number> = {}
     for (const c of calls)
       for (const step of onlyOf(c.args)) runsPerStep[step] = (runsPerStep[step] ?? 0) + 1
@@ -1540,6 +1547,21 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
       'census trend': 1,
       tests: count,
     })
+  })
+})
+
+// main receives only what a push to dev has judged, and its range is a whole release, which holds files from before
+// the check.
+describe('CI judges formatting on a push to dev alone', () => {
+  it.each([
+    { label: 'a push to dev', github: DEV_PUSH, format: 'on' },
+    { label: 'a push to main', github: MAIN_PUSH, format: 'off' },
+    { label: 'a dispatch on dev', github: DEV_DISPATCH, format: 'off' },
+  ])('$label runs lint once with GATE_FORMAT $format, and no other step carries it', (event) => {
+    const runs = execute(loadWorkflow(WORKFLOW), event.github)
+    const lints = runs.filter((run) => /--only "lint,/.test(run.script))
+    expect(lints.map((run) => run.env.GATE_FORMAT)).toEqual([event.format])
+    expect(runs.filter((run) => run.env.GATE_FORMAT !== undefined)).toEqual(lints)
   })
 })
 
@@ -1975,23 +1997,33 @@ describe('every job that drives a browser installs Chromium first, on a cache hi
 // runs in a scratch holding the job's Stryker config, its ratchet, and a fixture report where that config writes its
 // report. The other ratchet holds the file at 0, so a check aimed at it never fails.
 
+// The integration run is a job in two parts (a matrix), each part a run of its own.
+const INTEGRATION_JOB = {
+  job: 'mutation-integration',
+  config: 'stryker.integration.config.mjs',
+  ratchet: 'mutation-ratchet.integration.json',
+  other: 'mutation-ratchet.json',
+  stryker: /\bpnpm mutation:integration\b/,
+}
 const MUTATION_JOBS = [
   {
     job: 'mutation-full',
+    part: '',
+    label: 'mutation-full',
     config: 'stryker.config.mjs',
     ratchet: 'mutation-ratchet.json',
     other: 'mutation-ratchet.integration.json',
     stryker: /\bpnpm mutation --force\b/,
   },
-  {
-    job: 'mutation-integration',
-    config: 'stryker.integration.config.mjs',
-    ratchet: 'mutation-ratchet.integration.json',
-    other: 'mutation-ratchet.json',
-    stryker: /\bpnpm mutation:integration\b/,
-  },
+  ...['1', '2'].map((part) => ({
+    ...INTEGRATION_JOB,
+    part,
+    label: `mutation-integration part ${part}`,
+  })),
 ]
 type MutationJob = (typeof MUTATION_JOBS)[number]
+const runOf = (r: Executed, spec: MutationJob): boolean =>
+  r.job === spec.job && (r.matrix['part'] ?? '') === spec.part
 
 /** In both mutate sets; the fixture report scores it 50.00 (two of four mutants detected). */
 const SCORED = 'packages/platform/src/services/alert-service.ts'
@@ -2082,22 +2114,22 @@ describe('AC-6: each nightly mutation job fails on a file below its own ratchet'
       const below = SCORE + 0.01
       const outcomes = await Promise.all(
         MUTATION_JOBS.flatMap((spec) => {
-          const checks = executed.filter((r) => r.job === spec.job && RATCHET_CHECK.test(r.script))
+          const checks = executed.filter((r) => runOf(r, spec) && RATCHET_CHECK.test(r.script))
           if (checks.length !== 1) {
-            return [Promise.resolve(`${spec.job}: ${checks.length} ratchet check steps run`)]
+            return [Promise.resolve(`${spec.label}: ${checks.length} ratchet check steps run`)]
           }
           return [below, SCORE].map(async (entry) => {
             const { status, output } = await runCheck(checks[0]!, spec, entry)
             const names =
               entry > SCORE ? (output.includes(SCORED) ? ', names it' : ', unnamed') : ''
-            return `${spec.job} at ${entry.toFixed(2)}: exit ${status}${names}`
+            return `${spec.label} at ${entry.toFixed(2)}: exit ${status}${names}`
           })
         }),
       )
       expect(outcomes).toEqual(
         MUTATION_JOBS.flatMap((spec) => [
-          `${spec.job} at ${below.toFixed(2)}: exit 1, names it`,
-          `${spec.job} at ${SCORE.toFixed(2)}: exit 0`,
+          `${spec.label} at ${below.toFixed(2)}: exit 1, names it`,
+          `${spec.label} at ${SCORE.toFixed(2)}: exit 0`,
         ]),
       )
     },
@@ -2160,6 +2192,31 @@ describe('AC-6: each nightly mutation job fails on a file below its own ratchet'
     }
     expect(problems).toEqual([])
   })
+
+  it("the integration job's parts together mutate each file of its config's set exactly once", () => {
+    /** The config's mutate set as Node loads it with the env a run of the job sees. */
+    const mutateOf = (env: Record<string, string>): string[] => {
+      const url = pathToFileURL(join(REPO, INTEGRATION_JOB.config)).href
+      const r = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `console.log(JSON.stringify((await import('${url}')).default.mutate))`,
+        ],
+        { cwd: REPO, encoding: 'utf8', env: { ...process.env, ...env } },
+      )
+      if (r.status !== 0) throw new Error(r.stderr)
+      return JSON.parse(r.stdout) as string[]
+    }
+    const parts = execute(loadWorkflow(NIGHTLY), NIGHTLY_EVENTS[0]!.github)
+      .filter((r) => r.job === INTEGRATION_JOB.job && INTEGRATION_JOB.stryker.test(r.script))
+      .map((r) => mutateOf({ NYMBAL_MUTATE_PART: r.env['NYMBAL_MUTATE_PART'] ?? '' }))
+    const whole = mutateOf({ NYMBAL_MUTATE_PART: '' })
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.every((files) => files.length > 0 && files.length < whole.length)).toBe(true)
+    expect(parts.flat().sort()).toEqual([...whole].sort())
+  })
 })
 
 // Mutation testing runs in the nightly alone: it measures the tree a push would, and a red nightly holds the next merge
@@ -2177,11 +2234,11 @@ describe('mutation runs in the nightly, not in the push run', () => {
     const nightly = loadWorkflow(NIGHTLY)
     const counts = NIGHTLY_EVENTS.map(({ label, github }) => {
       const executed = execute(nightly, github)
-      return `${label}: ${MUTATION_JOBS.map((spec) => `${spec.job} ${executed.filter((r) => r.job === spec.job && spec.stryker.test(r.script)).length}`).join(', ')}`
+      return `${label}: ${MUTATION_JOBS.map((spec) => `${spec.label} ${executed.filter((r) => runOf(r, spec) && spec.stryker.test(r.script)).length}`).join(', ')}`
     })
     expect(counts).toEqual(
       NIGHTLY_EVENTS.map(
-        ({ label }) => `${label}: ${MUTATION_JOBS.map((spec) => `${spec.job} 1`).join(', ')}`,
+        ({ label }) => `${label}: ${MUTATION_JOBS.map((spec) => `${spec.label} 1`).join(', ')}`,
       ),
     )
   })

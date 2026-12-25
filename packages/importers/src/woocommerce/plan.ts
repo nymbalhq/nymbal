@@ -423,7 +423,8 @@ export async function planWooCommerceImport(
         counts.reviews.skipped++
         continue
       }
-      if (readable('reviews', sourceId, () => mapReview(wc, productId, null)) === undefined) continue
+      if (readable('reviews', sourceId, () => mapReview(wc, productId, null)) === undefined)
+        continue
       counts.reviews.import++
     }
   }

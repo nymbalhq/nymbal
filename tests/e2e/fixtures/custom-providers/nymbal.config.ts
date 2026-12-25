@@ -118,6 +118,8 @@ export default {
   // The heartbeat's store check: a checkout with this address is placed and cancelled, and hidden from the admin.
   features: { heartbeat: true },
   heartbeat: {
+    // The port of the worktree's stack slot, which a journey that runs `nymbal heartbeat` passes.
+    apiUrl: env('NYMBAL_E2E_HEARTBEAT_API_URL', 'http://127.0.0.1:3011'),
     store: { email: HEARTBEAT_EMAIL, address: HEARTBEAT_ADDRESS },
   },
 }

@@ -13,6 +13,7 @@ import {
   type Address,
   type CaptureMethod,
   type Logger,
+  type OrderLineItem,
   type OrderStatus,
   type ProviderRefund,
   type Refund,
@@ -142,6 +143,7 @@ async function paidOrder(
     status?: OrderStatus
     intent?: string | null
     customerId?: string | null
+    lineItems?: OrderLineItem[]
   } = {},
 ) {
   const totalMinor = opts.totalMinor ?? 10_000
@@ -157,7 +159,7 @@ async function paidOrder(
     email: 'r@example.com',
     billingAddress: addr,
     shippingAddress: addr,
-    lineItems: [],
+    lineItems: opts.lineItems ?? [],
     subtotalMinor: totalMinor,
     taxTotalMinor: 0,
     shippingTotalMinor: 0,
@@ -1286,6 +1288,123 @@ describe('RefundService: a row another writer settled first', () => {
     expect(await historyOf(env, order.id)).toHaveLength(historyBefore)
     expect(await events(env, EVT_PAYMENT_REFUNDED, order.id)).toEqual([])
     expect(await events(env, EVT_ORDER_PARTIALLY_REFUNDED, order.id)).toEqual([])
+    await env.store.close()
+  })
+})
+
+// An import gives an unmatched line the variant `unknown` (and the product `unknown` when its product is unmatched
+// too); a fee line has an empty product. The variant of a refund is a label: it may name a product only when it picks
+// out one line of one product.
+const LINE_VARIANTS = ['unknown', 'fee:1', 'var-a', 'var-b'] as const
+const LINE_PRODUCTS = ['', 'prod-1', 'prod-2', 'unknown'] as const
+
+const lineOf = (l: { variantId: string; productId: string }, i: number): OrderLineItem => ({
+  variantId: l.variantId,
+  productId: l.productId,
+  productName: l.productId === '' ? 'Shipping fee' : `Product ${l.productId}`,
+  variantName: 'Default',
+  sku: `SKU-${i}`,
+  qty: 1,
+  unitPriceMinor: 1000,
+  lineSubtotalMinor: 1000,
+  lineTaxMinor: 0,
+  lineTotalMinor: 1000,
+  imageUrl: '',
+})
+
+describe('RefundService: the line a refund names', () => {
+  // Defect: the first line holding the variant is taken, so two `unknown` lines label the refund with the first one's
+  // product, and a fee line labels it with product ''.
+  it('AC-3: property: a refund naming a variant is accepted exactly when one line holds it and that line has a product, the row carrying that line; refused, it is refund.line_unknown with no row, no provider call and no amount moved; the same refund without variantId is accepted', async () => {
+    const env = await setup()
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            variantId: fc.constantFrom(...LINE_VARIANTS),
+            productId: fc.constantFrom(...LINE_PRODUCTS),
+          }),
+          { minLength: 1, maxLength: 5 },
+        ),
+        fc.constantFrom(...LINE_VARIANTS, 'var-missing'),
+        fc.integer({ min: 1, max: 4000 }),
+        async (lines, asked, amountMinor) => {
+          const order = await paidOrder(env, { lineItems: lines.map(lineOf) })
+          const holding = lines.filter((l) => l.variantId === asked)
+          const accepts = holding.length === 1 && holding[0]!.productId !== ''
+          const callsBefore = env.calls.length
+
+          const r = await refusal(
+            env.refunds.refund({ orderId: order.id, amountMinor, actor: 'a', variantId: asked }),
+          )
+
+          const rows = await rowsOf(env, order.id)
+          const after = await orderOf(env, order.id)
+          const refused = r as { code?: string; message?: string } | null
+          expect({
+            refusal: refused === null ? null : [refused.code, refused.message],
+            rows: rows.map((x) => [x.variantId, x.productId, x.amountMinor, x.status]),
+            capturedMinor: after.capturedMinor,
+            refundedMinor: after.refundedMinor,
+            providerCalls: env.calls.length - callsBefore,
+          }).toEqual(
+            accepts
+              ? {
+                  refusal: null,
+                  rows: [[asked, holding[0]!.productId, amountMinor, 'succeeded']],
+                  capturedMinor: order.capturedMinor,
+                  refundedMinor: order.refundedMinor + amountMinor,
+                  providerCalls: 1,
+                }
+              : {
+                  refusal: [
+                    'refund.line_unknown',
+                    holding.length === 0
+                      ? `Order ${order.orderNumber} has no line for that variant`
+                      : `Order ${order.orderNumber} cannot tie this refund to one product by that variant: leave variantId out`,
+                  ],
+                  rows: [],
+                  capturedMinor: order.capturedMinor,
+                  refundedMinor: order.refundedMinor,
+                  providerCalls: 0,
+                },
+          )
+
+          const plain = await env.refunds.refund({ orderId: order.id, amountMinor, actor: 'a' })
+          expect([plain.refund.status, plain.refund.variantId, plain.refund.productId]).toEqual([
+            'succeeded',
+            null,
+            null,
+          ])
+          expect((await orderOf(env, order.id)).refundedMinor).toBe(
+            after.refundedMinor + amountMinor,
+          )
+        },
+      ),
+      {
+        numRuns: 60,
+        examples: [
+          [
+            [
+              { variantId: 'unknown', productId: 'prod-1' },
+              { variantId: 'unknown', productId: 'prod-2' },
+            ],
+            'unknown',
+            500,
+          ],
+          [
+            [
+              { variantId: 'var-a', productId: 'prod-1' },
+              { variantId: 'fee:1', productId: '' },
+            ],
+            'fee:1',
+            300,
+          ],
+          [[{ variantId: 'var-a', productId: 'prod-1' }], 'var-a', 700],
+          [[{ variantId: 'var-a', productId: 'prod-1' }], 'var-missing', 700],
+        ],
+      },
+    )
     await env.store.close()
   })
 })

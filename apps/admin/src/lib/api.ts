@@ -7,10 +7,24 @@ export class ApiError extends Error {
     message: string,
     public status: number,
     public context?: Record<string, unknown>,
+    /** The answer's Retry-After in seconds, when it had one. */
+    public retryAfter?: number,
   ) {
     super(message)
     this.name = 'ApiError'
   }
+}
+
+/** Why the server refused a write: each issue's own message when it names them, else the error's. */
+export function refusalOf(err: unknown, fallback: string): string {
+  if (!(err instanceof ApiError)) return fallback
+  const issues = err.context?.['issues']
+  const messages = Array.isArray(issues)
+    ? issues.flatMap((issue: { message?: unknown }) =>
+        typeof issue.message === 'string' ? [issue.message] : [],
+      )
+    : []
+  return messages.length > 0 ? messages.join('; ') : err.message
 }
 
 type UrlQuery = Record<string, string | number | boolean | undefined | null>
@@ -152,19 +166,23 @@ async function request<T>(
 
   if (opts.text && response.ok) return (await response.text()) as T
 
-  const data = (await response.json()) as Record<string, unknown>
-
   if (!response.ok) {
-    const errObj = (
-      data as { error?: { code?: string; message?: string; context?: Record<string, unknown> } }
-    ).error
+    // A proxy or an edge in front of the API can refuse with a page of HTML: the status still says what happened.
+    const errData = (await response.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string; context?: Record<string, unknown> }
+    }
+    const errObj = errData.error
     throw new ApiError(
       errObj?.code ?? 'UNKNOWN_ERROR',
-      errObj?.message ?? `HTTP ${response.status}`,
+      // Shown as it is by every screen that shows an API error's message.
+      errObj?.message ?? `The store did not answer properly (HTTP ${response.status}). Try again.`,
       response.status,
       errObj?.context,
+      retryAfterOf(response),
     )
   }
+
+  const data = (await response.json()) as Record<string, unknown>
 
   if (opts.envelope) return data as T
 
@@ -174,6 +192,16 @@ async function request<T>(
   }
 
   return data as T
+}
+
+/** `Retry-After` in seconds, given as seconds or as an HTTP date. */
+function retryAfterOf(response: Response): number | undefined {
+  const header = response.headers.get('retry-after')
+  if (header === null || header.trim() === '') return undefined
+  const seconds = Number(header)
+  if (Number.isFinite(seconds)) return Math.max(0, seconds)
+  const at = Date.parse(header)
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000))
 }
 
 /** An admin write carries a key: the caller's intent key, else one for this call alone. */

@@ -288,6 +288,8 @@ export async function certifyPackage(input: {
       root: contracts,
       include: [file],
       watch: false,
+      // Vitest 5 keeps one in the project's node_modules by default.
+      fsModuleCache: false,
       testTimeout: 60_000,
       hookTimeout: 60_000,
     },

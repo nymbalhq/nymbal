@@ -19,6 +19,7 @@ const GO: Record<string, string> = {
   p: '/products',
   i: '/inventory',
   c: '/customers',
+  h: '/heartbeat',
   a: '/activity',
   n: '/inbox',
   s: '/settings',
@@ -139,6 +140,21 @@ describe('the Reports shortcut', () => {
       (s: Shortcut) => s.command?.type === 'go' && s.command.to === '/reports',
     ).map((s: Shortcut) => ({ keys: [...s.keys], label: s.label }))
     expect(listed).toEqual([{ keys: ['g', 'r'], label: 'Go to Reports' }])
+  })
+})
+
+describe('the Heartbeat shortcut', () => {
+  // Kills: Heartbeat reachable from the sidebar or by its URL only; a `g h` the help (built from SHORTCUTS) leaves out.
+  it('AC-8: g then h goes to /heartbeat, and the shortcut table the help lists holds it under g h', () => {
+    const afterG = readKey(null, plainKey('g'))
+    expect(readKey(afterG.pending, plainKey('h'))).toEqual({
+      command: { type: 'go', to: '/heartbeat' },
+      pending: null,
+    })
+    const listed = SHORTCUTS.filter(
+      (s: Shortcut) => s.command?.type === 'go' && s.command.to === '/heartbeat',
+    ).map((s: Shortcut) => ({ keys: [...s.keys], label: s.label }))
+    expect(listed).toEqual([{ keys: ['g', 'h'], label: 'Go to Heartbeat' }])
   })
 })
 

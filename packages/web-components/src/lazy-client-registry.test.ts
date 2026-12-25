@@ -18,7 +18,13 @@ const BASE = 'https://api.lazy-client.test'
 function adapterFinding(found: CardProduct[]): CommerceAdapter {
   return {
     cart: {
-      get: async () => ({ token: 't', customerId: null, items: [], subtotalMinor: 0, currency: 'GBP' }),
+      get: async () => ({
+        token: 't',
+        customerId: null,
+        items: [],
+        subtotalMinor: 0,
+        currency: 'GBP',
+      }),
     },
     products: {
       search: async () => ({ items: found, total: found.length, nextCursor: null, facets: [] }),

@@ -366,10 +366,8 @@ describe('filing through the kernel (sqlite)', () => {
     // Kills: an order another provider quoted filed with this one.
     it('AC-9: an order whose quote names another provider has no record and no call, and one warning names both providers and the order number', async () => {
       const order = await pendingOrder(k)
-      await k.app.relay.drain()
       await writeRaw(
-        k.dialect,
-        k.target,
+        k,
         "UPDATE orders SET metadata = json_set(metadata, '$.tax.provider', 'old-tax') WHERE id = ?",
         [order.orderId],
       )

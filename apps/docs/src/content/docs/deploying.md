@@ -42,8 +42,11 @@ user with `nymbal start` as its command. `--tag` names the image; arguments afte
 | `PORT`                                                                 | Optional: the port to listen on (default 3001).                        |
 
 Run `nymbal migrate` (and, for demo content, `nymbal seed`) against the database before the first start, or start with
-`--migrate` on a single host. `GET /ready` answers 200 while the store takes traffic, and 503 while it drains or a
-store it depends on is down. On `SIGTERM` the store stops taking new requests, finishes the ones in flight, and exits 0.
+`--migrate` on a single host. `nymbal seed` also creates the first admin: set `NYMBAL_ADMIN_EMAIL` and
+`NYMBAL_ADMIN_PASSWORD` on the host before you run it, since with `NODE_ENV=production`, or a `NYMBAL_PUBLIC_URL` on a
+host other than this machine, it refuses to run without a password of your own. `GET /ready` answers 200 while the store
+takes traffic, and 503 while it drains or a store it depends on is down. On `SIGTERM` the store stops taking new
+requests, finishes the ones in flight, and exits 0.
 
 ## Fly and Railway
 
@@ -53,9 +56,10 @@ npx nymbal deploy railway --dry-run
 ```
 
 Each writes the platform's file (`fly.toml` or `railway.json`: the Dockerfile build, a migrate step before each
-release, the `/ready` health check, the drain time) and prints the steps it would run: the app, its Postgres and
-Redis, the secrets from your `.env`, and the deploy. Without `--dry-run` it runs them with `flyctl` or `railway`, which
-must be installed and logged in. Set your Stripe keys on the platform yourself, as its secrets.
+release, the `/ready` health check, the drain time) and prints the steps it would run: the app, its Postgres and Redis,
+the secrets and the admin's email and password from your `.env`, and the deploy. Without `--dry-run` it runs them with
+`flyctl` or `railway`, which must be installed and logged in. Set your Stripe keys on the platform yourself, as its
+secrets.
 
 ## Behind a proxy
 
@@ -134,6 +138,19 @@ With `heartbeat.card.customer` and `heartbeat.card.paymentMethod` set, each run 
 `heartbeat.card.amountMinor` (100 by default, in the store's currency) and refunds it in full. On Stripe, use a card
 kept for this: create a customer, attach the card to it, and copy the `cus_…` and `pm_…` ids from the dashboard.
 
+Where your payments provider delivers webhooks (Stripe does), each run also asks it about the store's pending
+orders: the ones created 15 minutes to 24 hours ago, newest 50 first, and every order an earlier run found paid or
+could not ask about. An order the provider has been paid for and the store still holds as pending fails the run with
+`webhook_silent`: the shopper was charged, but the webhook that confirms the order did not arrive or was not applied.
+Fix the webhook endpoint, then replay the events from the provider's dashboard. If an order's history reads "captured
+payment not applied", refund it at the provider, then cancel the order. The run keeps failing until every order it named is no
+longer pending, or the provider says it is not paid: an order growing old does not clear it. A provider that cannot be
+asked within 30 s fails the run as well, raised as a warning; an order the provider will never know (one taken on keys
+you have since replaced) keeps it failing until you cancel the order. While one paid order keeps the alert firing, a
+further one is pushed too, at most once in six hours: the push lists every paid order, and the mail names the five
+newest and counts the rest.
+Set `heartbeat.webhooks: false` to turn the check off.
+
 Run it on the store's host, from the project directory, with the server's environment (its `.env` or your host's
 variables), so it reaches the API on `127.0.0.1` and charges with the server's keys. Run it once by hand first:
 
@@ -151,3 +168,40 @@ Each check prints one line, on stderr when it failed, so cron mails you the fail
 check passed, 1 when one failed (the line names the step, or a declined card, a refused key or an unreachable
 provider), and 2 when the heartbeat is misconfigured, or the store did not recognise the heartbeat address and placed a
 real order: the line names that order, for you to cancel or refund in the admin.
+
+Run cron as the user the server runs as: each run writes its checks to the store's database, and a `-wal` or `-shm`
+file left owned by root stops a SQLite store.
+
+The admin's Heartbeat page (`g h`) lists each check with its last result, the recorded runs with the order each placed,
+and the notifications the store raised with whether each reached anybody. Its "Send a test notification" button sends
+one to every configured channel and shows, per channel, whether it arrived. The test raises no alert and is not
+listed under the page's notifications; the Activity log records that it was sent.
+
+### Being told
+
+Each run records what it found and tells `commerce.notifications` when a check starts failing and once when it
+recovers, so you hear of an outage without reading cron mail. A push that does not arrive is retried by the running
+store; when the database is down too, the run pushes on its own every time, marked `data.recorded: false`. A
+`heartbeat.webhooks` push carries `data.subjects`, a JSON array, as a string, of every order the alert has named since
+it began firing.
+
+```ts
+notifications: {
+  provider: 'webhook',
+  config: { url: 'https://ops.example/hooks/nymbal' },
+  email: ['owner@shop.example'],
+},
+```
+
+Keep the webhook's secret in the environment, `NYMBAL_NOTIFICATIONS_SECRET` (or `config.secret`), so a run can sign
+while the database is down. Each push is a `POST` of `{ notification, store }` with these headers:
+
+- `x-nymbal-signature: t=<unix seconds>,v1=<hex>`: `v1` is HMAC-SHA256 of `<t>.<raw body>` under the secret. Check
+  it over the raw bytes, and refuse a `t` older than five minutes; on Node,
+  `verifyNotificationSignature(secret, header, rawBody)` from `@nymbalhq/platform` does both.
+- `x-nymbal-delivery`: the notification's id, the same on every retry. Drop one you have seen.
+- `x-nymbal-event: notification.raised`.
+
+Any 2xx is delivered; 408, 429, 5xx and no answer within `config.timeoutMs` (10 s) are tried again, up to six
+times; any other answer is not. Order what you receive by `notification.occurredAt`: a retry can land after a later
+notification of the same key.

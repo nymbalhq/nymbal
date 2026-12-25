@@ -89,7 +89,7 @@ export interface AgentsDashboard {
   bySource: Array<{ source: `agent:${string}`; count: number; revenueMinor: number }>
 }
 
-export interface Notification {
+export interface BellNotification {
   id: string
   type: 'info' | 'warning' | 'error'
   title: string
@@ -106,4 +106,22 @@ export interface LoginResponse {
     accessToken: string
     expiresIn: number
   }
+}
+
+/** A discount code as `GET /api/admin/promotions` answers it: amounts in minor units, a percent in basis points. */
+export interface AdminPromotion {
+  id: string
+  code: string
+  kind: 'percent' | 'fixed'
+  percentBps: number | null
+  amountOffMinor: number | null
+  currency: string | null
+  minimumSubtotalMinor: number | null
+  expiresAt: string | null
+  usageCap: number | null
+  active: boolean
+  createdAt: string
+  updatedAt: string
+  /** Redemptions whose order is not cancelled. */
+  usedCount: number
 }

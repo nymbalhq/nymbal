@@ -41,7 +41,7 @@ const MODEL = 'gpt-stand-in'
 const scope = cleanups()
 afterEach(() => scope.run())
 
-/** The ai block for `wire` with its stand-in at the declared baseUrl, and `apiKey` only when given. */
+/** The ai block for `wire` with its stand-in at the baseUrl, and `apiKey` only when given. */
 function aiBlock(wire: AiWire, standIn: AiStandIn, apiKey?: string) {
   const key = apiKey === undefined ? {} : { apiKey }
   return wire === 'anthropic'

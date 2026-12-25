@@ -25,5 +25,11 @@ export interface TableCounts {
 export function countsOf(report: { tables: TableCounts[] }): TableCounts[] {
   return [...report.tables]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((t) => ({ name: t.name, rows: t.rows, added: t.added, changed: t.changed, removed: t.removed }))
+    .map((t) => ({
+      name: t.name,
+      rows: t.rows,
+      added: t.added,
+      changed: t.changed,
+      removed: t.removed,
+    }))
 }

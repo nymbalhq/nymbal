@@ -1,3 +1,5 @@
+import type { EnrichmentStats } from './woocommerce/enrichment.js'
+
 export interface WooCommerceCredentials {
   url: string
   consumerKey: string
@@ -36,6 +38,8 @@ export interface WooCommerceImportOptions {
   concurrency: number
   projectRoot: string
   currency: string
+  /** Whether the store's prices include tax (`store.pricesIncludeTax`); when WooCommerce's disagree, the report says so. */
+  pricesIncludeTax?: boolean
   statePath: string
   /** The stock an item WooCommerce does not count imports with when it is in stock or on backorder; 1000 by default. */
   untrackedStock?: number
@@ -46,6 +50,9 @@ export interface WooCommerceImportOptions {
 export interface ImportCursor {
   page: number
 }
+
+/** A product's tax codes, its own and its variants': each with the SKUs of the variants that carry it as their own. */
+export type ProductTaxCodes = Record<string, string[]>
 
 export interface ImportState {
   source: 'woocommerce'
@@ -75,6 +82,8 @@ export interface ImportState {
   errors: Array<{ phase: string; id?: string; error: string }>
   /** Each once, by phase, id and message. */
   warnings: ImportWarning[]
+  /** The tax codes each imported product carries, by WooCommerce id. */
+  taxCodes: Record<string, ProductTaxCodes>
   eventsEmitted: number
   /** The finished passes, oldest first. */
   runs: FinishedPass[]
@@ -91,7 +100,9 @@ export interface ImportState {
 
 export interface ImportReport {
   imported: Record<ImportEntity, number>
-  enriched: { enriched: number; skipped: number; failed: number }
+  enriched: EnrichmentStats
+  /** The import's AI copy waiting for approval when the run ended, whichever run proposed it. */
+  copyWaiting: number
   errors: ImportState['errors']
   warnings: ImportWarning[]
   /** Imported products a delta wrote WooCommerce's changes to. */
@@ -130,7 +141,12 @@ export type ProgressEvent =
 /** What a plan reports fields for: each entity, and the variations read for variable products. */
 export type PlanEntity = ImportEntity | 'variations'
 
-export type CollisionKind = 'product-slug' | 'sku' | 'category-slug' | 'customer-email' | 'order-number'
+export type CollisionKind =
+  | 'product-slug'
+  | 'sku'
+  | 'category-slug'
+  | 'customer-email'
+  | 'order-number'
 
 /** What the target store already holds, asked read-only. `customerEmailExists` gets the email lowercased. */
 export interface ExistingStoreLookup {

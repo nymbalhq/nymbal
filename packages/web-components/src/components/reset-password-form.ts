@@ -71,7 +71,7 @@ export class NymbalResetPasswordForm extends NymbalFormElement {
     }
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="reset-form" @submit=${this.onSubmit}>
+      <form part="form" method="post" data-testid="reset-form" @submit=${this.onSubmit}>
         ${renderField({
           id: 'reset-password',
           name: 'password',

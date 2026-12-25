@@ -18,6 +18,7 @@ Start the API server and the configured storefront template with HMR
 | `--api-only` | boolean | Start only the API server (skip template dev server) | `false` |
 | `--port` | string | Port for the API server (default: the config's http.port) |  |
 | `--storefront-port` | string | Port for the storefront dev server (default: 4321 Astro / 3000 Next.js). If busy, the next free port is used. Also settable via NYMBAL_STOREFRONT_PORT. |  |
+| `--mailpit` | boolean | Send mail to a local Mailpit (started with Docker unless one is running) and confirm sign-ups by email; read it at http://localhost:8025. If ports 1025 or 8025 are taken, set NYMBAL_MAILPIT_SMTP_PORT or NYMBAL_MAILPIT_UI_PORT. | `false` |
 | `--verbose` | boolean | Log at debug (LOG_LEVEL, when set, wins) | `false` |
 
 ## `nymbal build`
@@ -188,7 +189,7 @@ Check the project without changing it: config, packages, command store, migratio
 
 ## `nymbal heartbeat`
 
-Check once that the store takes an order (placed and cancelled) and the saved card is charged and refunded
+Check once that the store takes an order (placed and cancelled), the saved card is charged and refunded, and no paid order is left pending
 
 ## `nymbal security:plan`
 
@@ -353,7 +354,7 @@ Serve the store's agent tools on stdio, for an MCP host to launch (`nymbal mcp t
 
 Score a store feature against its golden questions or cases
 
-Subcommands: `nymbal eval assistant`, `nymbal eval content`.
+Subcommands: `nymbal eval assistant`, `nymbal eval content`, `nymbal eval import-copy`, `nymbal eval night-shift`.
 
 ## `nymbal eval assistant`
 
@@ -370,7 +371,7 @@ Ask the store assistant the 28 golden questions with the project's AI provider, 
 
 ## `nymbal eval content`
 
-Run the content role on its 9 cases with the project's AI provider, on a throwaway store
+Run the content role on its 14 cases with the project's AI provider, on a throwaway store
 
 | Argument | Type | Description | Default |
 | --- | --- | --- | --- |
@@ -379,6 +380,30 @@ Run the content role on its 9 cases with the project's AI provider, on a throwaw
 | `--runs` | string | Run the cases this many times, each on a fresh store, and judge each case by majority (default 1) |  |
 | `--json` | boolean | Print the tally and results as JSON | `false` |
 | `--verbose` | boolean | Print what the role did with each case’s product | `false` |
+
+## `nymbal eval import-copy`
+
+Run the import's AI copy pass on its 24 cases with the project's AI provider, on a throwaway store
+
+| Argument | Type | Description | Default |
+| --- | --- | --- | --- |
+| `--only` | string | Run only these case ids, comma-separated |  |
+| `--threshold` | string | How many must be grounded for exit 0 (default every case run) |  |
+| `--runs` | string | Run the cases this many times, each on a fresh store, and judge each case by majority (default 1) |  |
+| `--json` | boolean | Print the tally and results as JSON | `false` |
+| `--verbose` | boolean | Print each case’s outcome and the copy the model wrote | `false` |
+
+## `nymbal eval night-shift`
+
+Run the night shift's guidance pass on its 6 cases with the project's AI provider, each on a throwaway store
+
+| Argument | Type | Description | Default |
+| --- | --- | --- | --- |
+| `--only` | string | Run only these case ids, comma-separated |  |
+| `--threshold` | string | How many must pass for exit 0 (default every case run) |  |
+| `--runs` | string | Run the cases this many times, each on fresh stores, and judge each case by majority (default 1) |  |
+| `--json` | boolean | Print the tally and results as JSON | `false` |
+| `--verbose` | boolean | Print each case’s guidance, or why it was withheld | `false` |
 
 ## `nymbal test`
 

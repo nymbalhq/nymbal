@@ -59,7 +59,10 @@ export function insightGuidanceSuite(dialect: Kernel['dialect'], start: StartKer
         const markers: Array<[string, string]> = [
           ['zero-result-term', 'wool socks'],
           ['operator-health', 'could not be delivered'],
-          ...Object.entries(NIGHT_SEEDS).map(([job, seed]): [string, string] => [job, seed.summary]),
+          ...Object.entries(NIGHT_SEEDS).map(([job, seed]): [string, string] => [
+            job,
+            seed.summary,
+          ]),
         ]
         const model = guidanceModel((request) => {
           const prompt = request.messages[0]?.role === 'user' ? request.messages[0].content : ''

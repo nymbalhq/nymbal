@@ -1,11 +1,8 @@
-import Database from 'better-sqlite3'
-import pg from 'pg'
 import type { NymbalConfig } from '@nymbalhq/config'
 import type { CreateAppOptions } from '../../src/app.js'
 import { CORRELATION_HEADER } from './correlation.js'
-import type { Dialect } from './kernel.js'
 import { eventRows, type EventRow } from './outbox.js'
-import type { RawReader } from './raw.js'
+import { writeRaw, type RawReader, type RawTarget } from './raw.js'
 import type { SignedDelivery } from './test-hooks.js'
 
 // Deliveries to `POST /api/webhooks/<name>` as a provider sends them, and what they leave behind, read through a
@@ -70,34 +67,12 @@ export async function eventsOfParcel(raw: RawReader, parcelId: string): Promise<
 }
 
 /** A processed-delivery record written straight into the table, as a route of an earlier version wrote it. */
-export async function insertRecord(
-  dialect: Dialect,
-  target: string,
-  handler: string,
-  id: string,
-): Promise<void> {
-  if (dialect === 'sqlite') {
-    const db = new Database(target, { fileMustExist: true })
-    try {
-      db.prepare(
-        'INSERT INTO processed_events (handler_name, event_id, processed_at) VALUES (?, ?, ?)',
-      ).run(handler, id, new Date().toISOString())
-    } finally {
-      db.close()
-    }
-    return
-  }
-  const client = new pg.Client({ connectionString: target })
-  await client.connect()
-  try {
-    await client.query(
-      'INSERT INTO processed_events (handler_name, event_id, processed_at) VALUES ($1, $2, now())',
-      [handler, id],
-    )
-  } finally {
-    await client.end()
-  }
-}
+export const insertRecord = (k: RawTarget, handler: string, id: string): Promise<void> =>
+  writeRaw(
+    k,
+    'INSERT INTO processed_events (handler_name, event_id, processed_at) VALUES (?, ?, ?)',
+    [handler, id, new Date().toISOString()],
+  )
 
 type Slot = keyof NymbalConfig['commerce']
 

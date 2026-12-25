@@ -11,12 +11,11 @@ import { diagnose, type DiagnosisReport } from '../../src/index.js'
 import { createLogger } from '../../src/logger.js'
 import { kernelConfig, MIGRATIONS_ROOT } from '../support/kernel.js'
 import {
+  execSql,
+  migrate,
   newSecretsKey,
-  openStore,
-  saveSetting,
   SECRETS_KEY,
   setEnv,
-  settingsConfig,
   settingsConfigInput,
 } from '../support/settings.js'
 
@@ -227,7 +226,7 @@ describe('AC-12: doctor names the AI host and what goes there', () => {
     expect(hostLines(down).lines).toEqual([])
   }, 60_000)
 
-  it('AC-12: an openai store whose baseUrl is saved only in Settings names that host', async () => {
+  it('an ai.baseUrl saved in Settings by an earlier release is not where the key goes: ai host names OpenAI’s own host, and one degraded line, which leaves doctor’s exit alone, says to set commerce.ai.config.baseUrl and how to remove the row, never the address', async () => {
     const own = mkdtempSync(join(tmpdir(), 'nymbal-doctor-ai-settings-'))
     const target = join(own, 'store.sqlite')
     const key = newSecretsKey()
@@ -237,16 +236,13 @@ describe('AC-12: doctor names the AI host and what goes there', () => {
       config: { model: 'gpt-doctor', apiKey: `sk-doctor-${'k'.repeat(24)}` },
     }
     try {
-      const store = await openStore({
-        dialect: 'sqlite',
+      await migrate('sqlite', target)
+      await execSql(
+        'sqlite',
         target,
-        config: settingsConfig('sqlite', { ai }),
-      })
-      try {
-        await saveSetting(await store.admin(), 'ai', 'baseUrl', 'https://llm.corp.internal:8443/v1')
-      } finally {
-        await store.stop()
-      }
+        "INSERT INTO settings (slot, path, plain, updated_at) VALUES ('ai', 'baseUrl', ?, 0)",
+        ['https://llm.corp.internal:8443/v1'],
+      )
 
       const r = await diagnose(settingsConfigInput('sqlite', { ai }) as unknown as NymbalConfig, {
         logger,
@@ -260,10 +256,17 @@ describe('AC-12: doctor names the AI host and what goes there', () => {
         {
           name: 'ai host',
           status: 'ok',
-          detail: `llm.corp.internal:8443 (your network): ${dataOf(true, DEFAULT)}`,
+          detail: `api.openai.com (remote): ${dataOf(true, DEFAULT)}`,
         },
       ])
       expect(at).toBe(slot + 1)
+      const unused = r.checks.filter((c) => c.name === 'setting ai.baseUrl')
+      expect(unused.map((c) => c.status)).toEqual(['degraded'])
+      expect(unused[0]!.detail).toContain('is not used')
+      expect(unused[0]!.detail).toContain('commerce.ai.config.baseUrl')
+      expect(unused[0]!.detail).toContain('nymbal secrets clear --slot ai --path baseUrl')
+      expect(JSON.stringify(r)).not.toContain('llm.corp.internal')
+      expect(exitsOne(r.checks)).toBe(exitsOne(r.checks.filter((c) => !unused.includes(c))))
     } finally {
       restore()
       rmSync(own, { recursive: true, force: true })

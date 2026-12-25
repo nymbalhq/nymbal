@@ -22,6 +22,7 @@ const SLOTS = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const satisfies readonly CommerceSlot[]
 

@@ -31,7 +31,7 @@ import type { SuiteTarget } from './settings-restart.js'
 // AC-6 on one dialect: boot refuses, with a ConfigError naming the slot and path and never the value, before any
 // adapter request, when a settings row the fill would use cannot be read: a secret row with NYMBAL_SECRETS_KEY unset,
 // a malformed key (not 32 bytes of base64), a key whose key_id differs, a tampered row. The refused boot changes no
-// row. The row is the AI slot's `apiKey` (Anthropic, its stub at the declared baseUrl), a store that boots without
+// row. The row is the AI slot's `apiKey` (Anthropic, its stub at the baseUrl), a store that boots without
 // it, so each case is red on the refusal itself.
 // Boots that need no key: a store with no rows, a store with no settings relation, and
 // (SQLite) a Stripe store from `nymbal add stripe` whose database file does not exist yet (`nymbal import` on a fresh

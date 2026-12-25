@@ -13,6 +13,8 @@ import { HEARTBEAT_ADDRESS, HEARTBEAT_EMAIL } from '../fixtures/custom-providers
 // (@capabilities: each store asserts its own branch).
 
 const ADMIN_BASE = `${API_URL}/admin/`
+// `nymbal heartbeat` orders one unit, so two tell this test's synthetic order from one the cron places meanwhile.
+const STORE_CHECK_QTY = 2
 
 interface Answer {
   status: number
@@ -22,13 +24,13 @@ interface Answer {
   }
 }
 
-/** One unit of `product` in a fresh guest cart, a quote for the heartbeat address, then a checkout at that quote. */
+/** Two units of `product` in a fresh guest cart, a quote for the heartbeat address, then a checkout at that quote. */
 async function storeCheck(product: OwnProduct): Promise<Answer> {
   const guest = await playwrightRequest.newContext()
   try {
     const added = await guest.post(`${API_URL}/api/cart/items`, {
       headers: await csrf(guest),
-      data: { variantId: product.variantId, qty: 1 },
+      data: { variantId: product.variantId, qty: STORE_CHECK_QTY },
     })
     expect(added.ok(), `POST /api/cart/items: ${await added.text()}`).toBe(true)
     const quoted = await guest.post(`${API_URL}/api/checkout/quote`, {
@@ -78,16 +80,25 @@ function countLoads(page: Page): () => number {
 async function syntheticListed(
   request: APIRequestContext,
   token: string,
-): Promise<{ orders: Array<{ orderNumber: string; status: string }>; total: number }> {
+): Promise<
+  Array<{
+    orderNumber: string
+    status: string
+    lineItems: Array<{ variantId: string; qty: number }>
+  }>
+> {
   const res = await request.get(`${API_URL}/api/admin/orders?source=synthetic&limit=200`, {
     headers: { authorization: `Bearer ${token}` },
   })
   expect(res.status(), `GET /api/admin/orders?source=synthetic: ${await res.text()}`).toBe(200)
   const body = (await res.json()) as {
-    data: Array<{ orderNumber: string; status: string }>
-    meta: { total: number }
+    data: Array<{
+      orderNumber: string
+      status: string
+      lineItems: Array<{ variantId: string; qty: number }>
+    }>
   }
-  return { orders: body.data, total: body.meta.total }
+  return body.data
 }
 
 test.describe('The heartbeat’s store check stays out of the admin', () => {
@@ -111,7 +122,6 @@ test.describe('The heartbeat’s store check stays out of the admin', () => {
     await page.goto(new URL('orders', ADMIN_BASE).href)
     await realtimeConnected(page)
     const loads = countLoads(page)
-    const syntheticBefore = (await syntheticListed(request, token)).total
 
     const check = await storeCheck(product)
     expect(check.status, JSON.stringify(check.body)).toBe(409)
@@ -134,12 +144,13 @@ test.describe('The heartbeat’s store check stays out of the admin', () => {
     await expect(page.getByText(`Order #${syntheticNumber} placed by`)).toHaveCount(0)
 
     const listed = await syntheticListed(request, token)
-    expect(listed.total, 'the store check adds exactly one synthetic order').toBe(
-      syntheticBefore + 1,
+    const ours = listed.filter((o) =>
+      o.lineItems.some((l) => l.variantId === product.variantId && l.qty === STORE_CHECK_QTY),
     )
     expect(
-      listed.orders.filter((o) => o.orderNumber === syntheticNumber).map((o) => o.status),
-    ).toEqual(['cancelled'])
-    expect(listed.orders.map((o) => o.orderNumber)).not.toContain(real.orderNumber)
+      ours.map((o) => ({ orderNumber: o.orderNumber, status: o.status })),
+      'the store check adds exactly one synthetic order, cancelled',
+    ).toEqual([{ orderNumber: syntheticNumber, status: 'cancelled' }])
+    expect(listed.map((o) => o.orderNumber)).not.toContain(real.orderNumber)
   })
 })

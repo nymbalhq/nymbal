@@ -611,6 +611,7 @@ describe('AC-2, AC-5 and AC-6: refusals, the move-in and the printed plan, in a 
       'analytics',
       'tax',
       'promotions',
+      'notifications',
       'ai',
       'document-store',
       'event-bus',

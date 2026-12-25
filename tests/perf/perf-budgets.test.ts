@@ -4,6 +4,7 @@ import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { FULL_BUDGET_MS, plan, run, type RunResult, type StepSpec } from '../../scripts/gate'
+import { MAX_SLOT, stack } from '../../scripts/stack'
 import {
   astroWithHeavyHome,
   astroWithHomeScript,
@@ -26,7 +27,8 @@ import {
 // - AC-5: gate:full's perf-bytes step, planned by plan() and run by the gate's runner in this checkout, is ok, and
 //   gives each of the ten pages the scriptBytes the Lighthouse run measured;
 // - AC-6: `--bytes` fails the fixture's home page alone, and fails a home page lifted above its reference
-//   but kept under its budget on the reference.
+//   but kept under its budget on the reference;
+// - a run on another stack slot's ports measures the same Astro bytes as this checkout's.
 // Without Chrome the tests skip and say so (Lighthouse cannot run), except under CI, where they fail.
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
@@ -123,21 +125,25 @@ function perfBudgets(args: string[]): Promise<Run> {
   return spawnRun(args, REPORT) as Promise<Run>
 }
 
-function perfBytes(args: string[]): Promise<BytesRun> {
-  return spawnRun(['--bytes', ...args], BYTES_REPORT) as Promise<BytesRun>
+function perfBytes(args: string[], env: NodeJS.ProcessEnv = {}): Promise<BytesRun> {
+  return spawnRun(['--bytes', ...args], BYTES_REPORT, env) as Promise<BytesRun>
 }
 
 function readReport(file: string): unknown {
   return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as unknown) : undefined
 }
 
-function spawnRun(args: string[], reportFile: string): Promise<Run | BytesRun> {
+function spawnRun(
+  args: string[],
+  reportFile: string,
+  env: NodeJS.ProcessEnv = {},
+): Promise<Run | BytesRun> {
   rmSync(reportFile, { force: true })
   return new Promise((resolve) => {
     const chunks: string[] = []
     const child = spawn('pnpm', ['perf:budgets', ...args, ...FROM_ENV], {
       cwd: REPO,
-      env: { ...process.env, FORCE_COLOR: '0' },
+      env: { ...process.env, FORCE_COLOR: '0', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.setEncoding('utf8').on('data', (c: string) => chunks.push(c))
@@ -208,6 +214,7 @@ let fixture: Run
 let real: Run
 let copy: string | undefined
 let step: BytesStep
+let otherSlot: BytesRun
 let heavyBytes: BytesRun
 let lifted: BytesRun
 let liftedCopy: string | undefined
@@ -224,6 +231,8 @@ beforeAll(async () => {
   fixture = await perfBudgets(['--template', 'astro', '--dir', copy])
   real = await perfBudgets([])
   step = await bytesStep()
+  const slot = stack(REPO).slot === MAX_SLOT ? MAX_SLOT - 1 : MAX_SLOT
+  otherSlot = await perfBytes(['--template', 'astro'], { NYMBAL_STACK_SLOT: String(slot) })
   heavyBytes = await perfBytes(['--template', 'astro', '--dir', copy])
   // A script whose gzip size lands Astro / halfway between its reference and its budget, from the bytes Lighthouse
   // measured. With too little room between the two no script fits, and AC-6 names the gap instead of lifting.
@@ -334,6 +343,16 @@ describe('AC-5: the perf-bytes step measures what Lighthouse does', () => {
     expect(bytesRow(step.report, 'astro', 'home')?.scriptBytes).toBeLessThanOrEqual(
       baseline.scriptBytes,
     )
+  })
+})
+
+describe('The bytes do not depend on the checkout', () => {
+  it('a run on another stack slot, its API on another port, measures the same scriptBytes on every Astro page', (ctx) => {
+    if (chrome === undefined) return ctx.skip(NO_CHROME)
+    const bytes = (report: BytesRow[] | undefined): (number | undefined)[] =>
+      PAGES.map((page) => bytesRow(report, 'astro', page)?.scriptBytes)
+    expect(otherSlot.status, tail(otherSlot.output)).toBe(0)
+    expect(bytes(otherSlot.report)).toEqual(bytes(step.report))
   })
 })
 

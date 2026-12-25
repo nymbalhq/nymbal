@@ -318,8 +318,12 @@ async function trackedMutateSet(root: string, config: string): Promise<string[] 
   return (await mutateSet(root, tracked.filter(Boolean), config)).sort()
 }
 
-/** A mutate-set file's unit test file: the `.test.ts` beside it. */
-const unitTestOf = (path: string): string => path.replace(/\.ts$/, '.test.ts')
+/** A mutate-set file's unit test file: the `.test.ts` beside it, or the `.test.tsx` one where only that exists. */
+function unitTestOf(root: string, path: string): string {
+  const ts = path.replace(/\.ts$/, '.test.ts')
+  const tsx = path.replace(/\.ts$/, '.test.tsx')
+  return !existsSync(resolve(root, ts)) && existsSync(resolve(root, tsx)) ? tsx : ts
+}
 
 /**
  * The paths that differ between `base` and the work tree, committed or not, untracked files included: the files a
@@ -415,7 +419,7 @@ async function staticCheck(
       `a stale entry is dropped by: pnpm mutation:ratchet update${to.flags} --report ${to.report}\n`,
     )
   }
-  const hasUnitTest = (path: string): boolean => existsSync(resolve(root, unitTestOf(path)))
+  const hasUnitTest = (path: string): boolean => existsSync(resolve(root, unitTestOf(root, path)))
   // Every file of another config's set is measured by integration tests by design.
   const noUnitTest = to.config === DEFAULT_CONFIG ? set.filter((path) => !hasUnitTest(path)) : []
   if (noUnitTest.length > 0) {
@@ -433,11 +437,11 @@ async function staticCheck(
         changed.has(path) &&
         (ratchet.files[path] ?? 0) > 0 &&
         hasUnitTest(path) &&
-        !changed.has(unitTestOf(path)),
+        !changed.has(unitTestOf(root, path)),
     )
     for (const path of untested) {
       process.stdout.write(
-        `warning: ${path} changed with its unit test unchanged (entry ${(ratchet.files[path] ?? 0).toFixed(2)}; ${unitTestOf(path)} did not change since ${base}): new behaviour there wants a unit test, or the mutation run in CI finds the gap after the merge\n`,
+        `warning: ${path} changed with its unit test unchanged (entry ${(ratchet.files[path] ?? 0).toFixed(2)}; ${unitTestOf(root, path)} did not change since ${base}): new behaviour there wants a unit test, or the mutation run in CI finds the gap after the merge\n`,
       )
     }
   }

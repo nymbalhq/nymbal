@@ -17,7 +17,8 @@ commerce: {
 }
 ```
 
-- `appId` (`ALGOLIA_APP_ID`) is the application ID.
+- `appId` (`ALGOLIA_APP_ID`) is the application ID, letters and digits only. Unset, or with anything else in
+  it, the store boots with search reported down, and no request is made.
 - `apiKey` (`ALGOLIA_API_KEY`) is a key that may write the index: the Write API key, or one with `addObject`,
   `deleteObject`, `deleteIndex`, `editSettings`, `settings` and `search`. It may be left out of the config and saved
   in the admin's Settings instead. Until it is set, the store boots with search reported down and no search bar.

@@ -245,7 +245,9 @@ function retryTarget(args: {
     if (UUID.test(label)) return { kind: 'one', selection: { id: label }, label }
     const seq = Number(label)
     if (!/^\d+$/.test(label) || seq < 1 || !Number.isSafeInteger(seq)) {
-      throw new EventsError(`expected a seq (a whole number of at least 1) or an event id, got "${label}"`)
+      throw new EventsError(
+        `expected a seq (a whole number of at least 1) or an event id, got "${label}"`,
+      )
     }
     return { kind: 'one', selection: { seq }, label }
   }
@@ -324,8 +326,7 @@ const retryCommand = defineCommand({
           selected: await reader.eventLog.countDead(tx, selection),
           retryable: await reader.eventLog.countDead(tx, retryable),
           rows: await reader.eventLog.listDead(tx, LISTED_DEAD, selection),
-          exists:
-            target.kind === 'one' ? await reader.eventLog.hasEvent(tx, selection) : false,
+          exists: target.kind === 'one' ? await reader.eventLog.hasEvent(tx, selection) : false,
         }))
       } finally {
         await reader.store.close()

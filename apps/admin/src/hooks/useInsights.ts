@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { InsightList, InsightView } from '@nymbalhq/types'
 import { api } from '@/lib/api'
 import { useIntentKey } from '@/hooks/useIntentKey'
+import { urlPath } from '@/lib/url-path'
 
 /** The night shift's open insights, in the order the server answers them: the most serious first. */
 export function useInsights() {
@@ -20,7 +21,7 @@ export function useDismissInsight() {
   const [idempotencyKey, renewKey] = useIntentKey()
   return useMutation({
     mutationFn: (id: string) =>
-      api.post<InsightView>(`/api/admin/insights/${encodeURIComponent(id)}/dismiss`, undefined, {
+      api.post<InsightView>(urlPath`/api/admin/insights/${id}/dismiss`, undefined, {
         idempotencyKey,
       }),
     onSettled: async () => {

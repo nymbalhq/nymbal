@@ -25,8 +25,9 @@ import { createKernel, type Kernel } from '../support/kernel.js'
 import { openRaw, writeRaw, type RawReader } from '../support/raw.js'
 
 // The content role run on a SQLite kernel with an in-process model: which products it asks about and in what order,
-// what each request holds, what each answer becomes (a pending proposal, or a record the role's policy rejected), how
-// a catalogue larger than one run is worked through, and where a run stops on its token cap or a provider failure.
+// what each request holds and what supports a claim, which products have nothing to write from, what each answer
+// becomes (a pending proposal, or a record the role's policy rejected), how a catalogue larger than one run is worked
+// through, and where a run stops on its token cap or a provider failure.
 
 const kernels: Kernel[] = []
 const raws: RawReader[] = []
@@ -89,8 +90,7 @@ describe('AC-4: the products a run asks about, and in what order', () => {
     expect(idsAsked(model.requests, all)).toEqual([A.id, B.id, C.id])
     expect([report.asked, report.candidates]).toEqual([[A.id, B.id, C.id], 3])
 
-    await k.app.relay.drain()
-    await writeRaw(k.dialect, k.target, 'DELETE FROM proposals')
+    await writeRaw(k, 'DELETE FROM proposals')
     const capped = contentAi(answering(all))
     const second: RunReport = await runContentRole(contentDeps(k, capped.ai, { maxProducts: 2 }))
 
@@ -117,17 +117,34 @@ describe('AC-4: the products a run asks about, and in what order', () => {
   })
 })
 
-describe('AC-5: what a request holds', () => {
-  it('AC-5: the request holds the name, the description without markup, the short description, each variant’s name and option values, each metadata value, the current SEO fields and the role’s prompt, and offers no tools', async () => {
+describe('AC-1: what a request holds', () => {
+  it('AC-1: for a product stored as an import stores it, the one request holds the name, both descriptions as plain text, option names and values, a typed variant name, the attribute the shop shows, the hidden one used for variations, the current SEO fields and the role’s prompt, and offers no tools; it holds no attribute with neither flag, WooCommerce id, SKU, tag, custom field or other metadata', async () => {
     const { k } = await store()
     const prompt = 'Write in a warm, plain voice and mention the Fenwick workshop by the river.'
     const P = await seedProduct(k, {
       name: 'Fenwick Satchel',
-      description: '<p>Hand-stitched <strong>canvas</strong> body</p>',
-      shortDescription: 'A satchel for the morning walk.',
+      description: '<p>Hand-stitched <strong>canvas</strong> body &amp; a brass clasp</p>',
+      shortDescription: '<em>A satchel</em> for the morning walk.',
       seoTitle: 'Satchel old headline',
       seoDescription: 'Brief note.',
-      metadata: { material: 'waxed canvas', origin: 'Portugal', weightGrams: 840 },
+      metadata: {
+        supplier: 'Braga Mills',
+        woocommerce: {
+          id: 90817263,
+          sku: 'ZQX-55104',
+          type: 'variable',
+          tags: [{ name: 'Clearance', slug: 'clearance-rail' }],
+          taxStatus: 'taxable',
+          taxClass: 'reduced-rate',
+          shippingClass: 'bulky-parcel',
+          attributes: [
+            { name: 'Lining', options: ['Fleece'], visible: true, variation: false },
+            { name: 'Cuff', options: ['Ribbed'], visible: false, variation: true },
+            { name: 'Warehouse', options: ['Shelf nine'], visible: false, variation: false },
+          ],
+          meta: { fabric_batch: 'Quillon' },
+        },
+      },
       variants: [
         {
           name: 'Large Moss',
@@ -136,13 +153,7 @@ describe('AC-5: what a request holds', () => {
             { name: 'Colour', value: 'Mossgreen' },
           ],
         },
-        {
-          name: 'Small Clay',
-          options: [
-            { name: 'Size', value: 'Petite' },
-            { name: 'Colour', value: 'Claybrown' },
-          ],
-        },
+        { name: 'Spare shoulder strap', options: [] },
       ],
     })
     const model = contentAi(answering([P]))
@@ -151,26 +162,162 @@ describe('AC-5: what a request holds', () => {
 
     const [request] = model.requests
     const text = (request?.text ?? '').replace(/\s+/g, ' ')
-    const needed = [
+    const facts = [
       'Fenwick Satchel',
-      'Hand-stitched canvas body',
+      'Hand-stitched canvas body & a brass clasp',
       'A satchel for the morning walk.',
-      'Large Moss',
-      'Small Clay',
-      'Grande',
-      'Mossgreen',
-      'Petite',
-      'Claybrown',
-      'waxed canvas',
-      'Portugal',
-      '840',
+      'Size: Grande',
+      'Colour: Mossgreen',
+      'Spare shoulder strap',
+      'Lining: Fleece',
+      'Cuff: Ribbed',
       'Satchel old headline',
       'Brief note.',
       prompt,
     ]
+    const kept = [
+      'Warehouse',
+      'Shelf nine',
+      '90817263',
+      'ZQX-55104',
+      P.variants[0]!.sku,
+      'Clearance',
+      'reduced-rate',
+      'bulky-parcel',
+      'fabric_batch',
+      'Quillon',
+      'supplier',
+      'Braga',
+      '<strong>',
+      '<em>',
+    ]
     expect(model.requests.length).toBe(1)
-    expect(needed.filter((n) => !text.includes(n))).toEqual([])
-    expect([text.includes('<strong>'), request?.tools]).toEqual([false, []])
+    expect(
+      {
+        missing: facts.filter((fact) => !text.includes(fact)),
+        leaked: kept.filter((word) => text.toLowerCase().includes(word.toLowerCase())),
+        tools: request?.tools,
+      },
+      text,
+    ).toEqual({ missing: [], leaked: [], tools: [] })
+  })
+})
+
+describe('AC-2: a claim is supported only by what the shop shows', () => {
+  it('AC-2: "organic cotton" in the title is a pending proposal when the shop shows Material: Organic cotton; with that attribute neither visible nor used for variations, or the words only in a custom field, it is withheld as an unsupported claim naming both words, stored rejected by the role’s policy and never pending', async () => {
+    const { k, raw } = await store()
+    const material = (visible: boolean) => ({
+      woocommerce: {
+        attributes: [{ name: 'Material', options: ['Organic cotton'], visible, variation: false }],
+      },
+    })
+    const shown = await seedProduct(k, {
+      name: 'Alder Tote',
+      metadata: material(true),
+      at: dayOf(0),
+    })
+    const hidden = await seedProduct(k, {
+      name: 'Birch Tote',
+      metadata: material(false),
+      at: dayOf(1),
+    })
+    const custom = await seedProduct(k, {
+      name: 'Cedar Tote',
+      metadata: { woocommerce: { attributes: [], meta: { fabric: 'organic cotton' } } },
+      at: dayOf(2),
+    })
+    const all = [shown, hidden, custom]
+    const claiming = (name: string) => ({
+      ...goodCopy(name),
+      seoTitle: `${name} in organic cotton`,
+    })
+    const model = contentAi(
+      answering(
+        all,
+        Object.fromEntries(all.map((p) => [p.name, { text: json(claiming(p.name)) }])),
+      ),
+    )
+
+    const report: RunReport = await runContentRole(contentDeps(k, model.ai))
+
+    expect(idsAsked(model.requests, all)).toEqual(all.map((p) => p.id))
+    expect({
+      proposed: report.proposed.map((p) => p.productId),
+      withheld: report.withheld.map((w) => [w.productId, w.reason, lower(w.detail)]),
+    }).toEqual({
+      proposed: [shown.id],
+      withheld: [hidden, custom].map((p) => [p.id, 'unsupported_claim', ['organic', 'cotton']]),
+    })
+    const rows = new Map((await proposalRows(raw)).map((r) => [String(r.args['id']), r]))
+    expect(
+      all.map((p) => {
+        const r = rows.get(p.id)
+        return [r?.status, r?.decidedByKind, r?.decidedBy, r?.args]
+      }),
+    ).toEqual([
+      ['pending', null, null, { id: shown.id, ...claiming(shown.name) }],
+      ...[hidden, custom].map((p) => [
+        'rejected',
+        'policy',
+        ROLE_RULE,
+        { id: p.id, ...claiming(p.name) },
+      ]),
+    ])
+  })
+})
+
+describe('AC-3: a product with nothing to write from is left out', () => {
+  it('AC-3: with maxProducts 1, an older product with only a name and hidden attributes is passed over for a newer one with a description, counts in neither candidates nor alreadyAsked and leaves no record; given a description, it is asked about on the next run', async () => {
+    const { k, raw } = await store()
+    const bare = await seedProduct(k, {
+      name: 'Alder Tote',
+      description: '',
+      variants: [{ name: 'Alder Tote', options: [] }],
+      metadata: {
+        woocommerce: {
+          id: 90817263,
+          attributes: [
+            { name: 'Material', options: ['Organic cotton'], visible: false, variation: false },
+          ],
+        },
+      },
+      at: dayOf(0),
+    })
+    const described = await seedProduct(k, {
+      name: 'Birch Tote',
+      description: 'A roomy bag with a zip pocket.',
+      at: dayOf(1),
+    })
+    const all = [bare, described]
+    const run = async () => {
+      const model = contentAi(answering(all))
+      const report: RunReport = await runContentRole(contentDeps(k, model.ai, { maxProducts: 1 }))
+      return {
+        requested: idsAsked(model.requests, all),
+        asked: report.asked,
+        candidates: report.candidates,
+        alreadyAsked: report.alreadyAsked,
+        recorded: (await proposalRows(raw)).map((r) => r.args['id']),
+      }
+    }
+
+    expect(await run()).toEqual({
+      requested: [described.id],
+      asked: [described.id],
+      candidates: 1,
+      alreadyAsked: 0,
+      recorded: [described.id],
+    })
+
+    await k.services.product.update(bare.id, { description: 'A slim bag with two handles.' })
+
+    expect(await run()).toEqual({
+      requested: [bare.id],
+      asked: [bare.id],
+      candidates: 1,
+      alreadyAsked: 1,
+      recorded: [described.id, bare.id],
+    })
   })
 })
 

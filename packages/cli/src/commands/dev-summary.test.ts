@@ -80,6 +80,7 @@ const infoArb = fc
           ? null
           : { template: g.storefront.template, url: `http://localhost:${g.storefront.port}` },
       admin: g.adminBuilt ? { url: `${apiUrl}/admin/` } : null,
+      mail: null,
       commandStore:
         g.commandStore.kind === 'sqlite'
           ? { kind: 'sqlite', path: g.commandStore.path }

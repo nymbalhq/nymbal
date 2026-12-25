@@ -16,6 +16,7 @@ import {
 import type {
   AlertKind,
   Category,
+  CategorySummary,
   ProductSortKey,
   ShopperCart,
   ShopperOrder,
@@ -129,11 +130,21 @@ export async function fetchProduct(
 }
 
 /** The store's categories as the API lists them; never a list of its own, which a cached page would then show. */
-export async function fetchCategories(): Promise<Category[]> {
+export async function fetchCategories(): Promise<CategorySummary[]> {
   const url = `${API_URL}/api/categories`
   const res = await catalogFetch(url, 'categories')
   if (!res.ok) throw new Error(`[api] GET ${url} answered ${res.status}`)
-  const envelope = (await res.json()) as { data: Category[] }
+  const envelope = (await res.json()) as { data: CategorySummary[] }
+  return envelope.data
+}
+
+/** A category with its SEO fields and buying guide, or null when the API has none by that slug (a 404). */
+export async function fetchCategory(slug: string): Promise<Category | null> {
+  const url = `${API_URL}/api/categories/${encodeURIComponent(slug)}`
+  const res = await catalogFetch(url, 'categories')
+  if (res.status === 404) return null
+  const envelope = (await res.json()) as { data?: Category | null }
+  if (!envelope.data) throw new Error(`[api] GET ${url} answered no data`)
   return envelope.data
 }
 

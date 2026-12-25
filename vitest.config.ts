@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { configDefaults, defineConfig } from 'vitest/config'
-import { machineBudget } from './scripts/machine-budget'
+import { machineBudget } from './scripts/machine-budget.ts'
 
 // Each spawns nested vitest runs (a certify run per case, the breakers' own suite run) and takes 10 to 15 s of CPU, so
 // they run in integration-stores (its own CI job, and gate:full) rather than beside the CLI-spawning tests of `pnpm test`.
@@ -14,7 +14,8 @@ const NESTED_VITEST_RUNS = [
 //
 // Slow, not flaky: a case too costly for every push runs only under NYMBAL_SLOW_CASES=1, in its home project, behind
 // `it.runIf(process.env['NYMBAL_SLOW_CASES'])`. The nightly's harness-tests job sets it, so a red there fails the run
-// (harness-input-selection, new-adapter-scaffold and mutation-integration-selection hold such cases).
+// (harness-input-selection, new-adapter-scaffold, mutation-integration-selection and stryker-sandbox-loads hold such
+// cases).
 const SLOW_TOOLING = [
   'tests/tooling/harness-input-selection.test.ts',
   'tests/tooling/registry-run.test.ts',
@@ -172,6 +173,9 @@ export default defineConfig({
   test: {
     // Every run is one-off; watching many worktrees fills the disk. `pnpm test:watch` asks for it explicitly.
     watch: false,
+    // Vitest 5's cache of transformed modules: over 200 MB in each worktree after one run, for the 1% of a run that
+    // transforming takes. Off in every Vitest config here.
+    fsModuleCache: false,
     // The nightly's run of an empty quarantine list passes; once it names a file, a path that matches nothing fails.
     ...(nightly.length > 0 && NIGHTLY.length === 0 ? { passWithNoTests: true } : {}),
     ...(maxWorkers === undefined ? {} : { maxWorkers }),
@@ -180,7 +184,7 @@ export default defineConfig({
     ...(process.env['NYMBAL_SCAFFOLD_DIR'] ? { fileParallelism: false } : {}),
     // Node 25+ defines a global `localStorage` that is undefined without --localstorage-file, and it shadows the one
     // jsdom and happy-dom install; without Node's, the test environment's is the only one.
-    poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
+    execArgv: ['--no-experimental-webstorage'],
     projects: scaled([
       {
         test: {
@@ -219,6 +223,9 @@ export default defineConfig({
         test: {
           name: 'platform-integration',
           environment: 'node',
+          // Files share a worker's process and its loaded kernel: loading it anew for each file was over half of this
+          // project's CPU time. A file that sets the environment, a clock or a global puts it back.
+          isolate: false,
           include: ['packages/platform/tests/integration/**/*.test.ts'],
           exclude: [...configDefaults.exclude, PERF],
           // Every transaction a test commits is checked for its event (tests/support/write-audit.ts).
@@ -256,6 +263,8 @@ export default defineConfig({
           environment: 'happy-dom',
           include: ['packages/web-components/src/**/*.test.ts'],
           setupFiles: ['packages/web-components/tests/setup.ts'],
+          // Its property tests take up to 4.7 s on a CI runner, and runners differ by half: the default 5 s went red.
+          testTimeout: 15_000,
           pool: 'forks',
           isolate: true,
         },
@@ -272,6 +281,7 @@ export default defineConfig({
         test: {
           name: 'contracts-native',
           environment: 'node',
+          isolate: false,
           include: ['tests/contracts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, ...NESTED_VITEST_RUNS],
         },

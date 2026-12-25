@@ -50,7 +50,11 @@ import type { AddressInfo } from 'node:net'
 // `script` answers what the stand-in's `script` returns for the request's conversation (`ScriptView`, the same on both
 // wires): its text and its calls (ids made here, unique per stand-in), streamed or not as the request asks, waiting
 // `delayMs` before each text delta of a stream (before the whole answer otherwise) and stopping once the client has
-// gone. A reply with `fail` answers that request as that mode instead (`status:500`, `hang`, ...).
+// gone. A reply with `fail` answers that request as that mode instead (`status:500`, `hang`, ...). A reply with `stop`
+// sends that wire stop reason in place of the one the stand-in would choose (`refusal`, `max_tokens`, `content_filter`,
+// `length`). A reply with `halfCall` ends, after its whole calls, with one more call whose arguments are `json` as the
+// wire carries a call the model stopped inside: OpenAI's arguments string, Anthropic's streamed `partial_json` (its
+// block closed, then the stop reason). Anthropic's plain answer carries parsed input, so it leaves a half call out.
 
 export type AiWire = 'anthropic' | 'openai'
 
@@ -100,6 +104,10 @@ export interface ScriptReply {
   fail?: Exclude<AiStandInMode, 'model' | 'script'>
   /** OpenAI's wire: report this many of the prompt's tokens as cached (`prompt_tokens_details.cached_tokens`). */
   cachedTokens?: number
+  /** The wire stop reason to send, in place of the one the stand-in would choose. */
+  stop?: string
+  /** A last call the model stopped inside: its arguments are `json`, which is not a whole JSON object. */
+  halfCall?: { name: string; json: string }
 }
 
 export type AiScript = (view: ScriptView) => ScriptReply | Promise<ScriptReply>
@@ -140,6 +148,8 @@ export interface AiStandInAnswer {
   stop: string
   /** The calls it made, in order. */
   toolCalls: AiStandInCall[]
+  /** The call it stopped inside, as it went on the wire (never on Anthropic's plain answer). */
+  halfCall?: { id: string; name: string; json: string }
   /** The text deltas it sent on a stream, in order (all of them, or those before a break); [] when not streamed. */
   deltas: string[]
 }
@@ -789,19 +799,30 @@ export async function startAiStandIn(
             ]
           : answered.calls
       const model = `${c.model || 'model'}-stand-in-2099`
-      const wireStop = now.startsWith('stop:')
-        ? now.slice('stop:'.length)
-        : calls.length > 0
-          ? wire === 'anthropic'
-            ? 'tool_use'
-            : 'tool_calls'
-          : answered.truncated
-            ? wire === 'anthropic'
-              ? 'max_tokens'
-              : 'length'
-            : wire === 'anthropic'
-              ? 'end_turn'
-              : 'stop'
+      const half =
+        scripted?.halfCall === undefined || (wire === 'anthropic' && !c.stream)
+          ? undefined
+          : {
+              id: `${wire === 'anthropic' ? 'toolu' : 'call'}_script_${(scriptCalls += 1)}`,
+              name: scripted.halfCall.name,
+              json: scripted.halfCall.json,
+            }
+      const wireStop =
+        scripted?.stop !== undefined
+          ? scripted.stop
+          : now.startsWith('stop:')
+            ? now.slice('stop:'.length)
+            : calls.length > 0
+              ? wire === 'anthropic'
+                ? 'tool_use'
+                : 'tool_calls'
+              : answered.truncated
+                ? wire === 'anthropic'
+                  ? 'max_tokens'
+                  : 'length'
+                : wire === 'anthropic'
+                  ? 'end_turn'
+                  : 'stop'
       const outputWords = words(text).length
       const cached =
         wire === 'anthropic'
@@ -830,6 +851,7 @@ export async function startAiStandIn(
         outputWords,
         stop: wireStop,
         toolCalls: calls,
+        ...(half !== undefined && { halfCall: half }),
         deltas: [],
       }
       standIn.answers.push(answer)
@@ -878,12 +900,23 @@ export async function startAiStandIn(
                 message: {
                   role: 'assistant',
                   content: text === '' ? null : text,
-                  ...(calls.length > 0 && {
-                    tool_calls: calls.map((call) => ({
-                      id: call.id,
-                      type: 'function',
-                      function: { name: call.name, arguments: argsText(call) },
-                    })),
+                  ...((calls.length > 0 || half !== undefined) && {
+                    tool_calls: [
+                      ...calls.map((call) => ({
+                        id: call.id,
+                        type: 'function',
+                        function: { name: call.name, arguments: argsText(call) },
+                      })),
+                      ...(half === undefined
+                        ? []
+                        : [
+                            {
+                              id: half.id,
+                              type: 'function',
+                              function: { name: half.name, arguments: half.json },
+                            },
+                          ]),
+                    ],
                   }),
                 },
                 finish_reason: wireStop,
@@ -995,6 +1028,22 @@ export async function startAiStandIn(
           }
           sse(res, 'content_block_stop', { type: 'content_block_stop', index })
         })
+        if (half !== undefined) {
+          const index = (sent.length > 0 ? 1 : 0) + calls.length
+          sse(res, 'content_block_start', {
+            type: 'content_block_start',
+            index,
+            content_block: { type: 'tool_use', id: half.id, name: half.name, input: {} },
+          })
+          for (const piece of piecesOf(half.json)) {
+            sse(res, 'content_block_delta', {
+              type: 'content_block_delta',
+              index,
+              delta: { type: 'input_json_delta', partial_json: piece },
+            })
+          }
+          sse(res, 'content_block_stop', { type: 'content_block_stop', index })
+        }
         sse(res, 'message_delta', {
           type: 'message_delta',
           delta: { stop_reason: wireStop, stop_sequence: null },
@@ -1017,6 +1066,22 @@ export async function startAiStandIn(
             chunk({ tool_calls: [{ index, function: { arguments: piece } }] })
           }
         })
+        if (half !== undefined) {
+          const index = calls.length
+          chunk({
+            tool_calls: [
+              {
+                index,
+                id: half.id,
+                type: 'function',
+                function: { name: half.name, arguments: '' },
+              },
+            ],
+          })
+          for (const piece of piecesOf(half.json)) {
+            chunk({ tool_calls: [{ index, function: { arguments: piece } }] })
+          }
+        }
         chunk({}, wireStop)
         if (c.includeUsage) {
           sse(res, undefined, {

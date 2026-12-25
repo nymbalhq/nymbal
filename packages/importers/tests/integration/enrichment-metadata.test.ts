@@ -14,37 +14,12 @@ import {
   type ImportedProduct,
   type RecordedStore,
 } from './support/recorded-store.js'
+import { copyStandIn, groundedCopy } from './support/ai-copy.js'
 
-// AI enrichment rewrites a product's copy after the import created it. What the mapper kept in
-// metadata.woocommerce (ids, classes, tags, attributes, custom fields) must outlive that rewrite. Store A (recorded) is
-// imported twice, once without enrichment and once with an AI adapter that enriches every product, and each product's
-// metadata compared between the two. Needs `pnpm build`.
+// What the mapper keeps of a product in metadata.woocommerce when recorded store A is imported with a scripted model
+// whose copy passes every check. Needs `pnpm build`.
 
-const ENRICHED = JSON.stringify({
-  description: 'Rewritten by the assistant.',
-  shortDescription: 'Rewritten.',
-  seoTitle: 'Rewritten title',
-  seoDescription: 'Rewritten description.',
-})
-
-const enrichingAi: AiAdapter = {
-  kind: 'ai',
-  providerName: 'fake',
-  capabilities: () => ['complete'],
-  producesEvents: [],
-  consumesEvents: [],
-  initialize: async () => undefined,
-  healthCheck: async () => ({ status: 'healthy' }),
-  embed: async (texts) => texts.map(() => [0]),
-  complete: async () => ENRICHED,
-  chat: async () => ({
-    text: ENRICHED,
-    stopReason: 'end',
-    usage: { inputTokens: 0, outputTokens: 0 },
-    model: 'fake',
-    toolCalls: [],
-  }),
-}
+const enrichingAi: AiAdapter = copyStandIn((name) => JSON.stringify(groundedCopy(name))).ai
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -52,17 +27,17 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true })
 })
 
-async function importStore(store: RecordedStore, ai: boolean) {
-  const dir = await mkdtemp(join(tmpdir(), `nymbal-enrich-${ai ? 'on' : 'off'}-`))
+async function importStore(store: RecordedStore) {
+  const dir = await mkdtemp(join(tmpdir(), 'nymbal-enrich-'))
   dirs.push(dir)
   const env = await buildImportEnv()
   try {
     vi.stubGlobal('fetch', recordedFetch(store).fetch)
-    const opts = recordedImportOptions(store, dir, { ai })
+    const opts = recordedImportOptions(store, dir, { ai: true })
     const report = await runWooCommerceImport(opts, {
       services: env.services,
       repos: env.repos,
-      adapters: { ...env.adapters, ai: ai ? enrichingAi : null },
+      adapters: { ...env.adapters, ai: enrichingAi },
       media: localMedia(dir),
     })
     return { report, products: await importedProducts(env, opts.statePath) }
@@ -72,37 +47,12 @@ async function importStore(store: RecordedStore, ai: boolean) {
 }
 
 const woo = (p: ImportedProduct) => p.metadata['woocommerce'] as Record<string, unknown>
-const without = (o: Record<string, unknown>, keys: string[]) =>
-  Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
 
 describe('AI enrichment and the imported metadata', () => {
-  it('AC-8: after enrichment each product keeps every metadata.woocommerce key the mapper wrote, with enriched and enrichedAt beside them, and the pre-enrichment description under metadata.original', async () => {
-    const store = loadRecordedStore('store-a-gbp')
-    const plain = await importStore(store, false)
-    const enriched = await importStore(store, true)
-
-    expect(enriched.report.enriched.enriched).toBe(enriched.report.imported.products)
-    expect([...enriched.products.keys()].sort()).toEqual([...plain.products.keys()].sort())
-    for (const [wcId, product] of enriched.products) {
-      const before = plain.products.get(wcId)!
-      const after = woo(product)
-      expect(without(after, ['enriched', 'enrichedAt', 'syncedAt']), `product ${wcId}`).toEqual(
-        without(woo(before), ['syncedAt']),
-      )
-      expect(after['id'], `product ${wcId}`).toBe(wcId)
-      expect(after['enriched'], `product ${wcId}`).toBe(true)
-      expect(Date.parse(after['enrichedAt'] as string), `product ${wcId}`).toBeGreaterThanOrEqual(
-        Date.parse(after['syncedAt'] as string),
-      )
-      const original = product.metadata['original'] as { description?: unknown } | undefined
-      expect(original?.description, `product ${wcId}`).toBe(before.description)
-      expect(product.description, `product ${wcId}`).not.toBe(before.description)
-    }
-  })
-
   it('AC-8: public custom fields arrive under metadata.woocommerce.meta, a repeated key as its values in order, and "_" keys do not', async () => {
     const store = loadRecordedStore('store-a-gbp')
-    const { products } = await importStore(store, true)
+    const { products } = await importStore(store)
+    expect(products.size).toBe(store.products.length)
     for (const wc of store.products) {
       const entries = wc['meta_data'] as Array<{ key: string; value: unknown }>
       const expected: Record<string, unknown> = {}

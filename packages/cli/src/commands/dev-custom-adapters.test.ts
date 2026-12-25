@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { freePort } from '../../../../tests/support/doctor.js'
 import { matchesQuery, type ContractProduct } from '../../../contract-tests/src/index.js'
 import { FIXTURE_SEARCH_CAPABILITIES } from '../../../../tests/e2e/fixtures/custom-providers/adapters.js'
 
@@ -27,17 +27,6 @@ const FIXTURE_DIR = resolve(
 )
 /** Migrate, seed and listen take about 3 s warm; past this the API is not coming up. */
 const READY_WITHIN_MS = 45_000
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface Report {
   payments: { capabilities: string[]; client: unknown }

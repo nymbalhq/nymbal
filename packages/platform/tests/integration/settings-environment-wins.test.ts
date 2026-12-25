@@ -21,9 +21,9 @@ import {
   type Store,
 } from '../support/settings.js'
 
-// AC-5 on SQLite: a field set by the environment or the config is listed with that source and no secret value, and a
-// PUT to it answers 409 `settings.set_by_environment` and writes no row, while a field set nowhere takes a PUT. A
-// token without the admin role gets 403 from GET, PUT and DELETE and changes no row.
+// AC-5 on SQLite: a field set by the environment or the config is listed with that source, a non-secret one with its
+// value and a secret one with none, and a PUT to it answers 409 `settings.set_by_environment` and writes no row, while
+// a field set nowhere takes a PUT. A token without the admin role gets 403 from GET, PUT and DELETE and changes no row.
 
 const ENV_API_KEY = `sk-ant-settings-from-env-${randomUUID()}`
 const CONFIG_SMTP_PASS = `smtp-pass-settings-from-config-${randomUUID()}`
@@ -32,13 +32,11 @@ const scope = cleanups()
 let store: Store
 let admin: ApiClient
 let raw: RowReader
-let baseUrl = ''
 
 beforeAll(async () => {
   scope.add(setEnv({ [SECRETS_KEY]: newSecretsKey(), ANTHROPIC_API_KEY: ENV_API_KEY }))
   const stub = await startStub('anthropic')
   scope.add(() => stub.close())
-  baseUrl = stub.url
   const dir = mkdtempSync(join(tmpdir(), 'settings-env-wins-'))
   scope.add(() => rmSync(dir, { recursive: true, force: true }))
   const target = join(dir, 'store.sqlite')
@@ -73,20 +71,40 @@ describe('AC-5: the environment wins in the API', () => {
       field(slot, path)?.state,
     ]
     expect(view('ai', 'apiKey')).toEqual(['env', 'set'])
-    expect(view('ai', 'baseUrl')).toEqual(['config', 'set'])
     expect(view('email', 'smtp.pass')).toEqual(['config', 'set'])
     expect(view('email', 'smtp.user')).toEqual([null, 'unset'])
     expect(field('ai', 'apiKey')).not.toHaveProperty('value')
     expect(field('email', 'smtp.pass')).not.toHaveProperty('value')
-    expect(field('ai', 'baseUrl')?.value).toBe(baseUrl)
     const text = JSON.stringify(listing.body)
     expect(text).not.toContain(ENV_API_KEY)
     expect(text).not.toContain(CONFIG_SMTP_PASS)
   })
 
+  it("AC-5: a non-secret field the config sets (Mailgun's email.smtp.user) is listed with source 'config' and its value", async () => {
+    const local = cleanups()
+    try {
+      const dir = mkdtempSync(join(tmpdir(), 'settings-config-value-'))
+      local.add(() => rmSync(dir, { recursive: true, force: true }))
+      const user = `postmaster-${randomUUID()}@mg.shop.test`
+      const mailgun = await openStore({
+        dialect: 'sqlite',
+        target: join(dir, 'store.sqlite'),
+        config: settingsConfig('sqlite', {
+          email: { provider: 'mailgun', config: { domain: 'mg.shop.test', smtp: { user } } },
+        }),
+      })
+      local.add(() => mailgun.stop())
+      const listing = await (await mailgun.admin()).call('GET', '/api/admin/settings')
+      expect(listing.status, JSON.stringify(listing.body)).toBe(200)
+      const field = settingsField(listing.body.data, 'email', 'smtp.user')
+      expect([field?.source, field?.state, field?.value]).toEqual(['config', 'set', user])
+    } finally {
+      await local.run()
+    }
+  }, 60_000)
+
   it.each([
     ['ai', 'apiKey', 'env'],
-    ['ai', 'baseUrl', 'config'],
     ['email', 'smtp.pass', 'config'],
   ])(
     'AC-5: a PUT to %s.%s (set by %s) answers 409 settings.set_by_environment and writes no row',
@@ -121,6 +139,7 @@ describe('AC-5: the environment wins in the API', () => {
 
   it.each([
     ['ai', 'notDeclared'],
+    ['ai', 'baseUrl'],
     ['email', 'smtp.host'],
     ['no-such-slot', 'apiKey'],
   ])(

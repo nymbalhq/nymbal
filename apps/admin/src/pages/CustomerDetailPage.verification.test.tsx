@@ -1,5 +1,5 @@
 import { act, screen, waitFor } from '@testing-library/react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '@/tests/render'
 import { CustomerDetailPage } from './CustomerDetailPage'
@@ -46,7 +46,10 @@ function fakeApi(emailVerification: 'pending' | 'verified' | undefined): Api {
     release = resolve
   })
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
-    const url = new URL(String(input instanceof Request ? input.url : input), 'http://localhost/admin/')
+    const url = new URL(
+      String(input instanceof Request ? input.url : input),
+      'http://localhost/admin/',
+    )
     const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const base = `/api/admin/customers/${customer.id}`
     // The admin sends its CSRF token with every POST (src/lib/api.ts), read once from this route.
@@ -122,7 +125,9 @@ describe('AC-22: the customer page’s confirmation panel', () => {
     it(`AC-22: two clicks on ${label} before the page re-renders send one POST, also once it has settled`, async () => {
       const api = fakeApi('pending')
       renderPage()
-      const button = (await screen.findByTestId(testId, undefined, { timeout: 3000 })) as HTMLButtonElement
+      const button = (await screen.findByTestId(testId, undefined, {
+        timeout: 3000,
+      })) as HTMLButtonElement
 
       act(() => {
         button.click()

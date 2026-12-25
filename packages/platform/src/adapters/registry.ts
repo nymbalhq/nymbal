@@ -3,7 +3,9 @@ import {
   type AiAdapter,
   type CommerceSlot,
   type CommerceSlotAdapters,
+  type EmailAdapter,
   type Logger,
+  type NotificationsAdapter,
   type PaymentsAdapter,
   type SecurityAdapter,
 } from '@nymbalhq/types'
@@ -19,6 +21,8 @@ import { createNativeAnalyticsAdapter } from './analytics/native-adapter.js'
 import { createNativeShippingAdapter } from './shipping/native-adapter.js'
 import { createNativeTaxAdapter } from './tax/native-adapter.js'
 import { createNativePromotionsAdapter } from './promotions/native-adapter.js'
+import { createNativeNotificationsAdapter } from './notifications/native.js'
+import { createWebhookNotificationsAdapter } from './notifications/webhook.js'
 import {
   declaredSettings,
   importAdapterModule,
@@ -43,6 +47,7 @@ export const COMMERCE_SLOTS = [
   'shipping',
   'tax',
   'promotions',
+  'notifications',
   'ai',
 ] as const satisfies readonly CommerceSlot[]
 
@@ -173,6 +178,45 @@ export function resolvePaymentsAdapter(
   )
 }
 
+/** The email adapter alone, for a caller outside the store that mails as the store does. */
+export function resolveEmailAdapter(
+  config: NymbalConfig,
+  logger: Logger,
+  injected: InjectedAdapters = {},
+  settings: readonly SettingValue[] = [],
+): Promise<EmailAdapter> {
+  return resolveSlot(
+    'email',
+    config,
+    logger,
+    injected,
+    { native: () => createNativeEmailAdapter({ logger: logger.child({ adapter: 'email' }) }) },
+    settings,
+  )
+}
+
+/** The notifications adapter alone, for a caller outside the store that tells the merchant as the store does. */
+export function resolveNotificationsAdapter(
+  config: NymbalConfig,
+  logger: Logger,
+  injected: InjectedAdapters = {},
+  settings: readonly SettingValue[] = [],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<NotificationsAdapter> {
+  const slotLogger = logger.child({ adapter: 'notifications' })
+  return resolveSlot(
+    'notifications',
+    config,
+    logger,
+    injected,
+    {
+      native: () => createNativeNotificationsAdapter({ logger: slotLogger }),
+      webhook: () => createWebhookNotificationsAdapter({ logger: slotLogger, env }),
+    },
+    settings,
+  )
+}
+
 /** The security slot's choice: `security.adapter` is its provider. */
 export function securityChoice(config: NymbalConfig): { provider: string; package?: string } {
   const { adapter, package: pkg } = config.security
@@ -224,10 +268,8 @@ export function slotBuilders(deps: Omit<BuildAdaptersDeps, 'payments' | 'securit
   const slot = <S extends CommerceSlot>(name: S, builtIns: BuiltIns<S>) =>
     resolveSlot(name, config, logger, injected, builtIns, settings)
   return {
-    email: () =>
-      slot('email', {
-        native: () => createNativeEmailAdapter({ logger: logger.child({ adapter: 'email' }) }),
-      }),
+    email: () => resolveEmailAdapter(config, logger, injected, settings),
+    notifications: () => resolveNotificationsAdapter(config, logger, injected, settings),
     search: () =>
       slot('search', {
         native: () =>
@@ -240,7 +282,10 @@ export function slotBuilders(deps: Omit<BuildAdaptersDeps, 'payments' | 'securit
       }),
     analytics: () => slot('analytics', { native: () => createNativeAnalyticsAdapter(logger) }),
     shipping: () => slot('shipping', { native: () => createNativeShippingAdapter(logger) }),
-    tax: () => slot('tax', { native: () => createNativeTaxAdapter({ logger, rates: config.commerce.tax.rates }) }),
+    tax: () =>
+      slot('tax', {
+        native: () => createNativeTaxAdapter({ logger, rates: config.commerce.tax.rates }),
+      }),
     promotions: () =>
       slot('promotions', {
         native: () =>
@@ -261,7 +306,20 @@ export async function buildAdapters(deps: BuildAdaptersDeps): Promise<AdapterReg
   const shipping = await build.shipping()
   const tax = await build.tax()
   const promotions = await build.promotions()
+  const notifications = await build.notifications()
   const ai = await build.ai()
 
-  return { security, payments, email, search, reviews, analytics, shipping, tax, promotions, ai }
+  return {
+    security,
+    payments,
+    email,
+    search,
+    reviews,
+    analytics,
+    shipping,
+    tax,
+    promotions,
+    notifications,
+    ai,
+  }
 }

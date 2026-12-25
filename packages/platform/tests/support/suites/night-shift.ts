@@ -291,7 +291,8 @@ export function nightShiftSuite(dialect: Kernel['dialect'], start: () => Promise
         ])
 
         const ids: string[] = NIGHT_SHIFT_JOBS.map((j: NightShiftJob) => j.id)
-        const claimedBy = (runs: JobRun[], id: string) => Number(runs.find((r) => r.job === id)?.claimed === true)
+        const claimedBy = (runs: JobRun[], id: string) =>
+          Number(runs.find((r) => r.job === id)?.claimed === true)
         const claims = ids.map((id) => claimedBy(mine, id) + claimedBy(theirs, id))
         expect(claims).toEqual(ids.map(() => 1))
         const unclaimed = [...mine, ...theirs].filter((r) => !r.claimed)
@@ -345,7 +346,10 @@ export function nightShiftSuite(dialect: Kernel['dialect'], start: () => Promise
 
         const runs = await runNightShift(depsOf(k, [job]), NOW)
 
-        expect(runs[0]!.created.map((r: InsightRecord) => r.subject).sort()).toEqual(['dismissed-8', 'fresh'])
+        expect(runs[0]!.created.map((r: InsightRecord) => r.subject).sort()).toEqual([
+          'dismissed-8',
+          'fresh',
+        ])
         const tonight = (await insightRows(raw, job.id)).filter((r) => r.runDay === RUN_DAY)
         expect(tonight.map((r) => r.subject)).toEqual(['dismissed-8', 'fresh'])
         expect((await insightEvents(raw, job.id)).map((e) => e.subject).sort()).toEqual([
@@ -368,7 +372,9 @@ export function nightShiftSuite(dialect: Kernel['dialect'], start: () => Promise
 
         await runNightShift(depsOf(k, [job]), NOW)
 
-        const listed: InsightRecord[] = await k.store.read((tx) => k.repos.insight.list(tx, { job: job.id }))
+        const listed: InsightRecord[] = await k.store.read((tx) =>
+          k.repos.insight.list(tx, { job: job.id }),
+        )
         const events = await insightEvents(raw, job.id)
         expect(listed).toHaveLength(1)
         expect(events).toHaveLength(1)
@@ -418,7 +424,10 @@ export function nightShiftSuite(dialect: Kernel['dialect'], start: () => Promise
 
       /** The outcomes of the insight.dismiss entries sent under one key. */
       async function outcomesUnder(key: string): Promise<string[]> {
-        const rows = await auditRows(raw, 'command = ? AND idempotency_key = ?', ['insight.dismiss', key])
+        const rows = await auditRows(raw, 'command = ? AND idempotency_key = ?', [
+          'insight.dismiss',
+          key,
+        ])
         return rows.map((r) => r.outcome).sort()
       }
 

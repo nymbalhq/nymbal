@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import type { ProductSnapshot, Variant } from '@nymbalhq/types'
+import { urlPath } from '@/lib/url-path'
 
 interface ProductFilters {
   status?: string | undefined
@@ -20,7 +21,7 @@ export function useProducts(filters: ProductFilters = {}) {
 export function useProduct(idOrSlug: string) {
   return useQuery({
     queryKey: ['products', 'detail', idOrSlug],
-    queryFn: () => api.get<ProductSnapshot>(`/api/admin/products/${idOrSlug}`),
+    queryFn: () => api.get<ProductSnapshot>(urlPath`/api/admin/products/${idOrSlug}`),
     enabled: !!idOrSlug && idOrSlug !== 'new',
   })
 }
@@ -40,9 +41,9 @@ export function useCreateProduct() {
   })
 }
 
-/** The update's body: a variant is its id, prices and GTIN, the only fields the update writes. */
+/** The update's body: a variant is its id and the price, GTIN or weight to write; a field left out keeps its value. */
 export type ProductPatch = Omit<Partial<ProductSnapshot>, 'variants'> & {
-  variants?: Array<Pick<Variant, 'id' | 'priceMinor' | 'compareAtPriceMinor' | 'gtin'>>
+  variants?: Array<Pick<Variant, 'id'> & Partial<Pick<Variant, 'priceMinor' | 'gtin' | 'weightGrams'>>>
 }
 
 export function useUpdateProduct() {
@@ -58,7 +59,7 @@ export function useUpdateProduct() {
       idempotencyKey?: string
     }) =>
       api.patch<ProductSnapshot>(
-        `/api/admin/products/${id}`,
+        urlPath`/api/admin/products/${id}`,
         data,
         idempotencyKey === undefined ? undefined : { idempotencyKey },
       ),
@@ -73,7 +74,7 @@ export function useUpdateProduct() {
 export function useDeleteProduct() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => api.delete<{ ok: true }>(`/api/admin/products/${id}`),
+    mutationFn: (id: string) => api.delete<{ ok: true }>(urlPath`/api/admin/products/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products', 'list'] })
     },
@@ -83,7 +84,7 @@ export function useDeleteProduct() {
 export function usePublishProduct() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => api.post<{ ok: true }>(`/api/admin/products/${id}/publish`),
+    mutationFn: (id: string) => api.post<{ ok: true }>(urlPath`/api/admin/products/${id}/publish`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },
@@ -93,7 +94,7 @@ export function usePublishProduct() {
 export function useUnpublishProduct() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) => api.post<{ ok: true }>(`/api/admin/products/${id}/unpublish`),
+    mutationFn: (id: string) => api.post<{ ok: true }>(urlPath`/api/admin/products/${id}/unpublish`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },
@@ -108,7 +109,7 @@ export function useDuplicateProduct() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: DUPLICATE_PRODUCT_KEY,
-    mutationFn: (id: string) => api.post<ProductSnapshot>(`/api/admin/products/${id}/duplicate`),
+    mutationFn: (id: string) => api.post<ProductSnapshot>(urlPath`/api/admin/products/${id}/duplicate`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products', 'list'] })
     },
@@ -119,7 +120,7 @@ export function useArchiveProduct() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationKey: ARCHIVE_PRODUCT_KEY,
-    mutationFn: (id: string) => api.post<ProductSnapshot>(`/api/admin/products/${id}/archive`),
+    mutationFn: (id: string) => api.post<ProductSnapshot>(urlPath`/api/admin/products/${id}/archive`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },
@@ -129,6 +130,6 @@ export function useArchiveProduct() {
 export function useEnhanceProduct() {
   return useMutation({
     mutationFn: ({ id, field, context }: { id: string; field: string; context?: Record<string, string> }) =>
-      api.post<{ suggestion: string }>(`/api/admin/products/${id}/enhance`, { field, context }),
+      api.post<{ suggestion: string; warnings: string[] }>(urlPath`/api/admin/products/${id}/enhance`, { field, context }),
   })
 }

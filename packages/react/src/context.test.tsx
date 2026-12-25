@@ -5,7 +5,9 @@ import { render, screen } from '@testing-library/react'
 import { NymbalProvider, useNymbalClient } from './context.js'
 import type { NymbalClient } from '@nymbalhq/sdk'
 
-const mockClient = { cart: { getState: () => ({}), subscribe: () => () => {} } } as unknown as NymbalClient
+const mockClient = {
+  cart: { getState: () => ({}), subscribe: () => () => {} },
+} as unknown as NymbalClient
 
 function Consumer() {
   const client = useNymbalClient()
@@ -52,7 +54,9 @@ describe('NymbalProvider + useNymbalClient', () => {
     const originalError = console.error
     console.error = () => {}
     try {
-      expect(() => render(<Consumer />)).toThrow('useNymbalClient must be used within <NymbalProvider>')
+      expect(() => render(<Consumer />)).toThrow(
+        'useNymbalClient must be used within <NymbalProvider>',
+      )
     } finally {
       console.error = originalError
     }

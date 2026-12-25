@@ -28,12 +28,18 @@ const MARK = '[data-testid$="customer-mark-verified"]'
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` })
 
-async function customerIdOf(request: APIRequestContext, token: string, email: string): Promise<string> {
+async function customerIdOf(
+  request: APIRequestContext,
+  token: string,
+  email: string,
+): Promise<string> {
   const res = await request.get(
     `${API_URL}/api/admin/customers?q=${encodeURIComponent(email)}&limit=200`,
     { headers: auth(token) },
   )
-  const found = ((await res.json()) as { data: { customers: Array<{ id: string; email: string }> } }).data.customers
+  const found = (
+    (await res.json()) as { data: { customers: Array<{ id: string; email: string }> } }
+  ).data.customers
   const match = found.filter((c) => c.email === email)
   expect(match.length, `customers listed at ${email}`).toBe(1)
   return match[0]!.id
@@ -65,7 +71,10 @@ test.describe('rescuing an unconfirmed sign-up', () => {
 
     if (!confirming) {
       await registerVerified(shopper)
-      const admin = await adminOnCustomer(browser, await customerIdOf(request, token, shopper.email))
+      const admin = await adminOnCustomer(
+        browser,
+        await customerIdOf(request, token, shopper.email),
+      )
       await expect(admin.locator(PANEL)).toHaveCount(0)
       await admin.context().close()
       return
@@ -97,7 +106,9 @@ test.describe('rescuing an unconfirmed sign-up', () => {
     await admin.locator(MARK).click()
     expect((await markAnswer).status(), 'the mark-verified POST').toBe(200)
 
-    expect([refusedBefore, await apiSignInStatus(shopper.email, shopper.password)]).toEqual([401, 200])
+    expect([refusedBefore, await apiSignInStatus(shopper.email, shopper.password)]).toEqual([
+      401, 200,
+    ])
     await admin.reload()
     await expect(admin.getByTestId('admin-customer-detail')).toBeVisible({ timeout: 15_000 })
     await expect(admin.locator(PANEL)).toHaveCount(0)

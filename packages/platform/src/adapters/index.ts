@@ -1,5 +1,7 @@
 export {
   buildAdapters,
+  resolveEmailAdapter,
+  resolveNotificationsAdapter,
   type AdapterRegistry,
   type BuildAdaptersDeps,
   type CommerceAdapters,
@@ -29,3 +31,9 @@ export { createNativeAnalyticsAdapter } from './analytics/native-adapter.js'
 export { createNativeShippingAdapter } from './shipping/native-adapter.js'
 export { createNativeTaxAdapter } from './tax/native-adapter.js'
 export { createNativePromotionsAdapter } from './promotions/native-adapter.js'
+export { createNativeNotificationsAdapter } from './notifications/native.js'
+export {
+  createWebhookNotificationsAdapter,
+  NOTIFICATIONS_SECRET_ENV,
+  verifyNotificationSignature,
+} from './notifications/webhook.js'

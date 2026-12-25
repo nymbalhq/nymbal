@@ -14,6 +14,7 @@ import type { DeclaredSlot } from '../settings/load.js'
 import { runWithCorrelation } from '../events/correlation.js'
 import { categoriesOf } from '../read-models/sources.js'
 import type { CommandStore } from '../db/command-store.js'
+import type { Notifier } from '../notifications/notifier.js'
 import { actorOf, runAsActor } from '../audit/actor.js'
 import {
   auditedRoute,
@@ -56,6 +57,8 @@ export interface RegisterAllRoutesDeps {
   documentStore: DocumentStoreAdapter
   eventBus: EventBusAdapter
   publisher: EventPublisher
+  /** Tells the merchant: the admin's Heartbeat screen sends its test notification through it. */
+  notifier: Notifier
   /** The slots whose provider packages declare settings, as the store booted with them. */
   settingsSlots: readonly DeclaredSlot[]
   /** The effective JWT secret (`resolveAuthSecret`), which signs the event-stream ticket as it signs tokens. */
@@ -214,6 +217,7 @@ export function registerAllRoutes(deps: RegisterAllRoutesDeps): void {
     adapters,
     publisher,
     settingsSlots: deps.settingsSlots,
+    notifier: deps.notifier,
   })
   registerAdminActivityRoutes(adapter, { auditEntries: repos.auditEntry })
   registerAdminProposalRoutes(adapter, {

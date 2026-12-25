@@ -85,7 +85,7 @@ export class NymbalRegisterForm extends NymbalFormElement {
     }
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="register-form" @submit=${this.onSubmit}>
+      <form part="form" method="post" data-testid="register-form" @submit=${this.onSubmit}>
         <div part="row">
           ${renderField({
             id: 'register-firstName',

@@ -70,25 +70,38 @@ export function mapOrder(
 ): OrderImportInput {
   const status: OrderStatus = STATUS_MAP[wc.status] ?? 'pending'
   const orderCurrency = wc.currency || currency
-  const minor = (value: string | number | undefined) => toMinorUnits(value ?? '', orderCurrency) ?? 0
+  const minor = (value: string | number | undefined) =>
+    toMinorUnits(value ?? '', orderCurrency) ?? 0
+  // WooCommerce writes every amount net beside its tax; an order the shopper saw at inclusive prices is stored at them.
+  const inclusive = wc.prices_include_tax === true
+  const withTax = (amount: string, tax: string | undefined) =>
+    minor(amount) + (inclusive ? minor(tax) : 0)
   const variantIds = opts.variantIds ?? {}
 
-  const productLines: OrderLineItem[] = wc.line_items.map((li) => ({
-    variantId: variantIds[li.variation_id || li.product_id] ?? 'unknown',
-    productId: nymbalProductIds[li.product_id] ?? 'unknown',
-    productName: li.name,
-    variantName: li.name,
-    sku: li.sku,
-    qty: li.quantity,
-    unitPriceMinor: minor(li.price),
-    lineSubtotalMinor: minor(li.subtotal),
-    lineTaxMinor: minor(li.total_tax),
-    lineTotalMinor: minor(li.total),
-    imageUrl: '',
-  }))
+  const productLines: OrderLineItem[] = wc.line_items.map((li) => {
+    const lineSubtotalMinor = withTax(li.subtotal, li.subtotal_tax)
+    return {
+      variantId: variantIds[li.variation_id || li.product_id] ?? 'unknown',
+      productId: nymbalProductIds[li.product_id] ?? 'unknown',
+      productName: li.name,
+      variantName: li.name,
+      sku: li.sku,
+      qty: li.quantity,
+      // The gross unit, half up: WooCommerce's own `price` is net. A line of no items has no unit to divide into.
+      unitPriceMinor: inclusive
+        ? li.quantity > 0
+          ? Math.round(lineSubtotalMinor / li.quantity)
+          : 0
+        : minor(li.price),
+      lineSubtotalMinor,
+      lineTaxMinor: minor(li.total_tax),
+      lineTotalMinor: withTax(li.total, li.total_tax),
+      imageUrl: '',
+    }
+  })
   // The order has no fee field: a fee, or a negative fee as a credit, is a line of its own.
   const feeLines: OrderLineItem[] = (wc.fee_lines ?? []).map((fee) => {
-    const amount = minor(fee.total)
+    const amount = withTax(fee.total, fee.total_tax)
     return {
       variantId: `fee:${fee.id}`,
       productId: '',
@@ -105,7 +118,7 @@ export function mapOrder(
   })
   const lineItems = [...productLines, ...feeLines]
 
-  const shippingTotal = wc.shipping_lines.reduce((sum, s) => sum + minor(s.total), 0)
+  const shippingTotal = wc.shipping_lines.reduce((sum, s) => sum + withTax(s.total, s.total_tax), 0)
   const totalMinor = minor(wc.total)
   const subtotalMinor = lineItems.reduce((sum, l) => sum + l.lineSubtotalMinor, 0)
 
@@ -134,7 +147,7 @@ export function mapOrder(
     subtotalMinor,
     taxTotalMinor: minor(wc.total_tax),
     shippingTotalMinor: shippingTotal,
-    discountTotalMinor: minor(wc.discount_total),
+    discountTotalMinor: withTax(wc.discount_total, wc.discount_tax),
     totalMinor,
     currency: orderCurrency,
     metadata: {
@@ -148,6 +161,7 @@ export function mapOrder(
     },
     createdAt: new Date(wc.date_created),
   }
+  if (inclusive) result.pricesIncludeTax = true
   // A free order took no money: nothing captured.
   if (PAID_STATUSES.has(wc.status) && totalMinor > 0) {
     const refunds = (wc.refunds ?? []).reduce((sum, r) => sum + Math.abs(minor(r.total)), 0)

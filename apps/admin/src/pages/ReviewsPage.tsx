@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { MessageSquare } from 'lucide-react'
 import type { AdminReview, ReviewModerationStatus } from '@nymbalhq/types'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { useModerateReview, useReviews, type ReviewDecision } from '@/hooks/useR
 import { ApiError } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
 import { tid } from '@/lib/testid'
+import { urlPath } from '@/lib/url-path'
 
 const TABS: ReadonlyArray<{ status: ReviewModerationStatus; label: string; empty: string }> = [
   { status: 'pending', label: 'Pending', empty: 'No reviews waiting.' },
@@ -118,7 +119,7 @@ export function ReviewsPage() {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
                 {review.productSlug !== null && review.productName !== null ? (
                   <Link
-                    to={`/products/${review.productSlug}`}
+                    to={urlPath`/products/${review.productSlug}`}
                     className="font-medium text-blue-600 hover:underline [overflow-wrap:anywhere]"
                   >
                     {review.productName}

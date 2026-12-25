@@ -13,9 +13,13 @@ import { REPO } from './scratch-gate'
 // when a test file there cannot load (an import of a file the sandbox leaves out). So a test file in a Stryker Vitest
 // include list that reaches outside its sandbox stops every mutation run, local and CI alike. Each config is run here
 // for real up to the sandbox: Stryker builds it with the config's own patterns and mutate set, then, in place of the
-// tests, runs `vitest list` over the config's include list there, which imports every test file without running it.
+// tests, runs `vitest list --no-static-parse` over the config's include list there, which imports every test file without
+// running it.
 // The files it collects there must be the files Vitest finds for that config in the checkout: none left behind by the
 // sandbox's patterns, none failing to load.
+//
+// Over two minutes for the two, so they run only under NYMBAL_SLOW_CASES (vitest.config.ts; the nightly's harness-tests
+// job). tests/architecture/stryker-sandbox-imports.test.ts states the rule for the unit config on every push.
 
 const exec = promisify(execFile)
 const STRYKER = join(REPO, 'node_modules/.bin/stryker')
@@ -64,7 +68,7 @@ async function loadInSandbox(
       '  ...config,',
       "  testRunner: 'command',",
       '  commandRunner: {',
-      `    command: \`node_modules/.bin/vitest list --json=${listed} --config \${config.vitest.configFile}\`,`,
+      `    command: \`node_modules/.bin/vitest list --no-static-parse --json=${listed} --config \${config.vitest.configFile}\`,`,
       '  },',
       "  coverageAnalysis: 'off',",
       '  ignoreStatic: false,',
@@ -102,7 +106,9 @@ async function loadInSandbox(
 }
 
 describe('every test file Stryker includes loads inside its sandbox', () => {
-  it.each(['stryker.config.mjs', 'stryker.integration.config.mjs'])(
+  it
+    .runIf(process.env['NYMBAL_SLOW_CASES'])
+    .each(['stryker.config.mjs', 'stryker.integration.config.mjs'])(
     '%s: Vitest collects every included test file in the sandbox and the initial run completes',
     async (config) => {
       const { default: options } = (await import(pathToFileURL(join(REPO, config)).href)) as {

@@ -2,7 +2,7 @@ import type { InsightFacts, InsightSeverity, Logger } from '@nymbalhq/types'
 import type { CommandStore, ReadTx } from '../db/command-store.js'
 import type { EventPublisher } from '../events/publisher.js'
 import { freeTextSpans } from '../customer-fields.js'
-import { runwayWindow } from '../reports/report.js'
+import { runwayDaysLeft, runwayWindow } from '../reports/report.js'
 import { addDays, localDayOf } from '../reports/time.js'
 import type { Repositories } from '../repositories/index.js'
 import type {
@@ -19,7 +19,7 @@ export const ZERO_RESULT_TERMS = { minSearches: 3, quietDays: 30, cap: 5 }
 export const DEMAND = {
   ordersBelow: 0.5,
   minDailyOrders: 5,
-  checkoutBelow: 0.6,
+  checkoutBelowPercent: 60,
   minCheckoutsDay: 10,
   minCheckoutsWeek: 50,
   viewerDetailFrom: 100,
@@ -122,7 +122,7 @@ const stockRunway: ReadDetectJob<RunwayInputs> = {
   detect({ windowDays, rows }) {
     return rows
       .filter((row) => row.stock > 0 && row.unitsSold >= STOCK_RUNWAY.minUnits)
-      .map((row) => ({ row, daysLeft: row.stock / (row.unitsSold / windowDays) }))
+      .map((row) => ({ row, daysLeft: runwayDaysLeft(row.stock, row.unitsSold, windowDays) }))
       .filter(({ daysLeft }) => daysLeft < STOCK_RUNWAY.days)
       .sort((a, b) => a.daysLeft - b.daysLeft || a.row.variantId.localeCompare(b.row.variantId))
       .map(({ row, daysLeft }) => {
@@ -243,7 +243,8 @@ const demand: ReadDetectJob<DemandInputs | null> = {
     if (
       started >= DEMAND.minCheckoutsDay &&
       trailingStarted >= DEMAND.minCheckoutsWeek &&
-      paid / started < DEMAND.checkoutBelow * (trailingPaid / trailingStarted)
+      // paid / started < 60 % of trailingPaid / trailingStarted, kept in whole numbers.
+      paid * trailingStarted * 100 < DEMAND.checkoutBelowPercent * trailingPaid * started
     ) {
       const successPercent = whole((paid / started) * 100)
       const trailingSuccessPercent = whole((trailingPaid / trailingStarted) * 100)

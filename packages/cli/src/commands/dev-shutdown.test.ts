@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { Agent, request, type IncomingMessage } from 'node:http'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { freePort } from '../../../../tests/support/doctor.js'
 
 // AC-2: `nymbal dev --api-only` exits promptly on SIGTERM or SIGINT with the admin's live stream open.
 // Spawns the built CLI (`pnpm build` first), on a free port and a fresh SQLite file of its own.
@@ -27,17 +27,6 @@ afterEach(async () => {
   for (const fn of cleanup.reverse()) await fn()
   cleanup = []
 })
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface Api {
   child: ChildProcess

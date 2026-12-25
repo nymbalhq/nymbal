@@ -21,8 +21,19 @@ import { runImportPlan } from './import-plan.js'
 import { runImportRollback } from './import-rollback.js'
 import { runPasswordHashImport } from './import-password-hashes.js'
 
-const IMPORT_ENTITIES = ['categories', 'products', 'customers', 'orders', 'reviews'] as const satisfies readonly ImportEntity[]
-const DEFAULT_ENTITIES = ['categories', 'products', 'customers', 'orders'] as const satisfies readonly ImportEntity[]
+const IMPORT_ENTITIES = [
+  'categories',
+  'products',
+  'customers',
+  'orders',
+  'reviews',
+] as const satisfies readonly ImportEntity[]
+const DEFAULT_ENTITIES = [
+  'categories',
+  'products',
+  'customers',
+  'orders',
+] as const satisfies readonly ImportEntity[]
 
 function printProgress(event: ProgressEvent): void {
   if (event.kind === 'phase') {
@@ -163,7 +174,13 @@ export const importCommand = defineCommand({
 
     if (args.rollback) {
       intro(p.bold('Nymbal Import rollback'))
-      await runImportRollback({ config, statePath, yes: args.yes, isTTY, onProgress: printProgress })
+      await runImportRollback({
+        config,
+        statePath,
+        yes: args.yes,
+        isTTY,
+        onProgress: printProgress,
+      })
       return
     }
 
@@ -187,7 +204,10 @@ export const importCommand = defineCommand({
         message: 'Source platform?',
         options: [{ value: 'woocommerce', label: 'WooCommerce' }],
       })
-      if (isCancel(picked)) { cancel('Import cancelled'); process.exit(0) }
+      if (isCancel(picked)) {
+        cancel('Import cancelled')
+        process.exit(0)
+      }
       source = String(picked)
     }
     if (source !== 'woocommerce') {
@@ -198,25 +218,47 @@ export const importCommand = defineCommand({
     // ── Resolve credentials ───────────────────────────────────────────────────
     let storeUrl = args.url
     if (!storeUrl) {
-      if (!isTTY) { console.error('--url is required'); process.exit(1) }
-      const val = await text({ message: 'Store URL?', placeholder: 'https://mystore.com', validate: (v) => v.startsWith('http') ? undefined : 'Must be a URL' })
-      if (isCancel(val)) { cancel('Import cancelled'); process.exit(0) }
+      if (!isTTY) {
+        console.error('--url is required')
+        process.exit(1)
+      }
+      const val = await text({
+        message: 'Store URL?',
+        placeholder: 'https://mystore.com',
+        validate: (v) => (v.startsWith('http') ? undefined : 'Must be a URL'),
+      })
+      if (isCancel(val)) {
+        cancel('Import cancelled')
+        process.exit(0)
+      }
       storeUrl = String(val)
     }
 
     let consumerKey = args.key ?? process.env['WOOCOMMERCE_KEY'] ?? ''
     if (!consumerKey) {
-      if (!isTTY) { console.error('--key or WOOCOMMERCE_KEY is required'); process.exit(1) }
+      if (!isTTY) {
+        console.error('--key or WOOCOMMERCE_KEY is required')
+        process.exit(1)
+      }
       const val = await text({ message: 'Consumer Key?', placeholder: 'ck_...' })
-      if (isCancel(val)) { cancel('Import cancelled'); process.exit(0) }
+      if (isCancel(val)) {
+        cancel('Import cancelled')
+        process.exit(0)
+      }
       consumerKey = String(val)
     }
 
     let consumerSecret = args.secret ?? process.env['WOOCOMMERCE_SECRET'] ?? ''
     if (!consumerSecret) {
-      if (!isTTY) { console.error('--secret or WOOCOMMERCE_SECRET is required'); process.exit(1) }
+      if (!isTTY) {
+        console.error('--secret or WOOCOMMERCE_SECRET is required')
+        process.exit(1)
+      }
       const val = await text({ message: 'Consumer Secret?', placeholder: 'cs_...' })
-      if (isCancel(val)) { cancel('Import cancelled'); process.exit(0) }
+      if (isCancel(val)) {
+        cancel('Import cancelled')
+        process.exit(0)
+      }
       consumerSecret = String(val)
     }
 
@@ -226,7 +268,9 @@ export const importCommand = defineCommand({
       const names = args.entities.split(',').map((e) => e.trim())
       const unknown = names.filter((e) => !(IMPORT_ENTITIES as readonly string[]).includes(e))
       if (unknown.length > 0) {
-        console.error(`Unknown entity: ${unknown.join(', ')}. Choose from ${IMPORT_ENTITIES.join(', ')}.`)
+        console.error(
+          `Unknown entity: ${unknown.join(', ')}. Choose from ${IMPORT_ENTITIES.join(', ')}.`,
+        )
         process.exit(1)
       }
       entityList = names as ImportEntity[]
@@ -264,7 +308,9 @@ export const importCommand = defineCommand({
     let since: SinceByEntity | undefined
     if (args.since !== undefined) {
       if (saved !== null && saved.phase !== 'done') {
-        console.error('The last import has not finished: run nymbal import to finish it, then nymbal import --since.')
+        console.error(
+          'The last import has not finished: run nymbal import to finish it, then nymbal import --since.',
+        )
         process.exit(1)
       }
       try {
@@ -286,30 +332,33 @@ export const importCommand = defineCommand({
       // One run is one operation: every event the import causes carries one id, and every write it makes is the
       // import's, one audit entry per record written.
       const report = await runWithCorrelation(newCorrelationId('import:woocommerce'), () =>
-        runAsActor({ kind: 'import', id: 'woocommerce' }, () => runWooCommerceImport(
-          {
-            credentials: { url: storeUrl, consumerKey, consumerSecret },
-            entities: entityList,
-            ai: aiEnabled,
-            gdpr: gdprEnabled,
-            fresh: args.fresh,
-            concurrency,
-            projectRoot,
-            currency: config.store.currency,
-            statePath,
-            ...(args['untracked-stock'] !== undefined && {
-              untrackedStock: Number(args['untracked-stock']),
-            }),
-            ...(since !== undefined && { since }),
-          },
-          {
-            services: app.services,
-            repos: app.repos,
-            adapters: { ai: app.adapters.ai, reviews: app.adapters.reviews },
-            media: app.platform.media,
-            onProgress: printProgress,
-          },
-        )),
+        runAsActor({ kind: 'import', id: 'woocommerce' }, () =>
+          runWooCommerceImport(
+            {
+              credentials: { url: storeUrl, consumerKey, consumerSecret },
+              entities: entityList,
+              ai: aiEnabled,
+              gdpr: gdprEnabled,
+              fresh: args.fresh,
+              concurrency,
+              projectRoot,
+              currency: config.store.currency,
+              pricesIncludeTax: config.store.pricesIncludeTax,
+              statePath,
+              ...(args['untracked-stock'] !== undefined && {
+                untrackedStock: Number(args['untracked-stock']),
+              }),
+              ...(since !== undefined && { since }),
+            },
+            {
+              services: app.services,
+              repos: app.repos,
+              adapters: { ai: app.adapters.ai, reviews: app.adapters.reviews },
+              media: app.platform.media,
+              onProgress: printProgress,
+            },
+          ),
+        ),
       )
 
       const reportPath = await writeReport(report, projectRoot, config.store.name)
@@ -338,10 +387,20 @@ export const importCommand = defineCommand({
               ]
             : []),
           aiEnabled && app.adapters.ai !== null
-            ? `  AI enriched: ${report.enriched.enriched} products`
+            ? `  AI copy proposed: ${report.enriched.proposed} products`
             : `  AI enrichment: off (${aiEnabled ? 'the ai provider is none' : '--no-ai'})`,
+          // Every run's copy still waiting, so a merchant who imported with AI before is told after any later run.
+          ...(report.copyWaiting > 0
+            ? [
+                `  AI copy: ${report.copyWaiting} ${report.copyWaiting === 1 ? 'product' : 'products'} waiting for approval in the admin's Inbox`,
+              ]
+            : []),
           ...(report.errors.length > 0 || report.warnings.length > 0
-            ? [p.yellow(`  ⚠ ${report.errors.length} errors, ${report.warnings.length} to review before launch — see report`)]
+            ? [
+                p.yellow(
+                  `  ⚠ ${report.errors.length} errors, ${report.warnings.length} to review before launch — see report`,
+                ),
+              ]
             : []),
           ``,
           `  Report: ${reportPath}`,

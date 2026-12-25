@@ -110,7 +110,11 @@ export function createTurnMask(fields: readonly MaskField[]): TurnMask {
   const knownValues = (pieces: Piece[]): Piece[] => {
     let out = pieces
     for (const [token, { value }] of tableValues()) {
-      out = replaceIn(out, (free) => wholeSpans(free, value), () => token)
+      out = replaceIn(
+        out,
+        (free) => wholeSpans(free, value),
+        () => token,
+      )
     }
     return out
   }

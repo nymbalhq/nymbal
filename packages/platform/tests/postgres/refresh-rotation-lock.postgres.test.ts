@@ -243,8 +243,7 @@ describe('ending one session waits for, and re-checks, the renewal holding its r
 
     const { answer } = await behindHolder(
       (holder) => holdSessionRotation(holder, r0.id, r1),
-      () =>
-        store.transaction((tx) => repos.refreshToken.revokeSession(tx, customerId, sessionId)),
+      () => store.transaction((tx) => repos.refreshToken.revokeSession(tx, customerId, sessionId)),
     )
 
     expect(answer).toBe(true)

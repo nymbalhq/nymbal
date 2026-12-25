@@ -115,7 +115,7 @@ test.describe('admin in the box', () => {
     })
 
     await page.goto('orders')
-    await expect(page).toHaveURL(/\/admin\/login\/?$/, { timeout: 15_000 })
+    await expect(page).toHaveURL(/\/admin\/login\?redirect=%2Forders$/, { timeout: 15_000 })
     await expect(page.getByTestId('admin-login-form')).toBeVisible()
     await page.waitForLoadState('networkidle')
 
@@ -143,7 +143,7 @@ test.describe('admin in the box', () => {
     await page.reload()
     await expect(page).toHaveURL(/\/admin\/login\/?$/, { timeout: 15_000 })
     await page.goto('orders')
-    await expect(page).toHaveURL(/\/admin\/login\/?$/, { timeout: 15_000 })
+    await expect(page).toHaveURL(/\/admin\/login\?redirect=%2Forders$/, { timeout: 15_000 })
     await expect(page.getByTestId('admin-nav-orders')).toHaveCount(0)
 
     const outsider = await playwrightRequest.newContext()

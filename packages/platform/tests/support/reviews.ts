@@ -15,12 +15,7 @@ export const SUBMITTED = 'review.submitted.v1'
 const PASSWORD = 'reviews-correct-horse'
 
 /** The order statuses that may verify a review; a fully refunded order never does, at any of them. */
-export const PAID: readonly OrderStatus[] = [
-  'confirmed',
-  'processing',
-  'shipped',
-  'delivered',
-]
+export const PAID: readonly OrderStatus[] = ['confirmed', 'processing', 'shipped', 'delivered']
 
 export const ALL_STATUSES: readonly OrderStatus[] = [
   'pending',

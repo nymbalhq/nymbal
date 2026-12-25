@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,6 +12,7 @@ import {
   signInAsAdmin,
   watchRealtime,
 } from '../../support/admin'
+import { freePort } from '../../../support/ports'
 
 // AC-4: a merchant with the orders list open stops and restarts the API, and the tab picks up where it was and sees
 // the next order. The suite's own API cannot be restarted from a test, so this journey runs one of its own on a free
@@ -29,17 +29,6 @@ const RECONNECT_WITHIN_MS = 45_000
 const ORDER_WITHIN_MS = 10_000
 
 const path = (url: string): string => new URL(url).pathname
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface Api {
   child: ChildProcess

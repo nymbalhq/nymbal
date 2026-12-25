@@ -114,7 +114,9 @@ describe('AC-22: useCart reaches the code calls', () => {
     )
 
     await act(() => result.current.removeCode('SAVE10'))
-    expect(result.current.promotions.codes.map((c: CartCodeStatus) => c.code)).not.toContain('SAVE10')
+    expect(result.current.promotions.codes.map((c: CartCodeStatus) => c.code)).not.toContain(
+      'SAVE10',
+    )
     expect(result.current.totals?.totalMinor).toBe(undiscounted)
 
     stub.refuse(new NymbalApiError('cart.code_limit', 'a cart holds at most 5 codes', 400))

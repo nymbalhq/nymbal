@@ -1,11 +1,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { freePort } from '../support/ports'
 import { install, workspace } from '../support/project'
 import { anonymousGet, createPublicBucket, type TestBucket } from '../support/s3'
 import { startWooCommerceServer, type WooCommerceServer } from '../support/woocommerce-server'
@@ -112,17 +112,6 @@ async function nymbal(dir: string, env: NodeJS.ProcessEnv, args: string[]) {
       output: `${e.stdout ?? ''}${e.stderr ?? ''}${e.message}`,
     }
   }
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolve(port))
-    })
-  })
 }
 
 /** `nymbal dev --api-only --no-seed` in `dir`, once GET /health answers; resolves with its base URL. */

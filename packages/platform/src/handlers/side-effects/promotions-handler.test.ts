@@ -271,7 +271,12 @@ describe('AC-10: a paid order is closed and a cancelled order cancelled, once, a
 })
 
 describe('AC-11: a failed close or cancel is tried again; an engine without them is never subscribed', () => {
-  const retried: [string, string, (orderId: string) => NymbalEvent<unknown>, (e: Engine) => number][] = [
+  const retried: [
+    string,
+    string,
+    (orderId: string) => NymbalEvent<unknown>,
+    (e: Engine) => number,
+  ][] = [
     ['close', 'promotions.close', paid, (e) => e.closes.length],
     ['cancel', 'promotions.cancel', cancelled, (e) => e.cancels.length],
   ]

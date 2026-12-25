@@ -415,10 +415,9 @@ const arbShippingTable = fc.uniqueArray(arbShippingRow, {
   selector: (row) => `${row.country}/${row.region ?? ''}`,
 })
 
-const arbShipping = fc.option(
-  fc.record({ amountMinor: fc.integer({ min: 0, max: 10_000_000 }) }),
-  { nil: null },
-)
+const arbShipping = fc.option(fc.record({ amountMinor: fc.integer({ min: 0, max: 10_000_000 }) }), {
+  nil: null,
+})
 
 describe('AC-3: native tax on shipping', () => {
   // Kills: shipping never taxed (VAT on delivery not collected), taxed where the row exempts it, taxed at a line's
@@ -455,7 +454,9 @@ describe('AC-3: native tax on shipping', () => {
   })
 
   it('AC-3: GB 20% on £4.99 of shipping is 100 on top, 83 included, and 0 on a row with taxShipping false', () => {
-    const gb = (taxShipping: boolean) => [{ country: 'GB', percent: 20, codes: { food: 0 }, taxShipping }]
+    const gb = (taxShipping: boolean) => [
+      { country: 'GB', percent: 20, codes: { food: 0 }, taxShipping },
+    ]
     const line = [{ id: 'v1', sku: 'SKU-1', taxCode: 'food', amountMinor: 1000, qty: 1 }]
     const at = (taxShipping: boolean, inclusive: boolean) =>
       quoteNative(gb(taxShipping), {

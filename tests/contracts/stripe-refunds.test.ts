@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createStripePaymentsAdapter } from '@nymbalhq/payments-stripe'
 import { createLogger } from '@nymbalhq/platform'
 import { PaymentError, type PaymentsAdapter } from '@nymbalhq/types'
+import { closedPort } from '../support/ports'
 
 // AC-4 for the Stripe adapter, through the real stripe-node client against an in-process mock of POST /v1/refunds. The
 // idempotency key the service passes (the refund row's id) reaches Stripe as the Idempotency-Key request header, so a
@@ -96,18 +97,13 @@ const server: Server = createServer((req, res) => {
 })
 
 let port = 0
-let closedPort = 0
+let deadPort = 0
 
 beforeAll(async () => {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   port = (server.address() as AddressInfo).port
-  const throwaway = createServer()
-  throwaway.listen(0, '127.0.0.1')
-  await once(throwaway, 'listening')
-  closedPort = (throwaway.address() as AddressInfo).port
-  throwaway.close()
-  await once(throwaway, 'close')
+  deadPort = await closedPort()
 })
 
 afterAll(async () => {
@@ -147,9 +143,16 @@ describe('Stripe adapter refunds (AC-4)', () => {
 
     const first = await stripe.refund(intent, 700, 'requested_by_customer', {
       idempotencyKey: rowA,
+      currency: 'GBP',
     })
-    await stripe.refund(intent, 700, 'requested_by_customer', { idempotencyKey: rowA })
-    await stripe.refund(intent, 300, 'requested_by_customer', { idempotencyKey: rowB })
+    await stripe.refund(intent, 700, 'requested_by_customer', {
+      idempotencyKey: rowA,
+      currency: 'GBP',
+    })
+    await stripe.refund(intent, 300, 'requested_by_customer', {
+      idempotencyKey: rowB,
+      currency: 'GBP',
+    })
 
     expect(first.amountMinor).toBe(Number(seen.get(intent)?.[0]?.amount))
     expect(seen.get(intent)?.map((r) => [r.idempotencyKey, r.amount])).toEqual([
@@ -165,6 +168,7 @@ describe('Stripe adapter refunds (AC-4)', () => {
       const code = await codeOf(
         stripe.refund(`${prefix}${randomUUID()}`, 500, 'requested_by_customer', {
           idempotencyKey: randomUUID(),
+          currency: 'GBP',
         }),
       )
       expect(code, prefix).toBe('payment.refund_rejected')
@@ -175,11 +179,13 @@ describe('Stripe adapter refunds (AC-4)', () => {
     const apiError = await codeOf(
       adapter().refund(`pi_api_${randomUUID()}`, 500, 'requested_by_customer', {
         idempotencyKey: randomUUID(),
+        currency: 'GBP',
       }),
     )
     const refused = await codeOf(
-      adapter(closedPort).refund(`pi_ok_${randomUUID()}`, 500, 'requested_by_customer', {
+      adapter(deadPort).refund(`pi_ok_${randomUUID()}`, 500, 'requested_by_customer', {
         idempotencyKey: randomUUID(),
+        currency: 'GBP',
       }),
     )
 
@@ -194,6 +200,7 @@ describe('Stripe adapter refunds (AC-4)', () => {
       const code = await codeOf(
         stripe.refund(`${prefix}${randomUUID()}`, 500, 'requested_by_customer', {
           idempotencyKey: randomUUID(),
+          currency: 'GBP',
         }),
       )
       expect(code, prefix).toBe('payment.refund_unknown')

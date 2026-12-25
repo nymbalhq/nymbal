@@ -81,6 +81,8 @@ agents: {
 `writes: 'apply'` approves every command at the call. `autoApprove` lists commands that run at once under
 `proposal`; a command that moves money (a refund, say) cannot be listed. Carts and orders an agent opened record it as
 their source, and the admin's Agents tile counts them.
+An `idempotencyKey` used again on the same tool with other arguments is refused, and nothing is changed. A write
+waiting in the Inbox is never run by a policy, even when an agent asks for it again under its key.
 
 The admin's own assistant (**Ask**) proposes its writes the same way. A write it asks for after reading any tool
 result, or in a follow-up message, always waits in the Inbox, whatever `autoApprove` lists, so text a shopper wrote (a
@@ -110,10 +112,14 @@ At most `nightShift.ai.maxInsightsPerNight` insights a night are sent, 5 by defa
 nightShift: { ai: { maxInsightsPerNight: 5 } },
 ```
 
+`nymbal eval night-shift` scores the guidance on six seeded cases with your provider, each on a throwaway store;
+`--only <ids>` runs some of them.
+
 ## Content role
 
-The content role reviews your products' SEO titles and descriptions once a week, on Monday's night shift, and proposes
-new copy for the Inbox. It is off until you turn it on, and needs an AI provider (`commerce.ai`) and the night shift.
+The content role reviews your products' SEO titles and descriptions, then your categories' SEO copy and buying guides,
+once a week, on Monday's night shift, and proposes new copy for the Inbox. It is off until you turn it on, and needs an
+AI provider (`commerce.ai`) and the night shift.
 
 ```ts
 agents: {
@@ -125,15 +131,18 @@ agents: {
       prompt: 'Warm and plain; British spelling.', // your voice, added to the role's instructions
       maxProducts: 20,
       maxTokensPerRun: 100_000,
+      categoryFields: ['seoTitle', 'seoDescription', 'guide'], // [] turns the category review off
+      maxCategories: 5,
     },
   },
 },
 ```
 
 It picks up to `maxProducts` active products whose declared fields are blank, too long, a title without the product's
-name, or a description under 70 characters, both blank first, oldest first. For each it sends the model the product's
-own text: name, description, short description, variant names and options, metadata values and the current SEO
-fields. The model is offered no tools and never writes to a product.
+name, or a description under 70 characters, both blank first, oldest first. A product with only a name is left out
+until it gains a description, options or a shown attribute. For each it sends the model what the shop shows: name,
+description, short description, variant names and options, the attributes shown on the product page or used for
+variations, and the current SEO fields. The model is offered no tools and never writes to a product.
 
 Each answer is checked before you see it. A title is at most 60 characters and holds the product name (its first three
 words when the name is longer); a description is 70 to 155. No emoji, markup, line breaks, all-caps words the product
@@ -151,9 +160,24 @@ token cap and a provider failure appear in the morning's insights.
 A run makes one request per product, at most 512 tokens out each, and stops at the first request after
 `maxTokensPerRun` (about 2,000 tokens a product). Once approved, `seoTitle` is the product page's whole `<title>` and
 `seoDescription` its meta description; a blank field keeps the default. A WooCommerce delta import rewrites `seoTitle`
-and `seoDescription` on every product not marked enriched, so an approved title there lasts until the next delta.
+and `seoDescription` on every product but those whose import copy was approved, so a title the role proposed lasts
+until the next delta. The role does not ask about a product whose import copy is still waiting.
 
-`nymbal eval content` scores the role on nine seeded cases with your provider, on a throwaway store; `--only <ids>`
+After the products, the same night, it reviews up to `maxCategories` categories, blank ones first, then by position. A
+category is asked only for those of `categoryFields` that need it: an SEO title or description as a product's would, a
+buying guide only when it is blank, so copy that passes, a guide you wrote included, is never replaced. A guide is asked
+for only when at least three of the category's active products have something to write from, and a category with none
+is left out. The request holds the category's name, description and the current value of each asked field, and for up
+to twelve of its products, oldest first, what the shop shows of them, their short description and description cut
+together at 300 characters. A category is asked again only when that text changes: a price or stock change, or an edit
+past those 300 characters, asks nothing. An answered guide is 400 to 2400 characters in 2 to 8 paragraphs separated by
+a blank line, holds the category name, and has no link, no price and no web or email address its products' text does not state; it passes the same style rules and claim guard as
+a title, line breaks and repeated words aside. An approved proposal applies through `admin_categories_update`; a
+production Next store shows the change within its catalogue cache time for categories (six hours unless
+`NYMBAL_CATALOG_REVALIDATE_S` says otherwise). The category review starts from the tokens the products used and is not
+run when the product review stopped at the cap or on a provider failure.
+
+`nymbal eval content` scores the role on fourteen seeded cases with your provider, on a throwaway store; `--only <ids>`
 runs some of them.
 
 ## UCP

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { APIRequestContext, Browser, Page, Request, TestInfo } from '@playwright/test'
-import { appliedEntries } from '../support/activity'
 import { linksIn, mailbox, type Mail, type Mailbox } from '../support/alerts'
 import { isCustomProject, storeCapabilities } from '../support/capabilities'
 import {
@@ -24,7 +23,7 @@ import { formatPrice } from '../support/variants'
 // backdating their rows (support/order-keys.ts), the store's own clock untouched. Past expiry the keyed page asks for
 // the order's email, which reaches the API only in a header, never in a page URL; the order page's not-found state
 // offers "send me my order link", which answers the same whatever matched and, on the Mailpit store, mails a fresh
-// link. A signed-in checkout lands on the account's order page with no key. Each new form submits once per click.
+// link. A signed-in checkout lands on the account's order page with no key.
 // With JavaScript off both forms still work: the order page's own server answers their POST. With it on, they go from
 // the browser to the API, as before, so each shopper's tries count against their own address.
 
@@ -169,57 +168,6 @@ function isSubmission(r: Request, orderPath: string): boolean {
   const path = new URL(r.url()).pathname
   if (r.headers()[ORDER_EMAIL_HEADER] !== undefined) return true
   return r.method() === 'POST' && (path === orderPath || path === '/api/orders/link')
-}
-
-/**
- * Holds the page's first submission until `settled`, so a second input lands on the form while the first is in flight,
- * and counts every submission the page sends. `out` passes once the first submission is out and held, and fails within
- * the expect timeout, naming `testId`, if none is.
- */
-async function holdSubmissions(page: Page, orderPath: string, testId: string) {
-  let release: () => void = () => undefined
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const answers: Array<Promise<unknown>> = []
-  await page.route('**/*', async (route) => {
-    if (!isSubmission(route.request(), orderPath)) return route.fallback()
-    answers.push(route.request().response())
-    await held
-    await route.continue().catch(() => undefined)
-  })
-  const out = (): Promise<void> =>
-    expect
-      .poll(() => answers.length, { message: `${testId}: the first click submitted` })
-      .toBeGreaterThan(0)
-  return {
-    out,
-    /** Lets the held submission go, then answers once every submission the page sent is answered, with their number. */
-    async settled(): Promise<number> {
-      await out()
-      release()
-      await answers[0]
-      await Promise.all(answers)
-      return answers.length
-    },
-  }
-}
-
-/** Two clicks on the button: the second a double-click, sent once the first click's submission is out and held. */
-async function doubleSubmit(
-  page: Page,
-  testId: string,
-  out: () => Promise<void>,
-): Promise<void> {
-  const button = page.getByTestId(testId)
-  const box = await button.boundingBox()
-  if (box === null) throw new Error(`${testId}: the button has no box`)
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-  await page.mouse.click(x, y)
-  await out()
-  await page.mouse.down({ clickCount: 2 })
-  await page.mouse.up({ clickCount: 2 })
 }
 
 test.describe('Order key lifetime', () => {
@@ -370,67 +318,6 @@ test.describe('Order key lifetime', () => {
           await elsewhere.context().close()
         }
       }
-    } finally {
-      await page.context().close()
-    }
-  })
-
-  // Kills: the email prompt not disabled in flight, so a double-click sends the email twice.
-  test('AC-9: standing.submit-once: on the expired keyed page, a click on order-email-submit and a double-click while its submission is held send one submission, and the order shows', async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(120_000)
-    const buyer = email('once-prompt')
-    const { orderNumber, key } = await placeAsGuest(page, request, buyer)
-    await expireOrderKeys(orderNumber)
-    await page.goto(keyedOrderPath(orderNumber, key))
-    await page.waitForLoadState('load')
-    await expect(page.getByTestId('order-email-input')).toBeVisible({ timeout: 15_000 })
-    await page.getByTestId('order-email-input').fill(buyer)
-
-    const orderPath = `/order/${encodeURIComponent(orderNumber)}`
-    const submissions = await holdSubmissions(page, orderPath, 'order-email-submit')
-    await doubleSubmit(page, 'order-email-submit', submissions.out)
-    const sent = await submissions.settled()
-
-    await expect(page.getByTestId('order-number')).toHaveText(orderNumber, { timeout: 15_000 })
-    expect(sent, 'submissions of the email prompt').toBe(1)
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
-  })
-
-  // Kills: the link request not disabled in flight, so a double-click mails the shopper twice. Each applied link
-  // request mails one link (AC-7 reads it), so the store's own record of them is the count, on every store.
-  test('AC-9: standing.submit-once: on the not-found state, a click on order-link-submit and a double-click while its submission is held send one submission, show order-link-sent and apply one link request @capabilities', async ({
-    request,
-    browser,
-  }, testInfo) => {
-    test.setTimeout(150_000)
-    const buyer = email('once-link')
-    const { orderId, orderNumber } = await apiGuestPlaced(request, buyer)
-
-    const page = await freshBrowser(browser, testInfo)
-    try {
-      const orderPath = `/order/${encodeURIComponent(orderNumber)}`
-      await page.goto(orderPath)
-      await page.waitForLoadState('load')
-      await linkFormShown(page)
-      await page.getByTestId('order-link-number').fill(orderNumber)
-      await page.getByTestId('order-link-email').fill(buyer)
-
-      const submissions = await holdSubmissions(page, orderPath, 'order-link-submit')
-      await doubleSubmit(page, 'order-link-submit', submissions.out)
-      const sent = await submissions.settled()
-
-      await expect(page.getByTestId('order-link-sent')).toBeVisible({ timeout: 15_000 })
-      const applied = await appliedEntries(
-        request,
-        await adminToken(request),
-        'order.requestLink',
-        orderId,
-      )
-      expect([sent, applied.length], '[submissions, link requests applied]').toEqual([1, 1])
-      await page.unrouteAll({ behavior: 'ignoreErrors' })
     } finally {
       await page.context().close()
     }

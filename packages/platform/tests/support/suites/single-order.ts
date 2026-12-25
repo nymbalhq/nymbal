@@ -1,12 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import Database from 'better-sqlite3'
 import fc from 'fast-check'
-import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Cart, PaymentsAdapter } from '@nymbalhq/types'
 import { serveKernel, type ServedKernel } from '../http.js'
 import { address, seedVariant, type Kernel, type Seeded } from '../kernel.js'
-import { openRaw, stockOf, type RawReader } from '../raw.js'
+import { openRaw, stockOf, writeRaw, type RawReader } from '../raw.js'
 import { primedShopper } from '../security.js'
 
 // AC-3 on one dialect, over HTTP on a kernel from `src/`: one cart makes one order. Two submits racing in the window
@@ -332,43 +330,24 @@ async function copyOrder(
     payment_intent_id: 'NULL',
   }
   const params = [`copy-${tag}`, `COPY-${tag}`, status, orderId]
-  if (k.dialect === 'sqlite') {
-    const db = new Database(k.target)
-    db.pragma('busy_timeout = 5000')
-    try {
-      const columns = (
-        db.prepare('PRAGMA table_info(orders)').all() as Array<{ name: string }>
-      ).map((c) => c.name)
-      const select = columns.map((c) => replaced[c] ?? c).join(', ')
-      db.prepare(
-        `INSERT INTO orders (${columns.join(', ')}) SELECT ${select} FROM orders WHERE id = ?`,
-      ).run(...params)
-      return { inserted: true }
-    } catch (error) {
-      return { inserted: false, error: String(error) }
-    } finally {
-      db.close()
-    }
-  }
-  const pool = new pg.Pool({ connectionString: k.target, max: 1 })
+  const raw = openRaw(k.dialect, k.target)
   try {
-    const { rows } = await pool.query<{ column_name: string }>(
-      "SELECT column_name FROM information_schema.columns WHERE table_name = 'orders' ORDER BY ordinal_position",
+    const columns = await raw.rows<{ name: string }>(
+      k.dialect === 'sqlite'
+        ? "SELECT name FROM pragma_table_info('orders')"
+        : "SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'orders' ORDER BY ordinal_position",
     )
-    const columns = rows.map((r) => r.column_name)
-    let n = 0
-    const select = columns
-      .map((c) => replaced[c] ?? c)
-      .join(', ')
-      .replace(/\?/g, () => `$${(n += 1)}`)
-    await pool.query(
-      `INSERT INTO orders (${columns.join(', ')}) SELECT ${select} FROM orders WHERE id = $${n + 1}`,
+    const names = columns.map((c) => c.name)
+    const select = names.map((name) => replaced[name] ?? name).join(', ')
+    await writeRaw(
+      k,
+      `INSERT INTO orders (${names.join(', ')}) SELECT ${select} FROM orders WHERE id = ?`,
       params,
     )
     return { inserted: true }
   } catch (error) {
     return { inserted: false, error: String(error) }
   } finally {
-    await pool.end()
+    await raw.close()
   }
 }

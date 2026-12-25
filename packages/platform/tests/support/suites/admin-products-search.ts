@@ -141,8 +141,7 @@ export function adminProductsSearchSuite(
         [tied[0]],
       )
       await writeRaw(
-        k.dialect,
-        k.target,
+        k,
         `UPDATE products SET created_at = ? WHERE id IN (${tied.map(() => '?').join(', ')})`,
         [new Date(first as string | Date).toISOString(), ...tied],
       )
@@ -208,8 +207,7 @@ export function adminProductsSearchSuite(
         [tied[0]],
       )
       await writeRaw(
-        k.dialect,
-        k.target,
+        k,
         `UPDATE products SET created_at = ? WHERE id IN (${tied.map(() => '?').join(', ')})`,
         [new Date(first as string | Date).toISOString(), ...tied],
       )

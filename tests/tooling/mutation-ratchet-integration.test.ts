@@ -66,7 +66,10 @@ const INTEGRATION_FILES = [
   'packages/platform/src/mcp/invoke.ts',
   'packages/platform/src/mcp/withhold.ts',
   'packages/platform/src/roles/content.ts',
+  'packages/platform/src/roles/category-content.ts',
   'packages/platform/src/repositories/order-tax-document.ts',
+  'packages/platform/src/repositories/notification.ts',
+  'packages/platform/src/repositories/heartbeat-run.ts',
   'packages/platform/src/read-models/index.ts',
   'packages/platform/src/read-models/catalogue.ts',
   'packages/platform/src/read-models/customers.ts',
@@ -75,12 +78,17 @@ const INTEGRATION_FILES = [
   'packages/platform/src/read-models/model.ts',
   'packages/platform/src/read-models/settle.ts',
   'packages/platform/src/read-models/sources.ts',
+  'packages/platform/src/routes/webhooks-inbound.ts',
+  'packages/platform/src/agents/acp/session.ts',
+  'packages/platform/src/agents/acp/keys.ts',
 ]
 
 /** The files no unit test reaches: the integration config alone mutates them, the unit config leaves them out. */
 const INTEGRATION_ONLY = [
   'packages/platform/src/repositories/alert-subscription.ts',
   'packages/platform/src/repositories/email-suppression.ts',
+  'packages/platform/src/repositories/heartbeat-run.ts',
+  'packages/platform/src/repositories/notification.ts',
   'packages/platform/src/repositories/order-tax-document.ts',
   'packages/platform/src/repositories/password-reset-token.ts',
   'packages/platform/src/repositories/proposal.ts',
@@ -98,12 +106,16 @@ const INTEGRATION_ONLY = [
   'packages/platform/src/mcp/invoke.ts',
   'packages/platform/src/mcp/withhold.ts',
   'packages/platform/src/roles/content.ts',
+  'packages/platform/src/roles/category-content.ts',
   'packages/platform/src/read-models/index.ts',
   'packages/platform/src/read-models/catalogue.ts',
   'packages/platform/src/read-models/customers.ts',
   'packages/platform/src/read-models/orders.ts',
   'packages/platform/src/read-models/search.ts',
   'packages/platform/src/read-models/model.ts',
+  'packages/platform/src/routes/webhooks-inbound.ts',
+  'packages/platform/src/agents/acp/session.ts',
+  'packages/platform/src/agents/acp/keys.ts',
 ]
 
 /** Integration tests that fail in Stryker's sandbox, or import from outside it. */

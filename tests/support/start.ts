@@ -108,7 +108,8 @@ export function storeProject(
 /**
  * The environment `start` passes its check with, plus `extra` (a key set to `undefined` is removed). Staging, not
  * production: a production app refuses these stores' stub payments while it is built. A secret of the store's own:
- * the default one is refused on these stores' non-loopback host under any NODE_ENV.
+ * the default one is refused on these stores' non-loopback host under any NODE_ENV, and so is the seed's default admin
+ * password.
  */
 export function startEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return cliEnv({
@@ -116,6 +117,7 @@ export function startEnv(extra: Record<string, string | undefined> = {}): NodeJS
     NYMBAL_JWT_SECRET: 'start-suite-jwt-secret-0123456789abcdef',
     NYMBAL_PUBLIC_URL: PUBLIC_URL,
     NYMBAL_SECRETS_KEY: secretsKey(),
+    NYMBAL_ADMIN_PASSWORD: 'start-suite-admin-password',
     NYMBAL_ADMIN_DIST: ADMIN_DIST_FIXTURE,
     NYMBAL_SHUTDOWN_MS: undefined,
     PORT: undefined,

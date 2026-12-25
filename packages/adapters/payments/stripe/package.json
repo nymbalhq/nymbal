@@ -34,7 +34,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --rootDir ../../../.."
   },
   "peerDependencies": {
-    "@nymbalhq/types": "^1.5.0",
+    "@nymbalhq/types": "^1.10.0",
     "stripe": "^17.4.0"
   },
   "devDependencies": {
@@ -44,6 +44,6 @@
     "stripe": "^17.4.0",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }

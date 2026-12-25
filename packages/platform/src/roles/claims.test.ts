@@ -5,6 +5,7 @@ import {
   CLAIM_TERMS as CLAIM_TERMS_EXPORT,
   ORIGIN_TERMS as ORIGIN_TERMS_EXPORT,
   claimGuard,
+  contactGuard,
   contentSourceOf,
   type ContentSource,
 } from './claims.js'
@@ -308,5 +309,82 @@ describe('AC-3: claimGuard, the claim lexicon against the product’s own text',
       lower(claimGuard('A recycled silk tote', withVariant).unsupported),
       lower(claimGuard('A recycled silk tote', without).unsupported).sort(),
     ]).toEqual([[], ['recycled', 'silk']])
+  })
+})
+
+describe('contactGuard, the web and email addresses a source does not state', () => {
+  const label = fc.stringMatching(/^[a-z][a-z0-9]{1,8}(-[a-z0-9]{1,5})?$/)
+  const domain = fc
+    .tuple(
+      fc.array(label, { minLength: 1, maxLength: 3 }),
+      fc.constantFrom('com', 'example', 'co.uk', 'shop', 'xn--p1ai', 'рф'),
+    )
+    .map(([labels, end]) => `${labels.join('.')}.${end}`)
+  const email = fc.tuple(label, domain).map(([who, at]) => `${who}@${at}`)
+  const address = fc.oneof(domain, email)
+  /** How copy may write an address: bare, linked, at a sentence's end, in brackets or in capitals. */
+  const written = fc.constantFrom(
+    (a: string) => a,
+    (a: string) => `https://${a}/offers?from=1`,
+    (a: string) => `${a}.`,
+    (a: string) => `(${a})`,
+    (a: string) => `<a href="//${a}">here</a>`,
+    (a: string) => a.toUpperCase(),
+  )
+
+  it('property: an address among neutral words is reported, however it is written, exactly when the source does not state it anywhere', () => {
+    fc.assert(
+      fc.property(
+        supported,
+        address,
+        written,
+        fc.option(fc.constantFrom(...SPOTS)),
+        (c, a, write, spot) => {
+          const source = spot === null ? c.source : sourceHolding([{ text: a, spot }])
+          expect(contactGuard(`${c.copy} ${write(a)} ${c.copy}`, source)).toEqual(
+            spot === null ? [a] : [],
+          )
+        },
+      ),
+      { numRuns: 500 },
+    )
+  })
+
+  it('a longer or shorter address than the source states is another address, a leading www. aside; its email supports its domain but not the reverse', () => {
+    const source = sourceHolding([
+      { text: 'care@qalder.example', spot: 'metadata' },
+      { text: 'oak.example', spot: 'description' },
+      { text: 'Visit www.linden.example', spot: 'description' },
+    ])
+    expect(
+      [
+        'qalder.example',
+        'www.oak.example',
+        'linden.example',
+        'shop.oak.example',
+        'see https://x.example/ or x.example/',
+        'soak.example',
+        'oak.example.net',
+        'sales@oak.example',
+        'https://oak.example@rival.example/',
+      ].map((copy) => contactGuard(copy, source)),
+    ).toEqual([
+      [],
+      [],
+      [],
+      ['shop.oak.example'],
+      ['x.example'],
+      ['soak.example'],
+      ['oak.example.net'],
+      ['sales@oak.example'],
+      ['oak.example@rival.example'],
+    ])
+  })
+
+  it('numbers, units, abbreviations in several languages, ellipses and handles are no address', () => {
+    const copy =
+      'Holds 1.5kg, 2.75 litres or 10.5 cm, e.g. a tent, i.e. two people... soft...and warm, version 2.0. Follow @qalder.' +
+      ' Tält, t.ex. kupol, m.fl. Telt, f.eks. tunnel. Namioty, m.in. kopuła. Tentes, p.ex. dôme. Tiendas, p.ej. iglú. Tende, p.es. cupola.'
+    expect(contactGuard(copy, sourceHolding([]))).toEqual([])
   })
 })

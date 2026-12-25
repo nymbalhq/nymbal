@@ -23,6 +23,7 @@ const SUITE: Record<string, string> = {
   shipping: 'runShippingContract',
   tax: 'runTaxContract',
   promotions: 'runPromotionsContract',
+  notifications: 'runNotificationsContract',
   ai: 'runAiContract',
   documentStore: 'runDocumentStoreContract',
   eventBus: 'runEventBusContract',

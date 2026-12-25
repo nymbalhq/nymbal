@@ -398,6 +398,80 @@ describe('AC-15: a refused Apply says why and keeps the code typed', () => {
   })
 })
 
+// ─── One press, one request ─────────────────────────────────────────────────
+
+describe('AC-21: Apply and Remove send once', () => {
+  // Kills: a code call that starts while another is in flight, so k presses send k requests; a block left locked once
+  // the call has answered. Presses land in the same task (before the button is drawn disabled) and after a render.
+  for (const tag of [CART_PAGE, CHECKOUT]) {
+    it(`AC-21: property: ${tag}: k = 1-5 presses of Apply (clicks and requestSubmit()), then of Remove, while the call is held send one add and one removal, and the next code is sent once the first has answered`, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          codeText,
+          fc.array(fc.record({ submit: fc.boolean(), rendered: fc.boolean() }), { maxLength: 4 }),
+          async (code, extras) => {
+            document.body.innerHTML = ''
+            const cart = cartStore()
+            cart.setState(cartState({ subtotalMinor: 2_000 }))
+            const sent: string[] = []
+            let release: () => void = () => undefined
+            const held = () => new Promise<void>((resolve) => (release = resolve))
+            cart.addCode = async (added) => {
+              sent.push(`add ${added}`)
+              await held()
+              cart.setState(
+                cartState({ subtotalMinor: 2_000, codes: [{ code: added, status: 'accepted' }] }),
+              )
+            }
+            cart.removeCode = async (removed) => {
+              sent.push(`remove ${removed}`)
+              await held()
+              cart.setState(cartState({ subtotalMinor: 2_000 }))
+            }
+            const el = await mount(tag)
+            const answered = async (): Promise<void> => {
+              release()
+              await new Promise((resolve) => setTimeout(resolve, 0))
+              await settle(el)
+            }
+            const listedCodes = () => listed(el).map((c) => c.code)
+
+            for (const next of [code, `${code}-2`]) {
+              sent.length = 0
+              type(byTestId<HTMLInputElement>(el, 'discount-code-input'), next)
+              const applyButton = byTestId<HTMLButtonElement>(el, 'discount-code-apply')
+              applyButton.click()
+              for (const extra of extras) {
+                if (extra.rendered) await settle(el)
+                if (extra.submit) applyButton.form!.requestSubmit()
+                else applyButton.click()
+              }
+              await settle(el)
+              expect(applyButton.disabled, 'Apply while the add is held').toBe(true)
+              await answered()
+              expect(listedCodes(), 'once the add answered').toEqual([next])
+
+              const removeButton = byTestId<HTMLButtonElement>(el, 'discount-code-remove')
+              removeButton.click()
+              for (const extra of extras) {
+                if (extra.rendered) await settle(el)
+                removeButton.click()
+              }
+              await answered()
+              expect(listedCodes(), 'once the removal answered').toEqual([])
+              expect(sent, `${extras.length + 1} presses of each`).toEqual([
+                `add ${next}`,
+                `remove ${next}`,
+              ])
+            }
+          },
+        ),
+        { numRuns: 15 },
+      )
+    })
+  }
+})
+
 // ─── AC-18 (elements) ───────────────────────────────────────────────────────
 
 describe('AC-18: a server-rendered cart shows its discount before the store settles', () => {
@@ -435,7 +509,9 @@ describe('AC-18: a server-rendered cart shows its discount before the store sett
             if (tag === CART_PAGE) cartPageCodes = listed(el)
           }
 
-          expect(cartPageCodes).toEqual([{ code: 'SAVE10', status: 'accepted', message: 'Applied' }])
+          expect(cartPageCodes).toEqual([
+            { code: 'SAVE10', status: 'accepted', message: 'Applied' },
+          ])
 
           for (const tag of [CART_PAGE, CHECKOUT]) {
             expect(shown[tag]!.discount, tag).toEqual([

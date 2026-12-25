@@ -1,0 +1,17 @@
+# id: I134
+# kind: injected
+# defect: a refused promotion or category save no longer releases its row or marks the list stale, so the merchant cannot save that row again until the page is reloaded
+# where: apps/admin/src/hooks/useIntentWrites.ts:39
+# killed-by: apps/admin/src/hooks/useIntentWrites.test.tsx (a refused save rejects, marks the list stale and frees the row, whose next save has a new key)
+# suite: pnpm vitest run --project admin apps/admin/src/hooks/useIntentWrites.test.tsx
+diff --git a/apps/admin/src/hooks/useIntentWrites.ts b/apps/admin/src/hooks/useIntentWrites.ts
+--- a/apps/admin/src/hooks/useIntentWrites.ts
++++ b/apps/admin/src/hooks/useIntentWrites.ts
+@@ -36,7 +36,6 @@ export function useIntentWrites(refresh: readonly QueryKey[]) {
+           return answer
+         },
+         async (err: unknown) => {
+-          await settle()
+           throw err
+         },
+       )

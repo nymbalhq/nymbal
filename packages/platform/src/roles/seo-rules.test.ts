@@ -199,7 +199,14 @@ function breakOne(g: Generated, rule: Rule, onTitle: boolean, i: number): Broken
       broken = `${text} 🎒`
       break
     case 'markup':
-      broken = pick([`${text} <`, `${text} >`, `${text.slice(0, text.lastIndexOf(' '))}\n${text.slice(text.lastIndexOf(' ') + 1)}`], i)
+      broken = pick(
+        [
+          `${text} <`,
+          `${text} >`,
+          `${text.slice(0, text.lastIndexOf(' '))}\n${text.slice(text.lastIndexOf(' ') + 1)}`,
+        ],
+        i,
+      )
       break
     case 'filler':
       broken = `${text} ${pick(NAMED_FILLER, i)}`

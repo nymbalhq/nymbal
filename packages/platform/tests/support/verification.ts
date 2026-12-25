@@ -235,21 +235,17 @@ export async function accountStateOf(s: PasswordStore, customerId: string) {
 
 /** Moves a customer's verification rows' `created_at` to `at`. */
 export const setLinkCreatedAt = (s: PasswordStore, customerId: string, at: Date): Promise<void> =>
-  writeRaw(
-    s.k.dialect,
-    s.k.target,
-    'UPDATE email_verification_tokens SET created_at = ? WHERE customer_id = ?',
-    [at.toISOString(), customerId],
-  )
+  writeRaw(s.k, 'UPDATE email_verification_tokens SET created_at = ? WHERE customer_id = ?', [
+    at.toISOString(),
+    customerId,
+  ])
 
 /** Ends a customer's verification links, as time would. */
 export const expireLinks = (s: PasswordStore, customerId: string): Promise<void> =>
-  writeRaw(
-    s.k.dialect,
-    s.k.target,
-    'UPDATE email_verification_tokens SET expires_at = ? WHERE customer_id = ?',
-    [new Date(Date.now() - 1_000).toISOString(), customerId],
-  )
+  writeRaw(s.k, 'UPDATE email_verification_tokens SET expires_at = ? WHERE customer_id = ?', [
+    new Date(Date.now() - 1_000).toISOString(),
+    customerId,
+  ])
 
 /** Moves a customer's `created_at` to `at`, as an account made that long ago would read. */
 export const setCustomerCreatedAt = (
@@ -257,10 +253,7 @@ export const setCustomerCreatedAt = (
   customerId: string,
   at: Date,
 ): Promise<void> =>
-  writeRaw(s.k.dialect, s.k.target, 'UPDATE customers SET created_at = ? WHERE id = ?', [
-    at.toISOString(),
-    customerId,
-  ])
+  writeRaw(s.k, 'UPDATE customers SET created_at = ? WHERE id = ?', [at.toISOString(), customerId])
 
 export const verifyMailsTo = (s: PasswordStore, to: string): TransactionalEmail[] =>
   s.mail.sent.filter((m) => m.template === VERIFY_MAIL && m.to === to)

@@ -14,6 +14,7 @@ import {
   createCategoryService,
   createAuthService,
   createOrderService,
+  createProposalService,
   createNativeReviewsAdapter,
   createNativeSearchAdapter,
   createLogger,
@@ -183,7 +184,24 @@ export async function buildImportEnv() {
     orderNumberPrefix: 'WC',
     orderNumberStart: 1,
   })
-  const services = { product, category, auth, order, search } as unknown as ServiceRegistry
+  const proposals = createProposalService({
+    store: commandStore,
+    proposals: repos.proposal,
+    publisher,
+    logger,
+    // An import only ever proposes: running a proposal needs the routes, which this kernel has none of.
+    execute: async () => {
+      throw new Error('an import runs no proposal')
+    },
+  })
+  const services = {
+    product,
+    category,
+    auth,
+    order,
+    search,
+    proposals,
+  } as unknown as ServiceRegistry
   return {
     commandStore,
     repos,

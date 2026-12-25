@@ -159,7 +159,10 @@ async function shopperRead(r: Rig, orderNumber: string, key?: string) {
   const res = await fetch(
     new URL(`/api/orders/${encodeURIComponent(orderNumber)}`, r.served.baseUrl),
     {
-      headers: { accept: 'application/json', ...(key !== undefined && { [ORDER_KEY_HEADER]: key }) },
+      headers: {
+        accept: 'application/json',
+        ...(key !== undefined && { [ORDER_KEY_HEADER]: key }),
+      },
     },
   )
   const body = (await res.json()) as { data?: { orderNumber?: string } }
@@ -168,7 +171,11 @@ async function shopperRead(r: Rig, orderNumber: string, key?: string) {
 
 /** The events about the order appended above `seq`, by the subject the log gives them. */
 async function orderEventsAfter(r: Rig, seq: number, orderId: string): Promise<EventRow[]> {
-  return eventRows(r.raw, 'seq > ? AND subject_type = ? AND subject_id = ?', [seq, 'order', orderId])
+  return eventRows(r.raw, 'seq > ? AND subject_type = ? AND subject_id = ?', [
+    seq,
+    'order',
+    orderId,
+  ])
 }
 
 const resendEventsAfter = async (r: Rig, seq: number, orderId: string) =>
@@ -330,9 +337,10 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
       { orderId: order.orderId, orderNumber: order.orderNumber, email: order.buyer },
     ])
     const events = await orderEventsAfter(linked, seq, order.orderId)
-    expect(events.map((e) => e.type), 'events about the order after the resend').toEqual([
-      RESEND_EVENT,
-    ])
+    expect(
+      events.map((e) => e.type),
+      'events about the order after the resend',
+    ).toEqual([RESEND_EVENT])
     expect(events[0]!.envelope.payload).toEqual({ orderId: order.orderId })
     expect(await resendEntries(linked, order.orderId)).toEqual([
       {
@@ -401,9 +409,10 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
           await auditRows(linked.raw, 'command = ?', [COMMAND]),
           answers.map((a) => a.body),
         ])
-        expect(keys.filter((key) => written.includes(key)), 'keys in the log, entries or answers').toEqual(
-          [],
-        )
+        expect(
+          keys.filter((key) => written.includes(key)),
+          'keys in the log, entries or answers',
+        ).toEqual([])
       }),
       { numRuns: 5, endOnFailure: true },
     )
@@ -420,7 +429,10 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
     const pairs: Array<[string, Answer[]]> = [
       [
         sequentialKey,
-        [await resend(linked, order.orderId, sequentialKey), await resend(linked, order.orderId, sequentialKey)],
+        [
+          await resend(linked, order.orderId, sequentialKey),
+          await resend(linked, order.orderId, sequentialKey),
+        ],
       ],
       [
         concurrentKey,
@@ -439,7 +451,9 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
       expect(applied.length, `answers without Idempotent-Replayed (${context})`).toBe(1)
       expect(applied[0]!.status, context).toBe(200)
       expect(
-        answers.map((a) => [a.status, a.body, a.replayed === 'true']).sort((x, y) => Number(x[2]) - Number(y[2])),
+        answers
+          .map((a) => [a.status, a.body, a.replayed === 'true'])
+          .sort((x, y) => Number(x[2]) - Number(y[2])),
         context,
       ).toEqual([
         [applied[0]!.status, applied[0]!.body, false],
@@ -449,13 +463,15 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
         events.filter((e) => e.envelope.correlationId === applied[0]!.correlationId).length,
         `events for ${key}`,
       ).toBe(1)
-      expect(outcomesOf(await auditRows(linked.raw, 'idempotency_key = ?', [key])), context).toEqual([
-        'applied',
-        'replayed',
-      ])
+      expect(
+        outcomesOf(await auditRows(linked.raw, 'idempotency_key = ?', [key])),
+        context,
+      ).toEqual(['applied', 'replayed'])
     }
     expect(events.length, 'resend events for the order').toBe(pairs.length)
-    expect(orderPlacedTo(linked, order.buyer).length - mailsBefore, 'emails sent').toBe(pairs.length)
+    expect(orderPlacedTo(linked, order.buyer).length - mailsBefore, 'emails sent').toBe(
+      pairs.length,
+    )
   })
 
   // Kills: a pending or cancelled order mailed a confirmation; a refusal published or left unrecorded; a paid status
@@ -531,15 +547,11 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
       { label: 'imported as processing', ...(await importedGuestOrder(linked, 'processing')) },
     ]
     await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom(...orders),
-        fc.stringMatching(ORDER_KEY),
-        async (o, key) => {
-          expect((await shopperRead(linked, o.orderNumber, key)).status, `${o.label}, ${key}`).toBe(
-            404,
-          )
-        },
-      ),
+      fc.asyncProperty(fc.constantFrom(...orders), fc.stringMatching(ORDER_KEY), async (o, key) => {
+        expect((await shopperRead(linked, o.orderNumber, key)).status, `${o.label}, ${key}`).toBe(
+          404,
+        )
+      }),
       { numRuns: 10 },
     )
 
@@ -578,10 +590,11 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
   it('AC-8: with store.url unset, a resend answers and is entered as an admin’s applied command, and sends order-placed with no orderUrl or orderLink, no "View your order" in its text, and no key row', async () => {
     const order = await paidGuestOrder(unlinked, 'ac8')
     const mailsBefore = orderPlacedTo(unlinked, order.buyer).length
-    const keyRowsBefore = await unlinked.raw.count('order_access_keys', 'order_id = ? AND purpose = ?', [
-      order.orderId,
-      'email',
-    ])
+    const keyRowsBefore = await unlinked.raw.count(
+      'order_access_keys',
+      'order_id = ? AND purpose = ?',
+      [order.orderId, 'email'],
+    )
     const seq = await maxSeq(unlinked.raw)
 
     const answer = await resend(unlinked, order.orderId)
@@ -606,7 +619,10 @@ describe('resending an order confirmation, with sends recorded (sqlite)', () => 
     const vars = mails.at(-1)!.vars
     const text = renderEmailTemplate('order-placed', vars).text
     expect(Object.keys(vars).filter((v) => v === 'orderUrl' || v === 'orderLink')).toEqual([])
-    expect([text.includes('View your order'), text.includes('/order/')], text).toEqual([false, false])
+    expect([text.includes('View your order'), text.includes('/order/')], text).toEqual([
+      false,
+      false,
+    ])
     expect(
       await unlinked.raw.count('order_access_keys', 'order_id = ? AND purpose = ?', [
         order.orderId,
@@ -653,7 +669,10 @@ describe('resending an order confirmation through a mail host that refuses (sqli
   }
 
   const paidEmailRecords = (r: Rig, orderId: string) =>
-    r.raw.count('processed_events', 'handler_name = ? AND event_id = ?', [ORDER_PAID_EMAIL, orderId])
+    r.raw.count('processed_events', 'handler_name = ? AND event_id = ?', [
+      ORDER_PAID_EMAIL,
+      orderId,
+    ])
 
   // Kills: a resend that reads or needs the email:order-paid record.
   it('AC-3: with the mail host refusing and one attempt allowed, a paid checkout leaves no message, its order.paid.v1 dead and no email:order-paid record; with the refusal over, a resend sends one order-placed message whose key opens the order', async () => {
@@ -665,11 +684,11 @@ describe('resending an order confirmation through a mail host that refuses (sqli
     await settle(once)
 
     const paid = await paidRow(once, seq, started.orderId)
-    expect([messagesTo(buyer), paid.attempts, paid.deadAt !== null && paid.deadAt !== undefined]).toEqual([
-      0,
-      1,
-      true,
-    ])
+    expect([
+      messagesTo(buyer),
+      paid.attempts,
+      paid.deadAt !== null && paid.deadAt !== undefined,
+    ]).toEqual([0, 1, true])
     expect(await paidEmailRecords(once, started.orderId)).toBe(0)
 
     const answer = await resend(once, started.orderId)
@@ -694,12 +713,12 @@ describe('resending an order confirmation through a mail host that refuses (sqli
     const started = await checkoutOf(retrying.k, seeded, 1, buyer)
     await settle(retrying)
     const waiting = await paidRow(retrying, seq, started.orderId)
-    expect([messagesTo(buyer), waiting.attempts, waiting.deliveredAt ?? null, waiting.deadAt ?? null]).toEqual([
-      0,
-      1,
-      null,
-      null,
-    ])
+    expect([
+      messagesTo(buyer),
+      waiting.attempts,
+      waiting.deliveredAt ?? null,
+      waiting.deadAt ?? null,
+    ]).toEqual([0, 1, null, null])
 
     const answer = await resend(retrying, started.orderId)
     await settle(retrying)
@@ -743,7 +762,9 @@ describe('resending an order confirmation through a mail host that refuses (sqli
 
     expect(messagesTo(order.buyer), 'messages after the retry').toBe(2)
     const retried = await resendEventsAfter(retrying, seq, order.orderId)
-    expect(retried.map((e) => [e.attempts, e.deliveredAt != null])).toEqual([[failed[0]!.attempts, true]])
+    expect(retried.map((e) => [e.attempts, e.deliveredAt != null])).toEqual([
+      [failed[0]!.attempts, true],
+    ])
 
     retrying.clock.offset += DAY_MS
     await settle(retrying)

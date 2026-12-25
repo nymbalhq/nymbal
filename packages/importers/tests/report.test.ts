@@ -31,7 +31,8 @@ const warning: fc.Arbitrary<Warning> = fc.record(
 function report(warnings: Warning[], errors: ImportReport['errors'] = []): ImportReport {
   return {
     imported: { categories: 1, products: 2, customers: 0, orders: 0, reviews: 0 },
-    enriched: { enriched: 0, skipped: 0, failed: 0 },
+    enriched: { proposed: 0, skipped: 0, noSource: 0, withheld: 0, failed: 0 },
+    copyWaiting: 0,
     errors,
     warnings,
     updated: { products: 0 },
@@ -166,6 +167,82 @@ describe('the report groups by phase', () => {
         },
       ),
       { numRuns: 200 },
+    )
+  })
+})
+
+describe('formatReport enrichment counts', () => {
+  const LINES = {
+    proposed: /^- (?!Products skipped).*\bproposed\b.*: \**(\d+)\**$/i,
+    skipped: /^- Products skipped \(50 words or more, or .*AI copy.*\): (\d+)$/,
+    noSource:
+      /^- Products with nothing to write from \(no description, options or visible attributes\): (\d+)$/,
+    withheld: /^- AI copy withheld, imported text kept: (\d+)$/,
+    failed: /^- Enrichment failures: (\d+)$/,
+  } as const
+  type Count = keyof typeof LINES
+
+  it('AC-9: property: the five enrichment counts are printed each on a line of its own, each line carrying its own count; the skipped line names both its causes and no line calls a product holding AI copy "content sufficient"', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.integer({ min: 0, max: 9999 }), { minLength: 5, maxLength: 5 }),
+        ([proposed, skipped, noSource, withheld, failed]) => {
+          const counts = { proposed, skipped, noSource, withheld, failed } as Record<Count, number>
+          const base = report([])
+          const markdown = formatReport(
+            { ...base, enriched: { ...base.enriched, ...counts } },
+            'Shop',
+          )
+          const lines = section(markdown, '## AI Enrichment')
+          const printed = Object.fromEntries(
+            (Object.keys(LINES) as Count[]).map((key) => [
+              key,
+              lines.flatMap((l) => {
+                const m = LINES[key].exec(l)
+                return m === null ? [] : [Number(m[1])]
+              }),
+            ]),
+          )
+          expect(printed).toEqual(
+            Object.fromEntries(Object.entries(counts).map(([k, n]) => [k, [n]])),
+          )
+          expect(markdown.split('\n').filter((l) => /sufficient/i.test(l))).toEqual([])
+        },
+      ),
+      { numRuns: 100 },
+    )
+  })
+
+  it("AC-8: property: whatever this run proposed, the report gives the number of products whose AI copy waits in the admin's Inbox and says the shop shows the imported text until then; with none waiting it says neither", () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 9999 })),
+        fc.integer({ min: 0, max: 9999 }),
+        (copyWaiting, proposed) => {
+          const base = report([])
+          const markdown = formatReport(
+            { ...base, enriched: { ...base.enriched, proposed }, copyWaiting },
+            'Shop',
+          )
+          const counts = [
+            ...markdown.matchAll(
+              /\**(\d+)\** products? waiting for approval in the admin's Inbox/g,
+            ),
+          ].map((m) => Number(m[1]))
+          expect(counts).toEqual(copyWaiting > 0 ? [copyWaiting] : [])
+          expect(/until then the shop shows the imported text/i.test(markdown)).toBe(
+            copyWaiting > 0,
+          )
+        },
+      ),
+      {
+        numRuns: 100,
+        examples: [
+          [0, 0],
+          [1, 1],
+          [812, 0],
+        ],
+      },
     )
   })
 })

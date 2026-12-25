@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { createServer } from 'node:net'
 import fc from 'fast-check'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { NymbalConfig } from '@nymbalhq/config'
-import { cliEnv, doctorLines, REPO_ROOT, runCli } from '../../../../tests/support/doctor'
+import {
+  cliEnv,
+  closedPort,
+  doctorLines,
+  REPO_ROOT,
+  runCli,
+} from '../../../../tests/support/doctor'
 import { redis, redisServerUrl } from '../../../../tests/support/redis'
 import { createCommandStore } from '../../src/db/command-store.js'
 import { runMigrations } from '../../src/db/migrate.js'
@@ -34,14 +39,6 @@ const RESERVATION_ID = `res-doctor-${randomUUID()}`
 
 let db: TestDatabase
 let redisUrl = ''
-
-async function closedPort(): Promise<number> {
-  const server = createServer()
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address() as { port: number }
-  await new Promise<void>((resolve) => server.close(() => resolve()))
-  return port
-}
 
 /** Everything a write by doctor would change. */
 async function witnessState() {

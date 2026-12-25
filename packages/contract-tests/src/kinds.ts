@@ -13,6 +13,7 @@ export const CONTRACT_KINDS = [
   'shipping',
   'tax',
   'promotions',
+  'notifications',
   'ai',
   'documentStore',
   'eventBus',

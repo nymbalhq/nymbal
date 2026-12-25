@@ -63,7 +63,10 @@ export async function seedSettledProposal(
     const clients = rawClients(store)
     if (clients.kind === 'postgres') {
       const placeholders = row.map((_, i) => `$${i + 1}`).join(', ')
-      await clients.pool.query(`INSERT INTO proposals (${INSERT_COLUMNS}) VALUES (${placeholders})`, row)
+      await clients.pool.query(
+        `INSERT INTO proposals (${INSERT_COLUMNS}) VALUES (${placeholders})`,
+        row,
+      )
     } else {
       const placeholders = row.map(() => '?').join(', ')
       clients.raw

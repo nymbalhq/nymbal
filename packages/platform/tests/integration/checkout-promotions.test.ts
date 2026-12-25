@@ -155,8 +155,6 @@ async function codedCart(
   seed: PromotionSeed,
   line: { priceMinor?: number; qty?: number; stock?: number } = {},
 ): Promise<CodedCart> {
-  // A raw write waits on the store's lock with the thread asleep: the last command's pass must be done first.
-  await k.app.relay.drain()
   const promotion = await seedPromotion(k, seed)
   const seeded = await seedVariant(k, line.stock ?? 50, { priceMinor: line.priceMinor ?? 2000 })
   const shop = await primedShopper(served.baseUrl)
@@ -214,8 +212,6 @@ describe('AC-16: an order is written from the settled totals', () => {
               ? Math.floor((subtotal * rule.bps) / 10_000) < subtotal
               : seed.amountOffMinor! < subtotal,
           )
-          // A raw write waits on the store's lock with the thread asleep: the last run's pass must be done first.
-          await k.app.relay.drain()
           await seedPromotion(k, seed)
           const seeded = await Promise.all(
             lines.map((l) => seedVariant(k, l.qty + 5, { priceMinor: l.priceMinor })),
@@ -794,9 +790,7 @@ describe('AC-23: a slow engine', () => {
       imageUrl: '',
       qty: 1,
     })
-    // A raw write waits on the store's lock with the thread asleep: the cart's pass must be done first.
-    await k.app.relay.drain()
-    await writeRaw(k.dialect, k.target, 'UPDATE carts SET promotions = ? WHERE token = ?', [
+    await writeRaw(k, 'UPDATE carts SET promotions = ? WHERE token = ?', [
       JSON.stringify({
         codes: [code],
         effects: [],

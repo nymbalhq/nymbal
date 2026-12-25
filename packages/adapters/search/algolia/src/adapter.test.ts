@@ -5,7 +5,8 @@ import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { AdapterError, ConfigError, type SearchDocument, type SearchResult } from '@nymbalhq/types'
 import { fakeTimeBounds, until } from '../../../../../tests/support/fake-clock'
-import { createAlgoliaSearchAdapter } from './index.js'
+import { isNotConfigured } from '../../../../platform/src/adapters/not-configured.js'
+import { createAdapter, createAlgoliaSearchAdapter } from './index.js'
 import {
   QUERY_LIMIT_BYTES,
   RECORD_LIMIT_BYTES,
@@ -427,4 +428,98 @@ describe('AC-4: a slow or failing Algolia', () => {
       fake.intercept(null)
     }
   }, 30_000)
+})
+
+describe('the application ID decides the host, so only letters and digits reach it', () => {
+  const API_KEY = 'the-write-key-of-the-store'
+
+  /**
+   * Runs every call of the adapter the kernel would make for `appId` on Algolia's own hosts, with `fetch` answering
+   * in Algolia's place: each request's origin and the key it carried, the errors, and the health report.
+   */
+  async function driven(appId: string | undefined) {
+    const sent: Array<{ origin: string; key: string | null }> = []
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit = {}) => {
+      const key = new Headers(init.headers).get('X-Algolia-API-Key')
+      sent.push({ origin: new URL(input).origin, key })
+      return new Response(JSON.stringify({ taskID: 1, status: 'published', hits: [], nbHits: 0 }))
+    })
+    try {
+      const { logger, warnings } = capturingLogger()
+      const config = { appId, apiKey: API_KEY }
+      const adapter = createAdapter({ slot: 'search', config, logger, env: {} })
+      await adapter.initialize(config)
+      const doc = productDoc('p-1', { name: 'Mug' })
+      const refusals: unknown[] = []
+      for (const call of [
+        () => adapter.search('mug'),
+        () => adapter.facet('categoryIds'),
+        () => adapter.index([doc]),
+        () => adapter.remove(['p-1']),
+        () => adapter.replaceAll!([doc]),
+      ]) {
+        await call().catch((error: unknown) => refusals.push(error))
+      }
+      return { adapter, sent, refusals, warnings, health: await adapter.healthCheck() }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+
+  const alphanumeric = fc.stringMatching(/^[A-Za-z0-9]{1,12}$/)
+  const significant = fc.oneof(
+    fc.constantFrom(...'/#?@:\\.%-_ \t\n\r\0\x7f'),
+    fc.integer({ min: 0x80, max: 0xffff }).map((code) => String.fromCharCode(code)),
+  )
+  const refusedId = fc.oneof(
+    // Set nowhere: an admin may save the key first.
+    fc.constantFrom(undefined, ''),
+    // An address of the attacker's own, ended so that Algolia's domain falls out of the host.
+    fc.constantFrom('/', '#', '?', '\\', ':443/').map((end) => `evil.example${end}`),
+    fc
+      .tuple(
+        fc.option(alphanumeric, { nil: '' }),
+        significant,
+        fc.option(alphanumeric, { nil: '' }),
+      )
+      .map((parts) => parts.join('')),
+  )
+
+  it('property: an ID that is unset or holds any other character sends nothing anywhere; the slot is down naming the field, and neither the key nor the value is repeated', async () => {
+    await fc.assert(
+      fc.asyncProperty(refusedId, async (appId) => {
+        const { adapter, sent, refusals, warnings, health } = await driven(appId)
+        expect(sent).toEqual([])
+        expect(health.status).toBe('down')
+        expect(health.detail).toContain('search.appId')
+        expect(refusals.map((e) => (e as AdapterError).code)).toEqual(
+          Array(5).fill('adapter.not_configured'),
+        )
+        const told = [health.detail, ...refusals.map(String), ...warnings].join('\n')
+        expect(told).not.toContain(API_KEY)
+        // A one-character ID may be in the message by chance; an address may not.
+        expect(told).not.toContain('evil.example')
+        // No index events reach it, and the relay does not take it for an outage that will pass.
+        expect(adapter.capabilities()).toEqual([])
+        expect(isNotConfigured(adapter)).toBe(true)
+      }),
+      { numRuns: 200 },
+    )
+  })
+
+  it("property: an ID of letters and digits sends the key to that ID's two Algolia hosts and no other", async () => {
+    await fc.assert(
+      fc.asyncProperty(alphanumeric, async (appId) => {
+        const { sent, refusals, health } = await driven(appId)
+        const host = appId.toLowerCase()
+        const keyed = sent.filter((r) => r.key === API_KEY).map((r) => r.origin)
+        expect([...new Set(keyed)].sort()).toEqual(
+          [`https://${host}.algolia.net`, `https://${host}-dsn.algolia.net`].sort(),
+        )
+        expect(refusals).toEqual([])
+        expect(health.status).toBe('healthy')
+      }),
+      { numRuns: 50 },
+    )
+  })
 })

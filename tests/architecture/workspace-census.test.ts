@@ -246,14 +246,19 @@ describe("AC-1: every member under packages/ is in each tool's view", () => {
             set.has(`${d}/dist/a.js`) !== platform(set)[1]),
       )
 
-    // The unit sandbox is an allowlist of the platform and the importers with the types they read; the integration
-    // sandbox keeps every package's source.
-    const unitMembers = ['packages/platform', 'packages/importers', 'packages/types']
+    // The unit sandbox is an allowlist of the platform, the importers and the Stripe adapter with the types they read;
+    // the integration sandbox keeps every package's source, and one dist: the webhook tests sign payments with it.
+    const unitMembers = [
+      'packages/platform',
+      'packages/importers',
+      'packages/types',
+      'packages/adapters/payments/stripe',
+    ]
     expect(platform(unit)).toEqual([true, false])
     expect(members.filter((d) => !unitMembers.includes(d) && unit.has(`${d}/src/a.ts`))).toEqual([])
     expect(members.filter((d) => unit.has(`${d}/dist/a.js`))).toEqual([])
     expect(platform(integration)).toEqual([true, false])
-    expect(unlike(integration)).toEqual([])
+    expect(unlike(integration)).toEqual(['packages/proof-kit'])
     expect(members.filter((d) => integration.has(`${d}/src/a.ts`)).length).toBe(members.length)
   })
 

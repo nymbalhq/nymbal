@@ -35,10 +35,7 @@ const SECRET_FIELDS = [
   ['payments', 'webhookSecret'],
   ['ai', 'apiKey'],
 ] as const
-const PLAIN_FIELDS = [
-  ['payments', 'publishableKey', 'pk_test_settings_rotate'],
-  ['ai', 'baseUrl', 'http://127.0.0.1:9'],
-] as const
+const PLAIN_FIELDS = [['payments', 'publishableKey', 'pk_test_settings_rotate']] as const
 
 const aad = (slot: string, path: string): string => `${slot}:${path}`
 

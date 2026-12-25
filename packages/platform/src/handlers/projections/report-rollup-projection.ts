@@ -21,7 +21,7 @@ async function lookupFor(
 ): Promise<RollupLookup> {
   const { orderId, cartId } = event.payload as { orderId?: string; cartId?: string }
   const order = orderId ? await repos.order.findById(tx, orderId) : null
-  const cartSource = cartId ? (await repos.cart.findByToken(tx, cartId))?.source ?? null : null
+  const cartSource = cartId ? ((await repos.cart.findByToken(tx, cartId))?.source ?? null) : null
   return {
     orderOf: (id): Order | null => (id === orderId ? order : null),
     cartSourceOf: (token) => (token === cartId ? cartSource : null),

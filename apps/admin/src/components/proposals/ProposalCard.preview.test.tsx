@@ -20,7 +20,7 @@ interface Change {
   changed?: boolean
 }
 interface Preview {
-  target: { kind: 'product' | 'variant' | 'order'; id: string; label: string } | null
+  target: { kind: 'product' | 'variant' | 'order' | 'category'; id: string; label: string } | null
   changes: Change[]
   currency: string
 }
@@ -291,4 +291,89 @@ describe('AC-12: a pending proposal’s card shows what it acts on and what it c
       )
     })
   }
+})
+
+describe('AC-18: the card of copy an import proposed', () => {
+  it('AC-18: property: a role:import card shows the text now and the text proposed whole, whatever their length; the same change from any other proposer is cut at 120 characters', async () => {
+    const words = fc
+      .array(fc.constantFrom('plain', 'lamp', 'shade', 'desk', 'a', 'handsome'), {
+        minLength: 1,
+        maxLength: 120,
+      })
+      .map((w) => w.join(' '))
+    const cut = (s: string) => (s.length > 120 ? `${s.slice(0, 120)}…` : s)
+    await fc.assert(
+      fc.asyncProperty(
+        words,
+        words,
+        fc.constantFrom('admin-1', 'role:content', null),
+        async (current, proposed, other) => {
+          const from = (id: string, userId: string | null) => ({
+            ...proposal(id, 'product.update', 'admin_products_update', {
+              id: 'prod-1',
+              description: proposed,
+            }),
+            proposer: { userId, agent: { name: 'nymbal-import' } },
+          })
+          const views = [from('p-import', 'role:import'), from('p-other', other)]
+          const preview: Preview = {
+            target: { kind: 'product', id: 'prod-1', label: 'Desk Lamp' },
+            changes: [{ label: 'Description', kind: 'value', current, proposed }],
+            currency: 'GBP',
+          }
+          fakeApi(views.map((view) => ({ view, preview })))
+          const rendered = renderCards('inbox', views)
+          try {
+            expect(await changeLines('inbox', 'p-import', 1)).toEqual([
+              norm(`Description: ${current} → ${proposed}`),
+            ])
+            expect(await changeLines('inbox', 'p-other', 1)).toEqual([
+              norm(`Description: ${cut(current)} → ${cut(proposed)}`),
+            ])
+          } finally {
+            rendered.unmount()
+            vi.unstubAllGlobals()
+          }
+        },
+      ),
+      { numRuns: 25, endOnFailure: true, examples: [[LONG, `${LONG}, twice`, 'role:content']] },
+    )
+  }, 30_000)
+})
+
+describe('AC-16: a pending category update’s card', () => {
+  // Kills: a card that reads a preview only for the older commands and shows an id, or that cuts the guide everywhere.
+  it('AC-16: the inbox card names the category, shows the first 120 characters of the current guide and of the proposed one, and holds the proposed guide whole in the arguments', async () => {
+    const guideOf = (word: string) =>
+      Array.from({ length: 3 }, (_, i) =>
+        `${word} paragraph ${i + 1}. ${`${word} advice on choosing a bag. `.repeat(6)}`.trim(),
+      ).join('\n\n')
+    const [current, proposed] = [guideOf('Older'), guideOf('Newer')]
+    expect(Math.min(current.length, proposed.length)).toBeGreaterThan(400)
+    const view = proposal('p-guide', 'category.update', 'admin_categories_update', {
+      id: 'cat-1',
+      guide: proposed,
+    })
+    const readsOf = fakeApi([
+      {
+        view,
+        preview: {
+          target: { kind: 'category', id: 'cat-1', label: 'Harbour Bags' },
+          changes: [{ label: 'Buying guide', kind: 'value', current, proposed }],
+          currency: 'GBP',
+        },
+      },
+    ])
+
+    renderCards('inbox', [view])
+
+    expect(await changeLines('inbox', view.id, 1)).toEqual([
+      norm(`Buying guide: ${current.slice(0, 120)}… → ${proposed.slice(0, 120)}…`),
+    ])
+    expect(text(screen.getByTestId(`admin-inbox-target-${view.id}`))).toBe('Harbour Bags')
+    expect(readsOf(view.id)).toBe(1)
+    const row = text(screen.getByTestId(`admin-inbox-row-${view.id}`))
+    expect(row).toContain(norm(proposed))
+    expect(row).not.toContain(norm(current))
+  })
 })

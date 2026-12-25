@@ -20,6 +20,7 @@ const COMMERCE = [
   'shipping',
   'tax',
   'promotions' as CommerceSlot,
+  'notifications' as CommerceSlot,
   'ai',
 ] as const
 const SLOTS: readonly Slot[] = [...COMMERCE, 'documentStore', 'eventBus', 'media', 'security']
@@ -46,6 +47,7 @@ const CATALOGUE: Record<
   shipping: { builtIn: ['native'], firstParty: { easypost: undefined } },
   tax: { builtIn: ['native'], firstParty: {} },
   promotions: { builtIn: ['native'], firstParty: {} },
+  notifications: { builtIn: ['native', 'webhook'], firstParty: {} },
   ai: { builtIn: ['none'], firstParty: { anthropic: '@anthropic-ai/sdk' } },
   documentStore: {
     builtIn: ['in-memory'],

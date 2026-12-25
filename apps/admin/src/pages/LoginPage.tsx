@@ -1,13 +1,16 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { signedInTarget } from '@/lib/sign-in-target'
 import { tid } from '@/lib/testid'
 
 export function LoginPage() {
   const { login } = useAuth()
+  const [params] = useSearchParams()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -18,7 +21,7 @@ export function LoginPage() {
     setError(null)
     setIsLoading(true)
     try {
-      await login(email, password)
+      await login(email, password, signedInTarget(params.get('redirect')))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed')
     } finally {

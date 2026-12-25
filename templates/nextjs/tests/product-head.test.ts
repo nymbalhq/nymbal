@@ -37,7 +37,9 @@ describe('AC-18: productHead (nextjs)', () => {
       fc.property(product, (p) => {
         const set = p.seoDescription.trim() !== ''
         expect(productHead(p).description).toBe(
-          set ? p.seoDescription : descriptionText(p.shortDescription || p.description) || `Buy ${p.name}.`,
+          set
+            ? p.seoDescription
+            : descriptionText(p.shortDescription || p.description) || `Buy ${p.name}.`,
         )
       }),
       { numRuns: 300 },
@@ -62,12 +64,12 @@ describe('AC-18: productHead (nextjs)', () => {
     })
 
     expect(seoTitle.length).toBe(60)
-    expect([both.title, both.absolute, neither.title, neither.absolute, neither.description]).toEqual([
-      seoTitle,
-      true,
-      'Field Tote',
-      false,
-      'Buy Field Tote.',
-    ])
+    expect([
+      both.title,
+      both.absolute,
+      neither.title,
+      neither.absolute,
+      neither.description,
+    ]).toEqual([seoTitle, true, 'Field Tote', false, 'Buy Field Tote.'])
   })
 })

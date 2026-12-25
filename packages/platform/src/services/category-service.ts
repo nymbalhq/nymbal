@@ -19,6 +19,9 @@ export interface CategoryCreateInput {
   slug: string
   name: string
   description?: string
+  seoTitle?: string
+  seoDescription?: string
+  guide?: string
   parentId?: string | null
   position?: number
 }
@@ -26,6 +29,9 @@ export interface CategoryCreateInput {
 export interface CategoryUpdateInput {
   name?: string
   description?: string
+  seoTitle?: string
+  seoDescription?: string
+  guide?: string
   parentId?: string | null
   position?: number
 }
@@ -111,6 +117,9 @@ export function createCategoryService(deps: {
           slug: input.slug,
           name: input.name,
           description: input.description ?? '',
+          seoTitle: input.seoTitle ?? '',
+          seoDescription: input.seoDescription ?? '',
+          guide: input.guide ?? '',
           position: input.position ?? 0,
           createdAt: now.toISOString(),
         }

@@ -127,7 +127,10 @@ describe('AC-20: a failing report write never breaks a search', () => {
   it('AC-20: with recordZeroResult failing, origin=page still answers 200 with the search’s answer', async () => {
     const miss = misses()
     const plain = await search({ q: miss })
-    vi.spyOn(k.services.search as unknown as RecordZeroResult, 'recordZeroResult').mockRejectedValue(new Error('bus down'))
+    vi.spyOn(
+      k.services.search as unknown as RecordZeroResult,
+      'recordZeroResult',
+    ).mockRejectedValue(new Error('bus down'))
 
     const marked = await search({ q: miss, origin: 'page' })
 

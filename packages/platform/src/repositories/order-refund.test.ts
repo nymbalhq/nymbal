@@ -414,9 +414,7 @@ describe('OrderRefundRepository', () => {
           for (let i = 1; i < times.length; i += 1) {
             expect(times[i - 1]!).toBeLessThanOrEqual(times[i]!)
           }
-          expect(got.map((r) => `${r.at.getTime()}|${r.productId}`).sort()).toEqual(
-            expected.sort(),
-          )
+          expect(got.map((r) => `${r.at.getTime()}|${r.productId}`).sort()).toEqual(expected.sort())
         },
       ),
       { numRuns: 25 },

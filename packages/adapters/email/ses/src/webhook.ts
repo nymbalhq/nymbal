@@ -203,7 +203,8 @@ function eventsOf(text: string): WebhookEventDraft[] {
   if (ses === null) return []
   const kind = ses['notificationType'] ?? ses['eventType']
   const mail = ses['mail']
-  const messageId = isObject(mail) && typeof mail['messageId'] === 'string' ? mail['messageId'] : null
+  const messageId =
+    isObject(mail) && typeof mail['messageId'] === 'string' ? mail['messageId'] : null
   if (kind === 'Bounce' && isObject(ses['bounce'])) {
     const bounce = ses['bounce']
     const permanent = bounce['bounceType'] === 'Permanent'
@@ -255,7 +256,10 @@ export function createSnsWebhookReceiver(
 
   async function confirm(subscribeUrl: string, topicArn: string): Promise<void> {
     if (onSnsHost(subscribeUrl) === undefined) {
-      deps.log.warn({ topicArn }, 'SNS SubscribeURL is not on an SNS host; subscription not confirmed')
+      deps.log.warn(
+        { topicArn },
+        'SNS SubscribeURL is not on an SNS host; subscription not confirmed',
+      )
       return
     }
     try {

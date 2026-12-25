@@ -100,6 +100,9 @@ function fakeApi(
     if (method === 'GET' && url.pathname === '/api/admin/proposals') {
       return json({ data: { items: proposals, nextCursor: null, pending: 0 } })
     }
+    if (method === 'GET' && url.pathname === '/api/admin/import-copy') {
+      return json({ data: { items: [], nextCursor: null, pending: 0 } })
+    }
     return json({ error: { code: 'not_mocked', message: url.pathname } }, 404)
   })
   return {
@@ -152,9 +155,9 @@ describe('AC-9: the brief shows what the list answers, as it answers it', () => 
             const card = screen.getByTestId(`admin-inbox-insight-${item.id}`)
             const text = card.textContent ?? ''
             const d = drawn[n]!
-            expect(
-              screen.getByTestId(`admin-inbox-insight-severity-${item.id}`).textContent,
-            ).toBe(SEVERITY_LABEL[item.severity])
+            expect(screen.getByTestId(`admin-inbox-insight-severity-${item.id}`).textContent).toBe(
+              SEVERITY_LABEL[item.severity],
+            )
             expect(text, item.job).toContain(JOB_LABEL[item.job])
             expect(text).toContain(`Night of ${d.date} ${MONTHS[d.month - 1]} 2026`)
             expect(text).toContain(item.summary)

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CommandPalette, CommandPaletteButton } from '@/components/common/CommandPalette'
 import { useCommandPalette } from '@/hooks/useCommandPalette'
@@ -13,14 +13,17 @@ import { renderWithProviders } from '@/tests/render'
 const FIELD = { name: 'Search or run a command' }
 
 /** The palette's pages, in any order. */
-const ELEVEN = [
+const FOURTEEN = [
   'Go to Dashboard',
   'Go to Orders',
   'Go to Products',
+  'Go to Categories',
+  'Go to Promotions',
   'Go to Inventory',
   'Go to Customers',
   'Go to Reviews',
   'Go to Reports',
+  'Go to Heartbeat',
   'Go to Activity',
   'Go to Inbox',
   'Go to Settings',
@@ -31,10 +34,13 @@ const DESTINATION: Record<string, string> = {
   'Go to Dashboard': '/',
   'Go to Orders': '/orders',
   'Go to Products': '/products',
+  'Go to Categories': '/categories',
+  'Go to Promotions': '/promotions',
   'Go to Inventory': '/inventory',
   'Go to Customers': '/customers',
   'Go to Reviews': '/reviews',
   'Go to Reports': '/reports',
+  'Go to Heartbeat': '/heartbeat',
   'Go to Activity': '/activity',
   'Go to Inbox': '/inbox',
   'Go to Settings': '/settings',
@@ -174,7 +180,7 @@ describe('the palette shows what the server found', () => {
 describe('the palette goes to a page by keyboard', () => {
   // Kills: no navigation commands; a fuzzy or unfocused field; Enter that selects nothing; the palette left open over
   // the new page; a reopen that shows the last search; a search sent for one character.
-  it('AC-4: the named field lists the eleven pages; "inv" leaves Go to Inventory highlighted first; Enter opens /inventory and closes the palette; reopened, it is empty with all eleven; no search is sent under two characters', async () => {
+  it('AC-4: the named field lists the fourteen pages; "inv" leaves Go to Inventory highlighted first; Enter opens /inventory and closes the palette; reopened, it is empty with all fourteen; no search is sent under two characters', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = fakeSearchApi()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) })
@@ -184,7 +190,7 @@ describe('the palette goes to a page by keyboard', () => {
     const field = await screen.findByRole('combobox', FIELD)
     expect(field, 'the field takes the keyboard when the palette opens').toHaveFocus()
     const goTo = screen.getByRole('group', { name: 'Go to' })
-    expect([...optionNames(goTo)].sort()).toEqual([...ELEVEN].sort())
+    expect([...optionNames(goTo)].sort()).toEqual([...FOURTEEN].sort())
 
     await user.keyboard('i')
     await act(() => vi.advanceTimersByTimeAsync(1000))
@@ -206,7 +212,7 @@ describe('the palette goes to a page by keyboard', () => {
     const reopened = await screen.findByRole('combobox', FIELD)
     expect(reopened).toHaveValue('')
     expect([...optionNames(screen.getByRole('group', { name: 'Go to' }))].sort()).toEqual(
-      [...ELEVEN].sort(),
+      [...FOURTEEN].sort(),
     )
     expect(
       api.searches.every((q) => q.length >= 2),
@@ -220,7 +226,7 @@ describe('the palette goes to a page by keyboard', () => {
     renderPalette('/settings')
     const reached: Record<string, string> = {}
 
-    for (const label of ELEVEN) {
+    for (const label of FOURTEEN) {
       await openPalette(user)
       const goTo = await screen.findByRole('group', { name: 'Go to' })
       await user.click(within(goTo).getByRole('option', { name: label }))

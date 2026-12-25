@@ -9,6 +9,7 @@ import {
   type ProposalStatus,
   type ToolResult,
 } from '@nymbalhq/types'
+import { canonical } from '../audit/idempotency.js'
 import type { EventPublisher } from '../events/publisher.js'
 import type {
   ProposalInsert,
@@ -40,27 +41,48 @@ export interface Executed {
 /** Who approves a command at the call, or null when an admin must. */
 export type Policy = (command: string) => ProposalDecider | null
 
-/** A proposal that does not exist (404), or one already decided (409, with its status). */
+const PROPOSAL_REFUSALS = {
+  'proposal.not_found': (id: string) => `No proposal ${id}`,
+  'proposal.decided': (id: string, status?: ProposalStatus) =>
+    `Proposal ${id} is already ${status}`,
+  'proposal.text_changed': (id: string) =>
+    `Proposal ${id}'s product no longer has the text its copy was written to replace`,
+}
+
+/**
+ * A proposal that does not exist (404), one already decided (409, with its status), or import copy whose product's
+ * text changed since it was written (409).
+ */
 export class ProposalError extends NymbalError {
   readonly status: 404 | 409
 
-  constructor(
-    code: 'proposal.not_found' | 'proposal.decided',
-    id: string,
-    status?: ProposalStatus,
-  ) {
-    super(
-      code,
-      status === undefined ? `No proposal ${id}` : `Proposal ${id} is already ${status}`,
-      { context: status === undefined ? { id } : { id, status } },
-    )
-    this.status = status === undefined ? 404 : 409
+  constructor(code: keyof typeof PROPOSAL_REFUSALS, id: string, status?: ProposalStatus) {
+    super(code, PROPOSAL_REFUSALS[code](id, status), {
+      context: status === undefined ? { id } : { id, status },
+    })
+    this.status = code === 'proposal.not_found' ? 404 : 409
   }
 }
 
-/** The key a stored proposal's route runs under: its evidence in the audit log is found by this key. */
-export const runKeyOf = (row: Pick<ProposalRecord, 'id' | 'idempotencyKey'>): string =>
-  row.idempotencyKey ?? `proposal:${row.id}`
+/**
+ * Whether a call under a used key repeats the arguments its row keeps: key order does not count, array order does.
+ * `sent` goes through JSON first, as the stored arguments did.
+ */
+export const sameArguments = (
+  stored: Record<string, unknown>,
+  sent: Record<string, unknown>,
+): boolean => canonical(stored) === canonical(JSON.parse(JSON.stringify(sent)))
+
+/**
+ * The key a decided proposal's route runs under, and its evidence in the audit log is found by. The proposer's own key
+ * counts only under the proposer's id: a run as another admin takes the row's, or it would meet that admin's writes.
+ */
+export function runKeyOf(
+  row: Pick<ProposalRecord, 'id' | 'idempotencyKey' | 'proposerId' | 'decidedByKind' | 'decidedBy'>,
+): string {
+  const byAnother = row.decidedByKind === 'admin' && row.decidedBy !== row.proposerId
+  return (byAnother ? null : row.idempotencyKey) ?? `proposal:${row.id}`
+}
 
 /** What every event about a proposal says of it. */
 export const aboutProposal = (row: ProposalRecord) => ({

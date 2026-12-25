@@ -1,5 +1,5 @@
 import type { DenormalisedProduct } from '@nymbalhq/sdk'
-import type { Category } from '@nymbalhq/types'
+import type { CategorySummary } from '@nymbalhq/types'
 import { loadCapabilities, loadCategories, loadProduct } from './api'
 
 // A fragment is cached by a CDN for hours, so it carries only what the API sent: when the API fails, the fragment
@@ -23,7 +23,7 @@ export async function headerFragment(): Promise<{ canSearch: boolean } | Respons
 }
 
 /** The nav fragment's data: the API's categories; a 502 `no-store` response when the API failed. */
-export async function navFragment(): Promise<{ categories: Category[] } | Response> {
+export async function navFragment(): Promise<{ categories: CategorySummary[] } | Response> {
   try {
     return { categories: await loadCategories() }
   } catch (err) {

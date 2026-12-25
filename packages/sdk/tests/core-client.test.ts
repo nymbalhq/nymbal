@@ -82,7 +82,8 @@ describe('AC-2: a core client builds what it is asked for', () => {
             const outcomes = reads.map((key) => {
               try {
                 const seen = first.get(key)
-                if (seen !== undefined) return { key, store: client[key] as object, again: seen.store }
+                if (seen !== undefined)
+                  return { key, store: client[key] as object, again: seen.store }
                 const read = readAndListen(client, key)
                 first.set(key, read)
                 return { key, store: read.store, again: read.store }
@@ -93,9 +94,10 @@ describe('AC-2: a core client builds what it is asked for', () => {
             const unimported = outcomes.filter((o) => !registered.has(o.key))
             expect(unimported.map((o) => o.thrown)).toEqual(unimported.map((o) => missing(o.key)))
             const available = outcomes.filter((o) => registered.has(o.key))
-            expect(available.map((o) => o.thrown), 'reads of an imported namespace').toEqual(
-              available.map(() => undefined),
-            )
+            expect(
+              available.map((o) => o.thrown),
+              'reads of an imported namespace',
+            ).toEqual(available.map(() => undefined))
             expect(
               available.filter((o) => o.store !== o.again).map((o) => o.key),
               'reads that returned another instance than the first',

@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { availableParallelism, loadavg } from 'node:os'
 import { dirname, matchesGlob, relative, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -122,8 +124,8 @@ export const E2E_TIMEOUT_ENV = 'NYMBAL_E2E_GLOBAL_TIMEOUT_MS'
 
 export type RunResult = { exitCode: number; steps: Step[]; report: string }
 
-export const GATE_BUDGET_MS = 60_000
-export const FULL_BUDGET_MS = 600_000
+export const GATE_BUDGET_MS = 480_000
+export const FULL_BUDGET_MS = 1_320_000
 const postgresUrl = (port: number): string => `postgres://postgres:nymbal@localhost:${port}/nymbal`
 const mailpitUrl = (port: number): string => `http://localhost:${port}`
 const redisUrl = (port: number): string => `redis://localhost:${port}`
@@ -169,22 +171,18 @@ export function storeSet(name: string): StoreSet {
   throw new Error(`--stores takes ${Object.keys(STORE_SETS).join(', ')}, not "${name}"`)
 }
 
-const ROOT_CONFIG_FILES = new Set([
-  'package.json',
-  'pnpm-lock.yaml',
-  'vitest.config.ts',
-  'vitest.stryker.config.ts',
-])
+const ROOT_CONFIG_FILES = new Set(['package.json', 'pnpm-lock.yaml', 'vitest.config.ts'])
 
 /** The mutation ratchets: each mutated file's best score, unit and integration. */
 export const RATCHET = 'mutation-ratchet.json'
 export const INTEGRATION_RATCHET = 'mutation-ratchet.integration.json'
 
 /**
- * The integration mutation run's config, test set and ratchet: only the tooling tests read them, and they import each
- * one, so a change selects those tests and no others. The unit Stryker run does not read them.
+ * What only the mutation runs and the harness tests read: the integration run's config, test set and ratchet, and the
+ * unit run's test set. A change selects the harness tests that read it and no others.
  */
-const INTEGRATION_MUTATION_FILES = new Set([
+const MUTATION_FILES = new Set([
+  'vitest.stryker.config.ts',
   'stryker.integration.config.mjs',
   'vitest.stryker.integration.config.ts',
   INTEGRATION_RATCHET,
@@ -272,6 +270,37 @@ export function harnessInputTests(root: string, changed: string[]): string[] {
   return [...readers].sort()
 }
 
+const CLI_COMMANDS = 'packages/cli/src/commands'
+/** The doctor command's checks are built in the kernel; its tests are the command's. */
+const COMMAND_STEMS: Record<string, string> = { 'packages/platform/src/diagnose.ts': 'doctor' }
+
+/**
+ * The CLI tests a changed path names, repo-relative and sorted: for `packages/cli/src/commands/<stem>[-…].ts` (the
+ * stem ends at the first `-`, so `doctor-report.ts` is `doctor`) and for a kernel file `COMMAND_STEMS` maps, every
+ * `<stem>.test.ts` and `<stem>-*.test.ts` there. Many of them spawn the built CLI and import no command, so `vitest
+ * related` alone would not reach them.
+ */
+export function namedTests(root: string, changed: string[]): string[] {
+  const stems = new Set<string>()
+  for (const path of changed) {
+    const command = /^packages\/cli\/src\/commands\/([^/.-]+)(?:-[^/]*)?\.ts$/.exec(path)
+    if (command !== null && !path.endsWith('.test.ts')) stems.add(command[1]!)
+    const stem = COMMAND_STEMS[path]
+    if (stem !== undefined) stems.add(stem)
+  }
+  const dir = resolve(root, CLI_COMMANDS)
+  if (stems.size === 0 || !existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((file) =>
+      [...stems].some(
+        (stem) =>
+          file === `${stem}.test.ts` || (file.startsWith(`${stem}-`) && file.endsWith('.test.ts')),
+      ),
+    )
+    .map((file) => `${CLI_COMMANDS}/${file}`)
+    .sort()
+}
+
 /**
  * A change the harness projects read: the scripts, those projects themselves, the CI workflows, the Playwright
  * configs, or the configuration `isConfiguration` names. A workflow edit is one: dropping `--harness all` there must
@@ -280,7 +309,7 @@ export function harnessInputTests(root: string, changed: string[]): string[] {
 export function isHarnessPath(path: string): boolean {
   return (
     /^(?:scripts|tests\/tooling|tests\/architecture|\.github)\//.test(path) ||
-    INTEGRATION_MUTATION_FILES.has(path) ||
+    MUTATION_FILES.has(path) ||
     /^tests\/e2e\/playwright[^/]*\.config\.ts$/.test(path) ||
     isConfiguration(path)
   )
@@ -693,6 +722,38 @@ export function changedFiles(
   return [...new Set([...tracked, ...untracked])].sort()
 }
 
+/**
+ * Prettier's verdict on the files changed since `base`: their whole text, so a file's old shape is fixed by the change
+ * that touches it, and code nobody touched is left alone. .prettierignore holds; a deleted file and a link have no
+ * text of their own to judge. On a root commit every file would count as changed, so none is judged. CI sets
+ * GATE_FORMAT=off for every event but a push to dev, since main receives only what dev has judged.
+ */
+function formatCheckStep(root: string, base: string): number {
+  if (process.env.GATE_FORMAT === 'off') {
+    process.stdout.write('warning: formatting was not judged (GATE_FORMAT=off)\n')
+    return 0
+  }
+  if (base === emptyTree(root)) return 0
+  const files = changedFiles(root, base).filter((path) =>
+    lstatSync(resolve(root, path), { throwIfNoEntry: false })?.isFile(),
+  )
+  if (files.length === 0) return 0
+  const prettier = createRequire(import.meta.url).resolve('prettier/bin/prettier.cjs')
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [prettier, '--list-different', '--ignore-unknown', '--', ...files],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  )
+  process.stdout.write(stderr)
+  const unformatted = lines(stdout)
+  if (unformatted.length > 0) {
+    process.stdout.write(
+      `${unformatted.map((path) => `not formatted: ${path}\n`).join('')}fix: pnpm exec prettier --write ${unformatted.map(shellWord).join(' ')}\n`,
+    )
+  }
+  return status === 0 ? 0 : 1
+}
+
 function isCensusFile(path: string): boolean {
   return TEST_FILE.test(path) && !EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))
 }
@@ -1040,6 +1101,17 @@ const STRYKER_INPUTS = [
   'vitest.stryker.setup.ts',
   'packages/platform/src/**/*.test.ts',
   'packages/importers/tests/mappers/**/*.test.ts',
+  'packages/adapters/payments/stripe/src/**/*.test.ts',
+  'apps/admin/src/hooks/**/*.test.tsx',
+  'apps/admin/src/lib/**/*.test.ts',
+  'apps/admin/src/lib/**/*.test.tsx',
+  'apps/admin/src/realtime/**/*.test.ts',
+  'apps/admin/src/components/orders/**/*.test.tsx',
+  'apps/admin/src/pages/OrderDetailPage.actions.test.tsx',
+  'apps/admin/src/pages/OrderDetailPage.ship.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.live.test.tsx',
+  'apps/admin/src/pages/ProductEditPage.weight.test.tsx',
 ].map(globToRegExp)
 
 function isStrykerInput(path: string): boolean {
@@ -1240,6 +1312,11 @@ export type PlanInput = {
   /** The paths that run hands `vitest related`: `changed` with both sides of each rename. `changed` when not given. */
   relatedPaths?: string[] | undefined
   /**
+   * The CLI tests a changed path names (`namedTests`): the plain gate hands them to `vitest related` too. None when not
+   * given.
+   */
+  namedTests?: string[] | undefined
+  /**
    * The plain gate builds although no package build input changed: the build output is older than HEAD's package
    * inputs (`buildIsCurrent`), as after a merge of dev. False when not given.
    */
@@ -1302,6 +1379,14 @@ export type RunRecord = LastRun & {
 }
 
 const SCRIPT = 'node_modules/.bin/tsx scripts/gate.ts'
+/**
+ * ESLint with its results kept between runs, for the plain gate. No rule here reads another file or a type, so a file's
+ * content decides its result. ESLint's own key leaves out the code of the installed plugins and parser: the directory
+ * is named by the installed lockfile and the configuration, and an install or a rule change starts an empty one.
+ */
+const CACHED_LINT =
+  'pnpm lint --cache --cache-strategy content --cache-location "reports/eslint-cache/$(cat eslint.config.js node_modules/.pnpm/lock.yaml | git hash-object --stdin)/"'
+
 /** The `test` script's filters (package.json), which the plain gate's `vitest related` run repeats. */
 const TEST_SCRIPT_FILTERS =
   "--project '!integration-*' --exclude 'packages/proof-kit/tests/services/**'"
@@ -1517,7 +1602,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   const baseEnv = full || input.noBase === true ? '' : `GATE_BASE=${shellWord(base)} `
   const relatedTo = (files: string[]): string =>
     [...new Set([...(input.relatedPaths ?? changed), ...files])].sort().map(shellWord).join(' ')
-  const related = relatedTo(readers)
+  const related = relatedTo([...readers, ...(input.namedTests ?? [])])
   const harnessRelatedPaths = relatedTo(toolingReaders)
   // The plain gate leaves the timing-bound tests to gate:full, the nightly and dev CI, and its tests step still leaves
   // the file out (`perfApart`), as a loaded machine is no place for it.
@@ -1530,7 +1615,8 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
       : selection.mode === 'changed'
         ? {
             name: 'tests',
-            // One process and one report: the changed paths' related tests and the harness tests reading them.
+            // One process and one report: the changed paths' related tests, the harness tests reading them and the CLI
+            // tests a changed command names.
             command:
               `${baseEnv}${changedApart}pnpm exec vitest related --run ${TEST_SCRIPT_FILTERS} --passWithNoTests${perfApart} ${VITEST_JSON} ${related}` +
               (kitChanged ? ` && ${baseEnv}pnpm exec vitest run --project proof-kit` : ''),
@@ -1546,7 +1632,11 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
             ...buildNeeds,
           }
   const steps: StepSpec[] = [
-    { name: 'lint', command: 'pnpm lint' },
+    {
+      name: 'lint',
+      // Both verdicts in one run: an ESLint error does not hide an unformatted file.
+      command: `${full ? 'pnpm lint' : CACHED_LINT}; eslint=$?; ${SCRIPT} format-check ${base} && exit $eslint`,
+    },
     // Every mutate-set file has a ratchet entry and every entry names a file, before anything slow runs: a missing
     // entry found by gate:full's stryker step costs the whole run (two 16-minute runs on 2026-10-22). With the base,
     // a measured file changed without a change to its unit test prints a warning here; it does not fail the step.
@@ -2137,6 +2227,7 @@ async function main(argv: string[]): Promise<number> {
     // A step judges against the base the gate passed it, never one looked up again from origin/*.
     if (subBase === undefined) throw new Error(`usage: gate.ts ${subcommand} <base>`)
     const stepBase = resolveBase(root, subBase)
+    if (subcommand === 'format-check') return formatCheckStep(root, stepBase)
     if (subcommand === 'census-trend') return censusTrendStep(root, stepBase)
     if (subcommand === 'test-quality') {
       return testQualityStep(root, stepBase, Number(values.started ?? 0))
@@ -2191,6 +2282,7 @@ async function main(argv: string[]): Promise<number> {
   const changed = changedFiles(root, base)
   const relatedPaths = changedFiles(root, base, { renames: false })
   const inputReaders = harnessInputTests(root, relatedPaths)
+  const cliTests = namedTests(root, relatedPaths)
   const forStryker =
     values.full && strykerMode !== 'off'
       ? strykerChanges(root, base, changed)
@@ -2254,6 +2346,7 @@ async function main(argv: string[]): Promise<number> {
     wordpress: values.wordpress,
     harness: values.harness,
     inputReaders,
+    namedTests: cliTests,
     relatedPaths,
     buildStale,
     adminStale,

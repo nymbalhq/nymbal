@@ -171,10 +171,18 @@ describe('AC-15: doctor reads the mail domain’s records', () => {
               spfNamed: !missingSpf || /SPF/.test(detail),
               dmarcRead: asked.includes(`_dmarc.${shape.domain}`),
               spfRead: provider !== 'smtp' || asked.includes(shape.domain),
-              otherNames: asked.filter((name) => name !== shape.domain && name !== `_dmarc.${shape.domain}`),
+              otherNames: asked.filter(
+                (name) => name !== shape.domain && name !== `_dmarc.${shape.domain}`,
+              ),
             },
             label,
-          ).toEqual({ dmarcNamed: true, spfNamed: true, dmarcRead: true, spfRead: true, otherNames: [] })
+          ).toEqual({
+            dmarcNamed: true,
+            spfNamed: true,
+            dmarcRead: true,
+            spfRead: true,
+            otherNames: [],
+          })
         },
       ),
       {

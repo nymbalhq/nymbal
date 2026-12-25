@@ -167,8 +167,7 @@ describe('AC-26: admin promotions', () => {
   it('AC-26: a promotion with a redemption cannot be deleted, keeps its row, and can be set inactive', async () => {
     const promotion = await createOk()
     await writeRaw(
-      k.dialect,
-      k.target,
+      k,
       'INSERT INTO promotion_redemptions (promotion_id, order_id, session_id, created_at) VALUES (?, ?, ?, ?)',
       [promotion.id, randomUUID(), 'cart-x', new Date().toISOString()],
     )
@@ -255,4 +254,78 @@ describe('AC-26: admin promotions', () => {
     expect(names.length).toBeGreaterThan(0)
     expect(names.filter((name) => /promotion|cart_code|codes/i.test(name))).toEqual([])
   })
+})
+
+describe('a promotion PATCH changes only the fields it names', () => {
+  type Row = Record<string, unknown>
+  const storedRow = async (id: string): Promise<Row> => {
+    const row = (await listed()).find((p) => p.id === id)
+    // `updatedAt` moves with every PATCH.
+    const { updatedAt: _updatedAt, ...rest } = row as unknown as Row
+    return rest
+  }
+  const FULL = {
+    currency: 'USD',
+    minimumSubtotalMinor: 2000,
+    expiresAt: '2099-03-10T20:10:37.123Z',
+    usageCap: 5,
+  }
+  const OPENED: Row[] = [
+    { ...FULL, active: false },
+    { ...FULL, kind: 'fixed', percentBps: undefined, amountOffMinor: 750, active: false },
+    { ...FULL, active: true },
+    { active: false },
+  ]
+
+  // Kills: a default given to a field by the schema or the route, so a PATCH that leaves it out switches a code back on
+  // or clears what was stored.
+  it('AC-9: property: for any subset of code, discount, minimum, expiry, cap and active, clears included, the named fields are stored and every other keeps its value, a switched-off code included', async () => {
+    const edits = fc.record(
+      {
+        code: fc.constant({}),
+        discount: fc.oneof(
+          fc.integer({ min: 1, max: 9999 }).map((percentBps) => ({ kind: 'percent', percentBps })),
+          fc
+            .integer({ min: 1, max: 100_000 })
+            .map((amountOffMinor) => ({ kind: 'fixed', amountOffMinor, currency: 'GBP' })),
+        ),
+        minimum: fc.oneof(
+          fc.constant({ minimumSubtotalMinor: null }),
+          fc
+            .integer({ min: 0, max: 100_000 })
+            .map((minimumSubtotalMinor) => ({ minimumSubtotalMinor, currency: 'GBP' })),
+        ),
+        expiry: fc.constantFrom({ expiresAt: null }, { expiresAt: '2031-05-06T07:08:00.000Z' }),
+        cap: fc.constantFrom({ usageCap: null }, { usageCap: 12 }),
+        active: fc.boolean().map((active) => ({ active })),
+      },
+      { requiredKeys: [] },
+    )
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom(...OPENED), edits, async (opened, named) => {
+        const { id } = await createOk(opened)
+        const before = await storedRow(id)
+        const body: Row = Object.assign(
+          {},
+          ...Object.values(named),
+          named.code !== undefined && { code: uniqueCode('EDT') },
+        )
+
+        const res = await admin.call<Row>('PATCH', `/api/admin/promotions/${id}`, body)
+
+        const context = JSON.stringify({ before, body, answer: res.body })
+        expect(res.status, context).toBe(200)
+        const expected: Row = { ...before, ...body }
+        expected[expected['kind'] === 'percent' ? 'amountOffMinor' : 'percentBps'] = null
+        expect(await storedRow(id), context).toEqual(expected)
+      }),
+      {
+        numRuns: 25,
+        examples: [
+          [OPENED[0]!, { expiry: { expiresAt: null } }],
+          [OPENED[1]!, { cap: { usageCap: 12 } }],
+        ],
+      },
+    )
+  }, 60_000)
 })

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { AsOfRead, HistoryPage } from '@nymbalhq/types'
 import { api } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 export type HistoryCollection = 'orders' | 'products' | 'customers'
 
@@ -12,7 +13,7 @@ export function useHistory(collection: HistoryCollection, id: string) {
     queryKey: ['history', collection, id],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      api.get<HistoryPage>(`/api/admin/${collection}/${encodeURIComponent(id)}/history`, {
+      api.get<HistoryPage>(urlPath`/api/admin/${collection}/${id}/history`, {
         limit: PAGE,
         cursor: pageParam,
       }),

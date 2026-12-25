@@ -183,11 +183,13 @@ async function verify(
   cwd: string,
   env: Record<string, string | undefined>,
   opts: { signal?: NodeJS.Signals } = {},
-): Promise<VerifyRun & { tmp: string }> {
+): Promise<VerifyRun & { tmp: string; storefrontPort: number }> {
   const tmp = tempDir('verify-tmpdir-')
+  // A free storefront port: the default, 4321, is another run's to take between the check and the start.
+  const storefrontPort = await freePort()
   const child = spawn(process.execPath, [CLI_BIN, 'verify'], {
     cwd,
-    env: verifyEnv(tmp, env),
+    env: verifyEnv(tmp, { NYMBAL_STOREFRONT_PORT: String(storefrontPort), ...env }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stdout = ''
@@ -217,6 +219,7 @@ async function verify(
     dirsWhenSignalled,
     dirsAfter: verifyDirs(tmp),
     tmp,
+    storefrontPort,
   }
 }
 
@@ -257,18 +260,26 @@ function leftBehind(project: Project, run: VerifyRun) {
 
 // ─── AC-7, AC-9: a passing run ──────────────────────────────────────────────────────────────────────────────────────
 
-describe('a store that works', () => {
+describe('a store that works, adding 20 % GB tax on top of its prices', () => {
   let project: Project
-  let run: VerifyRun
+  let run: Awaited<ReturnType<typeof verify>>
   let stand: StandIn
 
   beforeAll(async () => {
-    project = await verifyProject(storeConfig())
+    const config = storeConfig()
+    const commerce = config['commerce'] as Record<string, unknown>
+    // Tax on top makes the order's total differ from the cart's, so a checkout that does not pay its quote is refused.
+    config['commerce'] = {
+      ...commerce,
+      tax: { provider: 'native', rates: [{ country: 'GB', percent: 20 }] },
+    }
+    config['store'] = { ...(config['store'] as Record<string, unknown>), pricesIncludeTax: false }
+    project = await verifyProject(config)
     stand = standIn('healthy')
     run = await verify(project.dir, { NYMBAL_STOREFRONT_ENTRY: stand.entry })
   }, RUN_MS)
 
-  it('AC-7: nymbal verify exits 0 after printing each of the seven steps ok in order, then passed, 7 steps', () => {
+  it('AC-3: on a store that adds tax on top of its prices, nymbal verify exits 0 after printing each of the seven steps ok in order, then passed, 7 steps', () => {
     expect(run.code, `${run.stdout}\n${run.stderr}`.slice(-3000)).toBe(0)
     expect(okSteps(run.stdout)).toEqual(STEPS)
     const lastOk = run.stdout.lastIndexOf(`verify: ${STEPS.at(-1)} ok`)
@@ -282,6 +293,7 @@ describe('a store that works', () => {
     const report = stand.report()
     expect(report, 'the storefront stand-in never started').not.toBeNull()
     expect(report!.apiUrl).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/)
+    expect(report!.port, 'the port NYMBAL_STOREFRONT_PORT names').toBe(run.storefrontPort)
     const apiPort = Number(new URL(report!.apiUrl!).port)
     expect([await refuses(apiPort), await refuses(report!.port)]).toEqual([true, true])
     expect(run.dirsAfter).toEqual([])
@@ -446,5 +458,71 @@ describe('a directory with no store, and a store whose storefront does not build
     expect(stepLines(broken)).toEqual([])
     expect(broken.dirsAfter).toEqual([])
     expect(git(brokenProject.dir, 'status', '--porcelain')).toBe('')
+  })
+})
+
+// ─── a storefront port taken during the build ───────────────────────────────────────────────────────────────────────
+
+describe('a store whose storefront port another process takes during the build', () => {
+  let project: Project
+  let run: VerifyRun
+  let other: ReturnType<StandIn['report']>
+
+  beforeAll(async () => {
+    // The other process: the healthy stand-in, started by the framework bin's build on the PORT verify chose for its
+    // storefront, detached and with its output ignored (the build waits for its pipes to close). The store under test
+    // is the server the build writes, which answers everything 500.
+    const stand = standIn('healthy')
+    const failing = [
+      "import { createServer } from 'node:http'",
+      "createServer((_req, res) => { res.writeHead(500); res.end('broken') }).listen(Number(process.env.PORT), process.env.HOST ?? '127.0.0.1')",
+      '',
+    ].join('\n')
+    const bin = `#!${process.execPath}
+(async () => {
+  const { spawn } = await import('node:child_process')
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  const { connect } = await import('node:net')
+  const { join } = await import('node:path')
+  const args = process.argv.slice(2)
+  if (args[0] !== 'build') process.exit(1)
+  const outDir = args[args.indexOf('--outDir') + 1]
+  const child = spawn(process.execPath, [${JSON.stringify(stand.entry)}], { env: process.env, detached: true, stdio: 'ignore' })
+  child.unref()
+  const listening = () => new Promise((done) => {
+    const socket = connect({ port: Number(process.env.PORT), host: process.env.HOST ?? '127.0.0.1' })
+    socket.once('connect', () => { socket.destroy(); done(true) })
+    socket.once('error', () => done(false))
+  })
+  const deadline = Date.now() + 30000
+  while (!(await listening())) {
+    if (Date.now() > deadline) { console.error('the other storefront never listened'); process.exit(1) }
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  mkdirSync(join(outDir, 'server'), { recursive: true })
+  writeFileSync(join(outDir, 'server', 'entry.mjs'), ${JSON.stringify(failing)})
+})()
+`
+    project = await verifyProject(storeConfig(), {
+      merchant: false,
+      files: { 'astro.config.mjs': 'export default {}\n', 'node_modules/.bin/astro': bin },
+    })
+    chmodSync(join(project.dir, 'node_modules', '.bin', 'astro'), 0o755)
+    run = await verify(project.dir, { NYMBAL_STOREFRONT_ENTRY: undefined })
+    // Read here so its pid is stopped after the file even when an assertion fails first.
+    other = stand.report()
+  }, RUN_MS)
+
+  it('AC-2: verify exits 1 naming the taken port, prints no step line and no passed, leaves no directory, and the other process still answers', async () => {
+    expect(other, `the other storefront never started:\n${run.stderr}`.slice(-3000)).not.toBeNull()
+    const port = other!.port
+    expect(run.code, `${run.stdout}\n${run.stderr}`.slice(-3000)).toBe(1)
+    expect(run.stderr).toContain(`Port ${port} was taken by another process`)
+    expect(stepLines(run)).toEqual([])
+    expect(run.stdout).not.toContain('passed')
+    expect(run.dirsAfter).toEqual([])
+    const answer = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5_000) })
+    expect([answer.status, (await answer.text()).includes('<h1>Shop</h1>')]).toEqual([200, true])
+    expect(git(project.dir, 'status', '--porcelain')).toBe('')
   })
 })

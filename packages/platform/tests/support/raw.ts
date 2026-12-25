@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3'
 import pg from 'pg'
+import { rawClients, sqliteTurn, type CommandStore } from '../../src/db/command-store.js'
+import type { Relay } from '../../src/events/relay.js'
 import type { Dialect } from './kernel.js'
 
 // A second connection to the kernel's database: committed state, read without the kernel's store, repositories or
@@ -53,8 +55,29 @@ export function openRaw(dialect: Dialect, target: string): RawReader {
   }
 }
 
-/** One write on a connection of its own, for a state the services will not make. */
-export async function writeRaw(
+/** What `writeRaw` needs of a kernel. */
+export interface RawTarget {
+  dialect: Dialect
+  target: string
+  app: { relay: Pick<Relay, 'drain'>; platform: { commandStore: CommandStore } }
+}
+
+/**
+ * One write on a connection of its own to a running kernel's database, for a state the services will not make. On
+ * SQLite a second connection waits for the lock with the thread asleep, so a transaction the kernel has open can never
+ * commit and the write fails with SQLITE_BUSY. So the relay's pass (no command waits for it) finishes first, and the
+ * write then takes the store's turn: a drain can answer while the pass a handler asked for is starting. Not from
+ * inside a read or transaction of the store, which the drain would wait on for good: `writeUnserved` there.
+ */
+export async function writeRaw(k: RawTarget, sql: string, params: unknown[] = []): Promise<void> {
+  await k.app.relay.drain()
+  const write = () => writeUnserved(k.dialect, k.target, sql, params)
+  const clients = rawClients(k.app.platform.commandStore)
+  await (clients.kind === 'sqlite' ? sqliteTurn(clients.raw, write) : write())
+}
+
+/** `writeRaw` at once: for a database no kernel is running on, or a caller inside the store's own read. */
+export async function writeUnserved(
   dialect: Dialect,
   target: string,
   sql: string,

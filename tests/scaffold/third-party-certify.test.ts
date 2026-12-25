@@ -1,10 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { freePort } from '../support/ports'
 
 // AC-13: in scripts/scaffold-clean.sh's Verdaccio flow (the CI job scaffold-clean runs this project after the script
 // has published every public package), a directory outside the workspace installs `nymbal`, `@nymbalhq/contract-tests`
@@ -50,21 +50,6 @@ function userEnv(): NodeJS.ProcessEnv {
 function npm(args: string[], timeout = 300_000) {
   const res = spawnSync('npm', args, { cwd: project, encoding: 'utf8', env: userEnv(), timeout })
   return { status: res.status, out: `${res.stdout ?? ''}${res.stderr ?? ''}` }
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const probe = createServer()
-    probe.once('error', reject)
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address()
-      probe.close(() =>
-        typeof address === 'object' && address !== null
-          ? resolvePort(address.port)
-          : reject(new Error('freePort: no address')),
-      )
-    })
-  })
 }
 
 /** `nymbal dev --api-only --port <port>` in the project, its SQLite file there; stop kills its process group. */

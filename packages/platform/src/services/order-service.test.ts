@@ -980,7 +980,11 @@ describe('OrderService.resendConfirmation', () => {
       totalMinor,
       currency: 'GBP',
       createdAt: new Date('2024-03-01T09:30:00Z'),
-      ...(paid && { capturedMinor: totalMinor, refundedMinor: 0, captureMethod: 'manual' as const }),
+      ...(paid && {
+        capturedMinor: totalMinor,
+        refundedMinor: 0,
+        captureMethod: 'manual' as const,
+      }),
     })
   }
 

@@ -50,7 +50,9 @@ async function expectSettledCards(
     timeout: 15_000,
   })
   await expect(unknownCard).toContainText(OUTCOME_UNKNOWN_TEXT)
-  await expect(unknownCard.locator(`a[href*="correlation=${unknown.correlationId}"]`)).toHaveCount(1)
+  await expect(unknownCard.locator(`a[href*="correlation=${unknown.correlationId}"]`)).toHaveCount(
+    1,
+  )
 
   const interruptedCard = page.getByTestId(`admin-inbox-row-${interrupted.id}`)
   await expect(page.getByTestId(`admin-inbox-status-${interrupted.id}`)).toHaveText('Failed')

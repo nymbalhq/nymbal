@@ -36,9 +36,7 @@ describe('AC-13: the docs say what the assistant masks and what it costs', () =>
     expect(namedFields(section)).toEqual([...ASSISTANT_MASK_FIELDS])
     const defaults = paragraphs(section).filter((p) => /\bdefault\b/i.test(p))
     expect(
-      defaults.some(
-        (p) => DEFAULT_ASSISTANT_MASK.every((field: string) => p.includes(field)),
-      ),
+      defaults.some((p) => DEFAULT_ASSISTANT_MASK.every((field: string) => p.includes(field))),
       'no paragraph of the section gives the default fields',
     ).toBe(true)
   })

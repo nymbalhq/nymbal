@@ -12,6 +12,10 @@ npx nymbal import --source woocommerce --url https://mystore.com --key <ck_…> 
 npx nymbal import --source woocommerce --url https://mystore.com --key <ck_…> --secret <cs_…>
 ```
 
+`--url` is the store's final address, the one your browser ends on (`https://` or not, `www.` or not, with its folder if
+it has one). The import follows up to three redirects within that address; a redirect to another one stops it, and it
+names the address your store answered with.
+
 `--dry-run` imports nothing: it writes `nymbal-import-plan.json` and `.md` with the counts, the collisions, the records it
 cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WOOCOMMERCE_SECRET` can stand in for `--key` and `--secret`.
 
@@ -20,7 +24,20 @@ cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WO
 - Maps products, categories, customers and orders onto Nymbal's, and reviews too with
   `--entities categories,products,customers,orders,reviews`.
 - Anonymises customers' personal data by default; `--no-gdpr` keeps it.
-- Fills in missing product fields through your AI provider when one is configured; `--no-ai` turns it off.
+- Writes product copy (description, short description, SEO title and description) through your AI provider when one is
+  configured, for products whose description is under 50 words; `--no-ai` turns it off. The model is sent the product's
+  name, description, short description, variant options, the attributes shown on the product page or used for
+  variations, and category names, and nothing else. The copy waits in the Inbox when every number in it, and every word
+  on an English list of claims (such as organic, handmade or guaranteed), is in those facts, it holds no web or email
+  address they do not state and no HTML, and the SEO fields meet the store's copy rules. Otherwise no copy is kept and
+  the report says why. A product with no description, short description, option or such attribute is not sent at all.
+  `nymbal eval import-copy` scores this pass with your provider on a fixed set of products.
+- Leaves the shop showing the imported text until you approve the copy. Each product's copy is one proposal in the
+  Inbox's Import copy tab, shown beside the text it would replace; Approve all applies every one whose product's text has
+  not changed since, and leaves the rest for you to look at. A product is asked about once: a later import does not ask
+  again for one with copy waiting, approved or rejected, so rejected copy stays rejected. The replaced text is kept in
+  the product's history for `events.retentionDays` (30 days by default) from when it was saved, and in your WooCommerce
+  store.
 - Resumes where it stopped after an interruption; `--fresh` starts again.
 - Writes a report of what it imported, skipped, and left for you to review.
 
@@ -32,8 +49,9 @@ npx nymbal import --rollback
 ```
 
 `--since last` (or a date, such as `--since 2026-10-01`) brings over only what changed since the last finished import:
-new records are created, and imported products take their new names, copy, images and prices. `--rollback` removes
-every record the imports in this project created; it asks first, unless you add `--yes`.
+new records are created, and imported products take their new names, copy, images and prices; a product whose AI copy
+you approved keeps it and takes the rest. `--rollback` removes every record the imports in this project created, and
+rejects the copy still waiting for the products it removes; it asks first, unless you add `--yes`.
 
 ## Sign-ins checked against the old platform
 

@@ -1,5 +1,7 @@
+import { isIP } from 'node:net'
 import type { WooCommerceCredentials } from '../types.js'
 import type { DimensionUnit, WeightUnit } from './mappers/units.js'
+import { displayUrl } from './media.js'
 
 export class WooCommerceApiError extends Error {
   constructor(
@@ -94,6 +96,8 @@ export interface WcStoreSettings {
   weightUnit: WeightUnit
   dimensionUnit: DimensionUnit
   lowStockAmount: number
+  /** Whether WooCommerce's prices include tax (`/settings/tax`); absent when that group cannot be read. */
+  pricesIncludeTax?: boolean
 }
 
 const WEIGHT_UNITS: readonly string[] = ['kg', 'g', 'lbs', 'oz'] satisfies WeightUnit[]
@@ -162,6 +166,8 @@ export interface WcOrder {
   /** Each refund's `total` is negative: `"-9.00"`. */
   refunds?: Array<{ id: number; reason?: string; total: string }>
   discount_total: string
+  /** The tax the discount took off, beside `discount_total`, which is net of it. */
+  discount_tax?: string
   shipping_total: string
   total_tax: string
   total: string
@@ -171,6 +177,8 @@ export interface WcOrder {
   customer_user_agent?: string
   meta_data: Array<{ key: string; value: unknown }>
   payment_method: string
+  /** Whether the shopper saw prices that included tax; the line, shipping and fee amounts are net either way. */
+  prices_include_tax?: boolean
 }
 
 export interface WcReview {
@@ -189,10 +197,33 @@ export interface WooCommerceClientOptions {
   now?: () => number
 }
 
+const API_PATH = '/wp-json/wc/v3'
+
+/** The redirects one request follows within the store's own address (scheme, host and port). */
+const MAX_REDIRECTS = 3
+
+/**
+ * The store address a redirect to `to` suggests as `--url`, or null. Only an http(s) address on a host name of
+ * ordinary characters, with a path of ordinary characters before the API, is suggested: the message is a command a
+ * merchant may paste into a shell.
+ */
+function suggestedStore(to: URL): string | null {
+  const at = to.pathname.indexOf(API_PATH)
+  const path = to.pathname.slice(0, at)
+  const ordinary =
+    at >= 0 &&
+    (to.protocol === 'http:' || to.protocol === 'https:') &&
+    /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(to.hostname) &&
+    isIP(to.hostname) === 0 &&
+    /^[\w.~%/-]*$/.test(path)
+  return ordinary ? `${to.origin}${path}` : null
+}
+
 /** Records per page of every list the import reads. */
 export const PAGE_SIZE = 100
 
 export class WooCommerceClient {
+  private readonly store: string
   private readonly base: string
   private readonly auth: string
   private readonly now: () => number
@@ -200,7 +231,8 @@ export class WooCommerceClient {
   readonly requestStats = { count: 0, ms: 0 }
 
   constructor(creds: WooCommerceCredentials, opts: WooCommerceClientOptions = {}) {
-    this.base = creds.url.replace(/\/$/, '') + '/wp-json/wc/v3'
+    this.store = creds.url.replace(/\/$/, '')
+    this.base = this.store + API_PATH
     this.auth = `Basic ${Buffer.from(`${creds.consumerKey}:${creds.consumerSecret}`).toString('base64')}`
     this.now = opts.now ?? (() => performance.now())
   }
@@ -212,7 +244,7 @@ export class WooCommerceClient {
     }
   }
 
-  /** A list's total from a one-item page; null when the endpoint refuses, fails, or answers with no list. */
+  /** A list's total from a one-item page; null when the endpoint refuses, fails, or answers with no list; a redirect throws. */
   async getTotal(resource: string, params: Record<string, string> = {}): Promise<number | null> {
     const url = this.buildUrl(resource, { ...params, per_page: '1', page: '1' })
     const answer = await this.getList(url)
@@ -233,7 +265,8 @@ export class WooCommerceClient {
       if (!res.ok) return null
       const items: unknown = await res.json()
       return Array.isArray(items) ? { res, items } : null
-    } catch {
+    } catch (error) {
+      if (error instanceof WooCommerceApiError) throw error
       return null
     }
   }
@@ -267,7 +300,8 @@ export class WooCommerceClient {
 
   /**
    * The currency (`/settings/general`), units and low-stock amount (`/settings/products`); null when either answer is
-   * not a 2xx list of settings carrying them. A key without settings access gets a 401 or 403 here.
+   * not a 2xx list of settings carrying them. A key without settings access gets a 401 or 403 here. Whether prices
+   * include tax (`/settings/tax`) is read when that group answers `yes` or `no`, and left out otherwise.
    */
   async getStoreSettings(): Promise<WcStoreSettings | null> {
     const general = await this.getSettingsGroup('general')
@@ -290,11 +324,17 @@ export class WooCommerceClient {
     ) {
       return null
     }
+    const pricesIncludeTax = (await this.getSettingsGroup('tax'))?.get(
+      'woocommerce_prices_include_tax',
+    )
     return {
       currency,
       weightUnit: weightUnit as WeightUnit,
       dimensionUnit: dimensionUnit as DimensionUnit,
       lowStockAmount,
+      ...((pricesIncludeTax === 'yes' || pricesIncludeTax === 'no') && {
+        pricesIncludeTax: pricesIncludeTax === 'yes',
+      }),
     }
   }
 
@@ -325,27 +365,52 @@ export class WooCommerceClient {
     return url.toString()
   }
 
-  private async request(path: string): Promise<Response> {
-    return fetch(this.base + path, { headers: { Authorization: this.auth } })
+  /**
+   * The refusal of a redirect to another address, which could be any address this machine can reach. It names the
+   * address and, when that is the same API elsewhere (http to https, www to the bare domain), the `--url` that reaches it.
+   */
+  private redirected(to: URL | null): string {
+    const store = to === null ? null : suggestedStore(to)
+    return (
+      `${displayUrl(this.store).replace(/\/$/, '')} redirects to ${to === null ? 'an address that cannot be read' : displayUrl(to.href)}, and the import does not follow redirects. ` +
+      (store !== null && store !== this.store
+        ? `Run it again with the store's final address: --url ${store}`
+        : "Set --url to the store's final address, the one a browser ends on, and check that nothing on the store redirects /wp-json/")
+    )
   }
 
-  private async fetchWithRetry(url: string, attempt = 0): Promise<Response> {
+  private async fetchWithRetry(url: string, attempt = 0, redirects = 0): Promise<Response> {
     const started = this.now()
     let res: Response
     try {
-      res = await fetch(url, { headers: { Authorization: this.auth } })
+      res = await fetch(url, { headers: { Authorization: this.auth }, redirect: 'manual' })
     } finally {
       this.requestStats.count++
       this.requestStats.ms += this.now() - started
     }
+    const location = res.headers.get('location')
+    if (res.status >= 300 && res.status < 400 && location !== null) {
+      const next = URL.canParse(location, url) ? new URL(location, url) : null
+      if (next === null || next.origin === 'null' || next.origin !== new URL(url).origin) {
+        throw new WooCommerceApiError(res.status, this.redirected(next))
+      }
+      if (redirects >= MAX_REDIRECTS) {
+        throw new WooCommerceApiError(
+          res.status,
+          `${displayUrl(this.store).replace(/\/$/, '')} redirects more than ${MAX_REDIRECTS} times within itself, last to ${displayUrl(next.href)}. ` +
+            "Set --url to the store's final address, the one a browser ends on, and check that nothing on the store redirects /wp-json/",
+        )
+      }
+      return this.fetchWithRetry(next.href, attempt, redirects + 1)
+    }
     if (res.status === 429 && attempt < 3) {
       const retryAfter = parseInt(res.headers.get('Retry-After') ?? '5', 10)
       await sleep(retryAfter * 1000)
-      return this.fetchWithRetry(url, attempt + 1)
+      return this.fetchWithRetry(url, attempt + 1, redirects)
     }
     if (res.status >= 500 && attempt < 2) {
       await sleep(1000 * (attempt + 1))
-      return this.fetchWithRetry(url, attempt + 1)
+      return this.fetchWithRetry(url, attempt + 1, redirects)
     }
     return res
   }

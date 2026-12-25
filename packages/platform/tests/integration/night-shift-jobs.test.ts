@@ -128,6 +128,31 @@ describe('AC-3: stock runway fixture', () => {
   })
 })
 
+describe('stock runway at whole days: the report and the insight agree', () => {
+  // Defect: one of the two places keeps `stock / (units / window)`, which gives 13.999999999999998 for 9 in stock with
+  // 18 sold in 28 days and 6.999999999999999 for 9 with 36 sold, so the report and the insight disagree on the days.
+  it('AC-5: with a 28-day window, 9 in stock with 18 sold and 9 with 36 sold: the report answers 14 and 7 days, and only the second gets an insight, which says 7 days in its fact and its sentence', async () => {
+    const slow = await variantWith(9, 'Merino crew sock', 'MCS-14')
+    const fast = await variantWith(9, 'Ridge trail boot', 'RTB-7')
+    const window = daysRange(27, 0)
+    await applyFigures(k, [...spreadSold(slow, 18, window), ...spreadSold(fast, 36, window)])
+
+    const { rows } = await night('stock-runway')
+
+    const report = (await readReport(
+      { store: k.store, repo: k.repos.reportRollup, timeZone: ZONE, now: () => NOW },
+      { limit: 50 },
+    )) as ReportSummary
+    const itemOf = (v: SoldVariant) =>
+      report.stockRunway.items.find((i) => i.variantId === v.variantId)!
+    expect([itemOf(slow).windowDays, itemOf(fast).windowDays]).toEqual([28, 28])
+    expect([Math.floor(itemOf(slow).daysLeft), Math.floor(itemOf(fast).daysLeft)]).toEqual([14, 7])
+    expect(rows.map((r) => r.subject)).toEqual([`variant:${fast.variantId}`])
+    expect(rows[0]!.facts['daysLeft']).toBe(Math.floor(itemOf(fast).daysLeft))
+    expect(rows[0]!.summary).toContain('has 7 days of stock left')
+  })
+})
+
 describe('AC-4: stock runway is capped, soonest out first, and the rest surface the next night', () => {
   it('AC-4: of 12 variants under the runway the first night writes the 10 soonest out, in that order, and the next night the other 2', async () => {
     const variants: SoldVariant[] = []
@@ -616,9 +641,10 @@ describe('AC-11: every number a product refund summary prints is one of its fact
           )
 
           expect(drafts.map((d) => d.facts['productName'])).toEqual([productName])
-          expect(numbersNotInFacts(drafts[0]!.summary, drafts[0]!.facts), drafts[0]!.summary).toEqual(
-            [],
-          )
+          expect(
+            numbersNotInFacts(drafts[0]!.summary, drafts[0]!.facts),
+            drafts[0]!.summary,
+          ).toEqual([])
         },
       ),
       { numRuns: 20 },

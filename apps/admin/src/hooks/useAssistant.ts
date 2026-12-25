@@ -6,6 +6,7 @@ import type {
   ProposalView,
 } from '@nymbalhq/types'
 import { api, ApiError } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 type FrameData<E extends AssistantFrame['event']> = Extract<AssistantFrame, { event: E }>['data']
 
@@ -53,6 +54,8 @@ interface AssistantStore {
 
 const MAX_TURNS = 40
 const MAX_CHARS = 8_000
+/** The provider declined the question: it keeps declining a conversation that still holds it. */
+const REFUSED = 'assistant.refused'
 
 /** The conversation the server takes: text turns only, at most 40, starting with the user's, the question last. */
 function conversationOf(exchanges: AssistantExchange[], question: string) {
@@ -62,6 +65,7 @@ function conversationOf(exchanges: AssistantExchange[], question: string) {
     revealed?: RevealedSpan[]
   }> = []
   for (const e of exchanges) {
+    if (e.error?.code === REFUSED) continue
     turns.push({ role: 'user', content: e.question.slice(0, MAX_CHARS) })
     if (e.answer.trim() !== '') {
       const revealed = e.revealed.filter((s) => s.end <= MAX_CHARS)
@@ -108,7 +112,7 @@ export const useAssistant = create<AssistantStore>((set, get) => {
 
   const stream = (id: number, issued: AssistantTurnIssued) => {
     const es = new EventSource(
-      `/api/admin/assistant/turns/${encodeURIComponent(issued.turnId)}/stream?ticket=${encodeURIComponent(issued.ticket)}`,
+      urlPath`/api/admin/assistant/turns/${issued.turnId}/stream?ticket=${issued.ticket}`,
     )
     source = es
     const live = () => source === es
@@ -154,6 +158,8 @@ export const useAssistant = create<AssistantStore>((set, get) => {
       finish(id, {
         state: 'error',
         error: data ?? { code: 'assistant.disconnected', message: 'The answer was cut off' },
+        // A declined answer's partial text is not shown as if it were part of one.
+        ...(data?.code === REFUSED && { answer: '', revealed: [] }),
       })
     })
   }

@@ -49,18 +49,9 @@ export function addDays(day: string, n: number): string {
 export const noonOf = (day: string, minutes = 0): Date =>
   new Date(new Date(`${day}T12:00:00.000Z`).getTime() + minutes * 60_000)
 
-/**
- * Waits for the relay pass a command asks for. A write on a second SQLite connection while that pass holds the
- * kernel's connection in a transaction sleeps the thread the pass needs to commit, and fails with SQLITE_BUSY.
- */
-async function settled(k: Pick<Kernel, 'app'>): Promise<void> {
-  await k.app.relay.drain()
-}
-
 /** Empties the report tables, so one kernel serves many runs. */
 export async function clearReports(k: Pick<Kernel, 'app' | 'dialect' | 'target'>): Promise<void> {
-  await settled(k)
-  for (const table of ROLLUP_TABLES) await writeRaw(k.dialect, k.target, `DELETE FROM ${table}`)
+  for (const table of ROLLUP_TABLES) await writeRaw(k, `DELETE FROM ${table}`)
 }
 
 /** One delivery of `event` on the kernel's bus, as the relay makes it. */
@@ -156,11 +147,7 @@ export async function seedCart(
   const known = source === SYNTHETIC ? 'storefront' : (source as 'storefront' | `agent:${string}`)
   const cart = await k.services.cart.getOrCreate(undefined, null, known)
   if (source === SYNTHETIC) {
-    await settled(k)
-    await writeRaw(k.dialect, k.target, 'UPDATE carts SET source = ? WHERE token = ?', [
-      SYNTHETIC,
-      cart.token,
-    ])
+    await writeRaw(k, 'UPDATE carts SET source = ? WHERE token = ?', [SYNTHETIC, cart.token])
   }
   return cart.token
 }

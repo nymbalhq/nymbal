@@ -447,3 +447,93 @@ describe('onDisconnected marks each lost stream', () => {
     expect(FakeEventSource.instances.length).toBe(0)
   })
 })
+
+describe('the stream’s ticket, its waits and its end', () => {
+  /** Milliseconds until the client opens one more stream than it has; null when none opens within 60 s. */
+  async function msToNextStream(): Promise<number | null> {
+    const count = FakeEventSource.instances.length
+    for (let waited = 0; waited <= 60_000; waited += 250) {
+      if (FakeEventSource.instances.length > count) return waited
+      await vi.advanceTimersByTimeAsync(250)
+    }
+    return null
+  }
+
+  // Kills: a stream opened without its ticket, or with one whose `+` reads as a space: the server refuses every
+  // stream and the admin never updates live.
+  it('the stream is opened at the events route with exactly the ticket the API issued', async () => {
+    const issued = 'a+b/c=&d e'
+    vi.stubGlobal('fetch', async (input: string | URL | Request) =>
+      String(input).endsWith('/api/csrf')
+        ? new Response(JSON.stringify({ data: { token: 'csrf-tok' } }))
+        : new Response(JSON.stringify({ data: { ticket: issued } })),
+    )
+    const client = await connected([])
+
+    const opened = new URL(FakeEventSource.instances[0]!.url, 'http://localhost')
+    expect(opened.pathname).toBe('/api/admin/events')
+    expect(opened.searchParams.get('ticket')).toBe(issued)
+    client.disconnect()
+  })
+
+  // Kills: a wait that stays at one second or jumps to thirty, so every open admin hammers a server that is down or
+  // stays stale for half a minute after a blip; a wait never reset by a stream that opened.
+  it('streams that never open wait 1, 2, 5, 10, 30 and 30 s, and one that opened starts again at 1 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const client = await connected([])
+    const fail = () => {
+      FakeEventSource.instances.at(-1)!.emit('error', '')
+      return msToNextStream()
+    }
+
+    const waits: Array<number | null> = []
+    for (let i = 0; i < 6; i++) waits.push(await fail())
+    FakeEventSource.instances.at(-1)!.emit('open', '')
+    const afterOpen = await fail()
+
+    expect(waits).toEqual([1000, 2000, 5000, 10_000, 30_000, 30_000])
+    expect(afterOpen).toBe(waits[0])
+    client.disconnect()
+  })
+
+  // Kills: a stream opened after sign-out by a ticket that was still on its way, which nothing would close.
+  it('a ticket that arrives after disconnect() opens no stream', async () => {
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let answered = 0
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      if (String(input).endsWith('/api/csrf')) {
+        return new Response(JSON.stringify({ data: { token: 'csrf-tok' } }))
+      }
+      await held
+      answered += 1
+      return new Response(JSON.stringify({ data: { ticket: 'late' } }))
+    })
+    const client = createSseClient(() => {})
+    client.connect()
+    client.disconnect()
+    release()
+    await vi.waitFor(() => expect(answered).toBe(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(FakeEventSource.instances).toHaveLength(answered - 1)
+  })
+
+  // Kills: a reconnect left scheduled by disconnect(), so signing in again within the wait opens two streams and every
+  // event is handled twice.
+  it('disconnect() during a wait drops that reconnect: connecting again opens one stream, not two', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const client = await connected([])
+    FakeEventSource.instances[0]!.emit('error', '')
+    client.disconnect()
+    const before = FakeEventSource.instances.length
+
+    client.connect()
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(FakeEventSource.instances).toHaveLength(before + 1)
+    client.disconnect()
+  })
+})

@@ -27,7 +27,7 @@ export {
   type MigrateOptions,
   type MigrationState,
 } from './db/migrate.js'
-export { withoutQueryParams } from './db/query-error.js'
+export { failureReason, withoutQueryParams } from './db/query-error.js'
 // Legacy thin repositories (kept for seed + existing consumers).
 export {
   createProductRepository as createLegacyProductRepository,
@@ -110,20 +110,37 @@ export {
   CLAIM_TERMS,
   ORIGIN_TERMS,
   claimGuard,
+  contactGuard,
   contentSourceOf,
   sourceText,
   type ContentSource,
 } from './roles/claims.js'
+export { enrichmentRequest, enrichmentSource, hasSource } from './roles/product-facts.js'
 export {
   FILLER_PHRASES,
+  GUIDE_MAX,
+  GUIDE_MIN,
   SEO_DESCRIPTION_MAX,
   SEO_DESCRIPTION_MIN,
   SEO_TITLE_MAX,
+  categoryNeedsReview,
+  checkGuide,
   checkSeoCopy,
   needsReview,
+  type CategoryRoleField,
   type ContentRoleField,
   type SeoFinding,
 } from './roles/seo-rules.js'
+export {
+  CATEGORY_PRODUCTS_MAX,
+  CATEGORY_TOOL,
+  GUIDE_MIN_PRODUCTS,
+  categoryDrafts,
+  categoryKeyOf,
+  categorySourceOf,
+  runCategoryReview,
+  type CategoryRunReport,
+} from './roles/category-content.js'
 export {
   CONTENT_AGENT,
   CONTENT_JOB,
@@ -138,6 +155,14 @@ export {
   type ContentRunReport,
 } from './roles/content.js'
 export {
+  IMPORT_AGENT,
+  IMPORT_PROPOSER,
+  importCopyKeyOf,
+  importCopyProposal,
+  importCopyRows,
+  type ImportCopyFields,
+} from './roles/import-copy.js'
+export {
   CONTENT_CASES,
   contentStore,
   runContentEval,
@@ -145,6 +170,13 @@ export {
   type ContentEvalReport,
   type ContentEvalResult,
 } from './roles/content-eval.js'
+export {
+  GUIDANCE_CASES,
+  runGuidanceEval,
+  type GuidanceCase,
+  type GuidanceEvalReport,
+  type GuidanceEvalResult,
+} from './night-shift/guidance-eval.js'
 export { ucpProfile, UCP_VERSION } from './agents/profile.js'
 export { agentNameOf } from './agents/agent-name.js'
 export { createUcpSurface, type UcpSurfaceDeps } from './agents/ucp-surface.js'
@@ -169,6 +201,8 @@ export {
   startEventRetentionSweeper,
   startRefreshTokenSweeper,
   startStuckProposalSweeper,
+  startNotificationSweeper,
+  type NotificationSweeperDeps,
   type SweeperHandle,
   type EventArchiveWriter,
   type EventRetentionSweeperDeps,
@@ -187,6 +221,20 @@ export {
 } from './diagnose.js'
 export { runSeed, type SeedDeps, type SeedResult } from './seed/run.js'
 export { resolveStorePayments, type ResolveStorePaymentsOptions } from './heartbeat-payments.js'
+export {
+  openHeartbeatRecorder,
+  type HeartbeatRecorder,
+  type OpenHeartbeatRecorderOptions,
+  type PendingPayment,
+} from './heartbeat-recorder.js'
+export {
+  createNotifier,
+  outgoingText,
+  type DeliveryReport,
+  type Notifier,
+  type NotifierDeps,
+  type RaiseInput,
+} from './notifications/notifier.js'
 export {
   decrypt,
   encrypt,

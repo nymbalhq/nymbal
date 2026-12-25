@@ -36,7 +36,8 @@ export function malformedKey(): ResponseEnvelope {
   )
 }
 
-function canonical(value: unknown): string {
+/** JSON with object keys sorted at every depth and undefined fields left out: equal for equal values. */
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(',')}]`
   if (value !== null && typeof value === 'object') {
     const fields = Object.entries(value as Record<string, unknown>)
@@ -104,10 +105,10 @@ export async function auditedRoute(
  * insert fail on the partial unique index, which rolls this one's work back; it is then answered as a replay. A refused
  * command is never stored for replay: its retry runs again.
  *
- * A `provider` command (one that moves money through the payments provider) runs outside the key's transaction instead,
- * so the service's own transactions commit as it designed them (a refund's pending row before the provider is called)
- * and no transaction is held across the provider's round trip. Its `applied` row is appended afterwards; once-only
- * between two concurrent first attempts rests on the service's own guards under the order's lock.
+ * A `provider` command (one that calls a provider over the network: a payment, a notification) runs outside the key's
+ * transaction instead, so the service's own transactions commit as it designed them (a refund's pending row before the
+ * provider is called) and no transaction is held across the provider's round trip. Its `applied` row is appended
+ * afterwards; once-only between two concurrent first attempts rests on the service's own guards under the order's lock.
  */
 export async function idempotentCommand(
   store: CommandStore,

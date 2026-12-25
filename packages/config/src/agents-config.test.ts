@@ -207,6 +207,8 @@ describe('AC-1: agents.ucp and agents.crawl in the config', () => {
           fields: ['seoTitle', 'seoDescription'],
           maxProducts: 20,
           maxTokensPerRun: 100_000,
+          categoryFields: ['seoTitle', 'seoDescription', 'guide'],
+          maxCategories: 5,
         },
       },
     })

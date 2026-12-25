@@ -232,9 +232,9 @@ describe('AC-1: a secret is optional when its optionalWith path is set', () => {
       secret: true,
       env: 'OPENAI_API_KEY',
     }
-    const baseUrlSetting: AdapterSetting = { path: 'baseUrl', label: 'API base URL', secret: false }
-    const declared = [{ ...key, optionalWith: 'baseUrl' }, baseUrlSetting]
-    const required = [key, baseUrlSetting]
+    // `baseUrl` itself is not declared: the config alone sets it.
+    const declared = [{ ...key, optionalWith: 'baseUrl' }]
+    const required = [key]
     const blocks = {
       noBaseUrl: { model: 'm' },
       emptyBaseUrl: { model: 'm', baseUrl: '' },

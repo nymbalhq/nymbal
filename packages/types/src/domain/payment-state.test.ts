@@ -89,14 +89,7 @@ describe('paymentState', () => {
     fc.assert(
       fc.property(
         amounts,
-        fc.constantFrom(
-          'pending',
-          'confirmed',
-          'processing',
-          'shipped',
-          'delivered',
-          'cancelled',
-        ),
+        fc.constantFrom('pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'),
         fc.option(fc.string({ minLength: 1, maxLength: 12 }), { nil: null }),
         ({ captured, refunded, extra }, status, intent) => {
           const base = orderWith(captured, refunded, captured + extra)

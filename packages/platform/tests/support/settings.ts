@@ -164,7 +164,7 @@ export function stripeBlock(stub: Stub, extra: Record<string, unknown> = {}) {
   }
 }
 
-/** An Anthropic ai block whose declared `baseUrl` is `stub`. */
+/** An Anthropic ai block whose `baseUrl` is `stub`. */
 export function anthropicBlock(stub: Stub, extra: Record<string, unknown> = {}) {
   return { provider: 'anthropic', config: { baseUrl: stub.url, ...extra } }
 }
@@ -188,7 +188,11 @@ export async function migrate(
 }
 
 export interface ApiClient {
-  call<T>(method: string, path: string, body?: unknown): Promise<Omit<ShopResponse<T>, 'setCookies'>>
+  call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<Omit<ShopResponse<T>, 'setCookies'>>
 }
 
 export interface Store {
@@ -290,6 +294,19 @@ export async function openStore(opts: {
       },
     }
   }
+}
+
+/** Creates a product with a description, which Enhance with AI has something to write from, and answers its id. */
+export async function describedProduct(client: ApiClient): Promise<string> {
+  const made = await client.call<{ id: string }>('POST', '/api/admin/products', {
+    slug: `settings-${randomUUID()}`,
+    name: 'Settings Widget',
+    description: 'A small widget for the desk.',
+  })
+  if (made.body.data === undefined) {
+    throw new Error(`POST /api/admin/products: ${made.status} ${JSON.stringify(made.body)}`)
+  }
+  return made.body.data.id
 }
 
 /** The outcome of `openStore`: the store, or what it rejected with. */

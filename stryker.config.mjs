@@ -1,10 +1,10 @@
-// Mutation testing of the platform services and repositories and of the WooCommerce importer's mappers. Run with
-// `pnpm mutation`.
+// Mutation testing of the platform services and repositories, of the WooCommerce importer's mappers, of the Stripe
+// adapter, and of the admin's code that decides money, what a save sends, sign-in and live updates. Run with `pnpm mutation`.
 //
 // Stryker runs in a sandbox under .stryker-tmp, never in place: in-place mode writes through symlinks in the
-// checkout and its restore replaces them with copies. The sandbox holds only what the platform unit tests and the
-// importer's mapper tests need, and is deleted after the run together with the per-worker setup files the Vitest
-// runner writes into it.
+// checkout and its restore replaces them with copies. The sandbox holds only what the platform unit tests, the
+// importer's mapper tests and the admin's tests need, and is deleted after the run together with the per-worker setup
+// files the Vitest runner writes into it.
 import { machineBudget } from './scripts/machine-budget.ts'
 
 // The machine's budget (scripts/machine-budget.ts), not the cores less one, unless CI sizes its own.
@@ -40,6 +40,28 @@ export default {
     // integration run too.
     'packages/platform/src/read-models/**/*.ts',
     'packages/importers/src/woocommerce/mappers/**/*.ts',
+    // What Stripe is asked to charge and refund, and which webhooks are believed, by the unit tests beside them.
+    'packages/adapters/payments/stripe/src/stripe-adapter.ts',
+    'packages/adapters/payments/stripe/src/stripe-amount.ts',
+    // The admin, file by file: what a wrong line would charge, save, sign in or leave stale. Its pages, and the hooks
+    // that only read or pass a form through, stay out.
+    'apps/admin/src/hooks/useAuth.ts',
+    'apps/admin/src/hooks/useIntentKey.ts',
+    'apps/admin/src/hooks/useIntentWrites.ts',
+    'apps/admin/src/hooks/useInventory.ts',
+    'apps/admin/src/hooks/useOrderBulkAction.ts',
+    'apps/admin/src/hooks/useOrders.ts',
+    'apps/admin/src/hooks/useProducts.ts',
+    'apps/admin/src/hooks/useProposalBulk.ts',
+    'apps/admin/src/lib/api.ts',
+    'apps/admin/src/lib/auth.ts',
+    'apps/admin/src/lib/money.ts',
+    'apps/admin/src/lib/order-bulk.ts',
+    'apps/admin/src/lib/percent.ts',
+    'apps/admin/src/lib/promotion-state.ts',
+    'apps/admin/src/lib/sse.ts',
+    'apps/admin/src/lib/variant-entry.ts',
+    'apps/admin/src/realtime/handlers.ts',
     // No unit test reaches these: stryker.integration.config.mjs measures them, and the services' composition root is
     // wiring every integration test runs through. Here they would score 0 and only cost time.
     '!packages/platform/src/services/alert-service.ts',
@@ -58,6 +80,8 @@ export default {
     '!packages/platform/src/repositories/report-rollup.ts',
     '!packages/platform/src/repositories/insight.ts',
     '!packages/platform/src/repositories/review.ts',
+    '!packages/platform/src/repositories/notification.ts',
+    '!packages/platform/src/repositories/heartbeat-run.ts',
     // The rebuilders run only at boot and in a replay, which no unit test reaches.
     '!packages/platform/src/read-models/index.ts',
     '!packages/platform/src/read-models/catalogue.ts',
@@ -75,9 +99,9 @@ export default {
     // Type tests (`expectTypeOf`): tsc checks them, nothing runs them, so every mutant would survive.
     '!**/*.test-d.ts',
   ],
-  // An allowlist: every root entry is left out except the platform, importers and types packages and the root configs
-  // they build with. The importers' tests stay in: its mapper tests read the recorded stores under them. Workspace
-  // dependencies resolve through the node_modules links Stryker adds to the sandbox.
+  // An allowlist: every root entry is left out except the platform, importers, types and Stripe packages, the admin and
+  // the root configs they build with. The importers' tests stay in: its mapper tests read the recorded stores under them.
+  // Workspace dependencies resolve through the node_modules links Stryker adds to the sandbox.
   ignorePatterns: [
     '/*',
     '!/package.json',
@@ -93,6 +117,16 @@ export default {
     '/packages/importers/dist',
     '!/packages/types',
     '/packages/types/dist',
+    '!/packages/adapters',
+    '/packages/adapters/*',
+    '!/packages/adapters/payments',
+    '/packages/adapters/payments/*',
+    '!/packages/adapters/payments/stripe',
+    '/packages/adapters/payments/stripe/dist',
+    '!/apps',
+    '/apps/*',
+    '!/apps/admin',
+    '/apps/admin/dist',
     '**/CLAUDE.md',
   ],
   disableTypeChecks: 'packages/platform/src/{services,repositories,adapters/promotions}/**/*.ts',

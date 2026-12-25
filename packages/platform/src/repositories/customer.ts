@@ -1,4 +1,17 @@
-import { and, asc, eq, gt, gte, isNotNull, like, lt, notExists, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  like,
+  lt,
+  notExists,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import type { Customer, CustomerAddress, Role } from '@nymbalhq/types'
 import {
   postgresDb,
@@ -95,7 +108,12 @@ function sqliteUnconfirmedDue(db: SqliteClient, w: UnconfirmedWindow): SQL {
     lt(c.updatedAt, w.before.toISOString()),
     notExists(db.select(one).from(orders).where(eq(orders.customerId, c.id))),
     ...[emailVerificationTokens, passwordResetTokens].map((t) =>
-      notExists(db.select(one).from(t).where(and(eq(t.customerId, c.id), gt(t.expiresAt, now)))),
+      notExists(
+        db
+          .select(one)
+          .from(t)
+          .where(and(eq(t.customerId, c.id), gt(t.expiresAt, now))),
+      ),
     ),
   )!
 }
@@ -108,7 +126,12 @@ function postgresUnconfirmedDue(db: PostgresClient, w: UnconfirmedWindow): SQL {
     lt(c.updatedAt, w.before),
     notExists(db.select(one).from(orders).where(eq(orders.customerId, c.id))),
     ...[emailVerificationTokens, passwordResetTokens].map((t) =>
-      notExists(db.select(one).from(t).where(and(eq(t.customerId, c.id), gt(t.expiresAt, w.now)))),
+      notExists(
+        db
+          .select(one)
+          .from(t)
+          .where(and(eq(t.customerId, c.id), gt(t.expiresAt, w.now))),
+      ),
     ),
   )!
 }

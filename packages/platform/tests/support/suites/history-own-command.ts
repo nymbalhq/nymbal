@@ -271,8 +271,7 @@ export function historyOwnCommandSuite(dialect: Dialect, options: HistoryOwnComm
         const id = randomUUID()
         const at = new Date().toISOString()
         await writeRaw(
-          k.dialect,
-          k.target,
+          k,
           `INSERT INTO events (id, type, envelope, correlation_id, subject_type, subject_id, created_at, delivered_at, command_id)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
           [

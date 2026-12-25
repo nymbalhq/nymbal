@@ -41,8 +41,10 @@ for a plain SMTP relay. The command refuses a provider the slot already has and 
 
 The other slots have no starting point. An ai adapter is not yet a copy source, and a new document
 store, event bus or media store is kernel work (the kernel pins its primitives, and their contract runs need Postgres,
-Redis or MinIO): open an issue first. Reviews, analytics and tax have built-in providers only. For these, bring your
-own package with `--from` (below).
+Redis or MinIO): open an issue first. Reviews, analytics, tax and notifications have built-in providers only. For
+these, bring your own package with `--from` (below). A notifications adapter answers every `notify` with
+`{ delivered, retryable }` and never rejects, never answers both, and its `healthCheck` sends nothing to the channel
+(`runNotificationsContract`); the kernel keeps the record, the retries and who is told once.
 
 Then install, and run what the copy brought:
 

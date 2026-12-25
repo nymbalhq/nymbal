@@ -14,6 +14,9 @@ export default defineConfig({
     // One worker, as Stryker's runner sets it: each of its runners is a process of its own, and their number is the
     // cap (`concurrency` in stryker.integration.config.mjs).
     maxWorkers: 1,
+    // The files a mutant's tests are in share that worker's process and its loaded kernel, not a new one each.
+    isolate: false,
+    fsModuleCache: false,
     // A fixed fast-check seed, so a property test kills the same mutants on every run.
     setupFiles: ['vitest.stryker.setup.ts'],
     include: [
@@ -31,6 +34,7 @@ export default defineConfig({
       'packages/platform/tests/integration/event-retention*.test.ts',
       'packages/platform/tests/integration/review*.test.ts',
       'packages/platform/tests/integration/product-ratings*.test.ts',
+      'packages/platform/tests/integration/import-copy*.test.ts',
       'packages/platform/tests/integration/proposals*.test.ts',
       'packages/platform/tests/integration/stuck-proposals*.test.ts',
       'packages/platform/tests/integration/import-removal-*.test.ts',
@@ -51,6 +55,7 @@ export default defineConfig({
       // The content role: its runs reach the proposal service's withhold and the repository's proposer and tool filters.
       'packages/platform/tests/integration/content-role*.test.ts',
       'packages/platform/src/roles/content.test.ts',
+      'packages/platform/src/roles/category-content.test.ts',
       // The assistant's boundary: what its loop and the tool surface refuse, mask and keep for a person. The golden set's
       // own runs are left out (27 questions per test, a full run per mutant it reaches).
       'packages/platform/tests/integration/assistant-safety.test.ts',
@@ -70,6 +75,20 @@ export default defineConfig({
       'packages/platform/tests/integration/categories-all.test.ts',
       'packages/platform/tests/integration/warm-up-derived.test.ts',
       'packages/platform/src/read-models/*.test.ts',
+      // The notifier's record and claims, the heartbeat's runs the morning brief reads, and the report its screen reads.
+      'packages/platform/tests/integration/notifier-*.test.ts',
+      'packages/platform/tests/integration/notification*.test.ts',
+      'packages/platform/tests/integration/operator-health-*.test.ts',
+      'packages/platform/tests/integration/heartbeat-records*.test.ts',
+      'packages/platform/tests/integration/heartbeat-report*.test.ts',
+      // Incoming webhooks, and the agent checkout.
+      'packages/platform/tests/integration/inbound-webhooks.test.ts',
+      'packages/platform/tests/integration/stripe-webhook-contract.test.ts',
+      'packages/platform/tests/integration/webhook-*.test.ts',
+      'packages/platform/tests/integration/provider-refund-outcomes.test.ts',
+      'packages/platform/tests/integration/shipping-tracking*.test.ts',
+      'packages/platform/tests/integration/acp-*.test.ts',
+      'packages/platform/src/agents/acp/*.test.ts',
     ],
     testTimeout: 30000,
   },

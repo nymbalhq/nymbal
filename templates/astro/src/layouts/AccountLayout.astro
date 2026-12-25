@@ -52,7 +52,7 @@ const { title } = Astro.props
 
     if (!state.isAuthenticated) {
       const redirect = encodeURIComponent(window.location.pathname + window.location.search)
-      window.location.href = `/account/login?redirect=${redirect}`
+      window.location.replace(`/account/login?redirect=${redirect}`)
       return
     }
 
@@ -67,7 +67,8 @@ const { title } = Astro.props
   if (logoutBtn) {
     logoutBtn.addEventListener('click', async () => {
       await client.auth.logout()
-      window.location.href = '/account/login'
+      // `replace`: Back must not bring a signed-in page back.
+      window.location.replace('/account/login')
     })
   }
 </script>

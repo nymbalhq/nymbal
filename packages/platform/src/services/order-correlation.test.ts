@@ -5,7 +5,8 @@ import { currentCorrelationId, runWithCorrelation } from '../events/correlation.
 import { inOrderScope } from './order-correlation.js'
 
 // inOrderScope reads only the order's metadata, so the rest of the order is left out.
-const orderWith = (metadata: Record<string, unknown> | undefined) => ({ metadata }) as unknown as Order
+const orderWith = (metadata: Record<string, unknown> | undefined) =>
+  ({ metadata }) as unknown as Order
 
 const CALLER = 'http:caller'
 
@@ -14,7 +15,10 @@ describe('inOrderScope', () => {
     fc.assert(
       fc.property(fc.stringMatching(/^[A-Za-z0-9._:-]{1,128}$/), fc.integer(), (id, result) => {
         const seen = runWithCorrelation(CALLER, () =>
-          inOrderScope(orderWith({ correlationId: id }), () => ({ id: currentCorrelationId(), result })),
+          inOrderScope(orderWith({ correlationId: id }), () => ({
+            id: currentCorrelationId(),
+            result,
+          })),
         )
         expect(seen).toEqual({ id, result })
       }),
@@ -30,7 +34,9 @@ describe('inOrderScope', () => {
       orderWith({ correlationId: null }),
     ]
     for (const order of orders) {
-      expect(runWithCorrelation(CALLER, () => inOrderScope(order, () => currentCorrelationId()))).toBe(CALLER)
+      expect(
+        runWithCorrelation(CALLER, () => inOrderScope(order, () => currentCorrelationId())),
+      ).toBe(CALLER)
       expect(inOrderScope(order, () => currentCorrelationId())).toBeUndefined()
     }
   })

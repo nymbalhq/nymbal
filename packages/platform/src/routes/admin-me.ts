@@ -7,10 +7,7 @@ export interface RegisterAdminMeRouteDeps {
   config: NymbalConfig
 }
 
-export function registerAdminMeRoute(
-  adapter: HttpAdapter,
-  deps: RegisterAdminMeRouteDeps,
-): void {
+export function registerAdminMeRoute(adapter: HttpAdapter, deps: RegisterAdminMeRouteDeps): void {
   const { config } = deps
 
   adapter.registerRoute(

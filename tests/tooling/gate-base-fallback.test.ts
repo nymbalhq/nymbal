@@ -24,7 +24,7 @@ const FILES = {
   'package.json': GATE_PACKAGE_JSON,
   'stryker.config.mjs': "export default { mutate: ['src/**/*.ts'] }\n",
   'packages/platform/package.json': JSON.stringify({ name: '@nymbalhq/platform' }),
-  'src/a.ts': 'export const a = 1\n',
+  'src/a.ts': 'export const a = 1;\n',
   'src/b.ts': 'export const b = 1\n',
   // A test file with no relational or property assertion: the census trend fails it whenever it is judged.
   'tests/weak.test.ts':
@@ -34,7 +34,7 @@ const FILES = {
 /** A scratch repo whose HEAD is a child of the base commit, changing one source file. */
 function childRepo(): Scratch {
   const repo = scratchRepo(FILES)
-  write(repo.root, 'src/a.ts', 'export const a = 2\n')
+  write(repo.root, 'src/a.ts', 'export const a = 2;\n')
   git(repo.root, 'commit', '-q', '-am', 'head')
   return repo
 }

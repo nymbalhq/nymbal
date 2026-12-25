@@ -1,6 +1,6 @@
-import { performance } from 'node:perf_hooks'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import type { EmailAdapter } from '@nymbalhq/types'
+import { settlesWithin } from '../../src/tests/settles-within.js'
+import { timersDuring } from '../../src/tests/timers.js'
 import { createKernel } from '../support/kernel.js'
 import {
   delivered,
@@ -25,52 +25,24 @@ import {
   signedUp,
 } from '../support/verification.js'
 
-// Forgot, resend and register under `required` on SQLite, over HTTP, with a mail adapter that answers each send 300 ms
-// after it is asked: the answer time of a route does not depend on the address. Five runs per class, each run a fresh
-// address of its class so every class that mails does mail, compared by median with the route's baseline class.
-// The adapter is slowed only for the measured requests; the setup's own mails go at once. This file slows it itself,
-// so what it measures does not rest on the shared mail capture.
+// Forgot, resend and register under `required` on SQLite, over HTTP: how long a route takes does not depend on the
+// address, because no answer waits on a mail. Each class of address is asked while every send is held at the adapter,
+// so an answer that includes its send never comes, and the timers set until the answer show any shorter wait. That a sign-up hashes once whatever the address
+// is counted in auth-service.sign-up-timing.test.ts.
 
-const SEND_MS = 300
-const RUNS = 5
-/** Half the send: a class whose answer includes its send is over it, whatever the machine's noise. */
-const SPREAD_MS = 150
+/** Spent only by a request that waits on the held send. */
+const ANSWER_BOUND_MS = 20_000
 
 let s: PasswordStore
-/** How long each send takes before the captured adapter is asked: 0 during setup, SEND_MS while measuring. */
-let sendMs = 0
-
-/** The store's mail adapter, each send answering `sendMs` after it is asked. */
-function slowed(email: EmailAdapter): EmailAdapter {
-  return {
-    ...email,
-    async sendTransactional(message) {
-      if (sendMs > 0) await new Promise((resolve) => setTimeout(resolve, sendMs))
-      return email.sendTransactional(message)
-    },
-  }
-}
 
 beforeAll(async () => {
-  s = await openVerificationStore(
-    (opts) => {
-      const email = opts.appOptions?.adapters?.email
-      if (email === undefined) throw new Error('the verification store opens with a mail adapter')
-      return createKernel({
-        dialect: 'sqlite',
-        ...opts,
-        appOptions: {
-          ...opts.appOptions,
-          adapters: { ...opts.appOptions?.adapters, email: slowed(email) },
-        },
-      })
-    },
-    { verification: 'required' },
-  )
+  s = await openVerificationStore((opts) => createKernel({ dialect: 'sqlite', ...opts }), {
+    verification: 'required',
+  })
 }, 60_000)
 
 afterEach(async () => {
-  sendMs = 0
+  s.mail.hold.release()
   await settled(s)
 })
 
@@ -78,111 +50,105 @@ afterAll(async () => {
   await s?.close()
 })
 
-interface Timed {
-  ms: number
-  answer: Answer
+interface Asked {
+  status: number | 'waited on its mail'
+  body?: Answer['body']
+  /** Mails sent to the address before the answer, and once the sends were let go. */
+  mails: [atAnswer: number, afterRelease: number]
+  /** The delays under the bound that a timer was set for before the answer: a wait some classes might not have. */
+  waits: number[]
 }
 
-async function timed(request: () => Promise<Answer>): Promise<Timed> {
-  const start = performance.now()
-  const answer = await request()
-  return { ms: performance.now() - start, answer }
-}
-
-const median = (samples: Timed[]): number => {
-  const sorted = samples.map((t) => t.ms).sort((a, b) => a - b)
-  return sorted[Math.floor(sorted.length / 2)]!
-}
-
-/**
- * Runs each class's request once per run, the classes interleaved so the machine's noise falls on all alike, with the
- * adapter slowed; every class's addresses are made beforehand by `setup`.
- */
-async function measure(
-  classes: Record<string, Array<() => Promise<Answer>>>,
-): Promise<Record<string, Timed[]>> {
-  const names = Object.keys(classes)
-  const out: Record<string, Timed[]> = Object.fromEntries(names.map((n) => [n, []]))
-  sendMs = SEND_MS
-  for (let run = 0; run < RUNS; run += 1) {
-    for (const name of names) out[name]!.push(await timed(classes[name]![run]!))
+/** One request for `email` with every send held, then the sends let go. */
+async function askedWhileHeld(
+  request: (email: string) => Promise<Answer>,
+  email: string,
+): Promise<Asked> {
+  const mailsTo = () => s.mail.sent.filter((m) => m.to === email).length
+  const before = mailsTo()
+  s.mail.hold.hold()
+  let pending!: Promise<Answer>
+  const { result: settlement, delays } = await timersDuring(() => {
+    pending = request(email)
+    return settlesWithin(pending, ANSWER_BOUND_MS)
+  })
+  const atAnswer = mailsTo() - before
+  s.mail.hold.release()
+  const answer = await pending
+  await settled(s)
+  return {
+    ...(settlement === 'pending'
+      ? { status: 'waited on its mail' as const }
+      : { status: answer.status, body: answer.body }),
+    mails: [atAnswer, mailsTo() - before],
+    waits: delays.filter((ms) => ms < ANSWER_BOUND_MS),
   }
-  return out
 }
 
-function label(medians: Record<string, number>): string {
-  return Object.entries(medians)
-    .map(([name, ms]) => `${name} ${ms.toFixed(0)} ms`)
-    .join(', ')
-}
-
-/** One address of a class per run, made one after another. */
-async function runs<T>(make: (run: number) => Promise<T>): Promise<T[]> {
-  const out: T[] = []
-  for (let run = 0; run < RUNS; run += 1) out.push(await make(run))
-  return out
+async function pendingWithOldLink(tag: string): Promise<string> {
+  const who = await signedUp(s, tag)
+  await setLinkCreatedAt(s, who.customerId, new Date(Date.now() - REISSUE_MS))
+  return who.email
 }
 
 describe('AC-7: the answer time of forgot, resend and register does not tell an address’s account', () => {
-  // Defect: an answer includes the 300 ms send (known ≈ 302 ms against unknown ≈ 0 ms before the change).
-  it('AC-7: forgot: with each send taking 300 ms, the median answer for a known address and for one with a live link is each within 150 ms of an unknown address’s, and every answer is 202 with the one body', async () => {
-    const known = await runs((run) => seeded(s, `ac7-known-${run}`))
-    const linked = await runs((run) => seeded(s, `ac7-linked-${run}`))
-    for (const who of linked) expect((await forgot(s, who.email)).status).toBe(202)
+  // Defect: a known address's answer includes its send.
+  it('AC-7: forgot: with every send held, an unknown address, a known one and one with a live link each get 202 with the one body, and only the known one is mailed, after its answer', async () => {
+    const known = await seeded(s, 'ac7-known')
+    const linked = await seeded(s, 'ac7-linked')
+    expect((await forgot(s, linked.email)).status).toBe(202)
     await delivered(s)
+    const ask = (email: string) => askedWhileHeld((to) => forgot(s, to), email)
 
-    const times = await measure({
-      unknown: known.map(() => () => forgot(s, newAddress('ac7-nobody'))),
-      known: known.map((who) => () => forgot(s, who.email)),
-      'live link': linked.map((who) => () => forgot(s, who.email)),
+    const got = {
+      unknown: await ask(newAddress('ac7-nobody')),
+      known: await ask(known.email),
+      linked: await ask(linked.email),
+    }
+
+    const answer = { status: 202, body: SAME_ANSWER, waits: [] }
+    expect(got).toEqual({
+      unknown: { ...answer, mails: [0, 0] },
+      known: { ...answer, mails: [0, 1] },
+      linked: { ...answer, mails: [0, 0] },
     })
-
-    const medians = Object.fromEntries(Object.entries(times).map(([n, t]) => [n, median(t)]))
-    expect(medians['known']! - medians['unknown']!, label(medians)).toBeLessThan(SPREAD_MS)
-    expect(medians['live link']! - medians['unknown']!, label(medians)).toBeLessThan(SPREAD_MS)
-    const answers = Object.values(times).flatMap((t) => t.map((x) => x.answer))
-    expect(answers.map((a) => [a.status, a.body])).toEqual(answers.map(() => [202, SAME_ANSWER]))
-  }, 120_000)
+  }, 90_000)
 
   // Defect: the resend for a pending address answers after its verification mail is sent.
-  it('AC-7: resend: with each send taking 300 ms, the median answer for a confirmed address and for a pending one whose link is 15 minutes old is each within 150 ms of an unknown address’s, and every answer is 202 with the one body', async () => {
-    const sure = await runs((run) => confirmed(s, `ac7-confirmed-${run}`))
-    const pending = await runs((run) => signedUp(s, `ac7-pending-${run}`))
-    const aged = new Date(Date.now() - REISSUE_MS)
-    for (const who of pending) await setLinkCreatedAt(s, who.customerId, aged)
+  it('AC-7: resend: with every send held, an unknown address, a confirmed one and a pending one whose link is 15 minutes old each get 202 with the one body, and only the pending one is mailed, after its answer', async () => {
+    const sure = await confirmed(s, 'ac7-confirmed')
+    const pending = await pendingWithOldLink('ac7-pending')
+    const ask = (email: string) => askedWhileHeld((to) => resend(s, to), email)
 
-    const times = await measure({
-      unknown: sure.map(() => () => resend(s, newAddress('ac7-nobody'))),
-      confirmed: sure.map((who) => () => resend(s, who.email)),
-      pending: pending.map((who) => () => resend(s, who.email)),
+    const got = {
+      unknown: await ask(newAddress('ac7-nobody')),
+      confirmed: await ask(sure.email),
+      pending: await ask(pending),
+    }
+
+    const answer = { status: 202, body: RESEND_ANSWER, waits: [] }
+    expect(got).toEqual({
+      unknown: { ...answer, mails: [0, 0] },
+      confirmed: { ...answer, mails: [0, 0] },
+      pending: { ...answer, mails: [0, 1] },
     })
-
-    const medians = Object.fromEntries(Object.entries(times).map(([n, t]) => [n, median(t)]))
-    expect(medians['confirmed']! - medians['unknown']!, label(medians)).toBeLessThan(SPREAD_MS)
-    expect(medians['pending']! - medians['unknown']!, label(medians)).toBeLessThan(SPREAD_MS)
-    const answers = Object.values(times).flatMap((t) => t.map((x) => x.answer))
-    expect(answers.map((a) => [a.status, a.body])).toEqual(answers.map(() => [202, RESEND_ANSWER]))
-  }, 120_000)
+  }, 90_000)
 
   // Defect: one class's mail is awaited and another's is not (a new address's link deferred, the account-exists
   // notice still sent before the answer), so the time tells a taken address.
-  it('AC-7: register under required: with each send taking 300 ms, the median answer for a pending address (link 15 minutes old) and for a confirmed one is each within 150 ms of a new address’s, and every answer is 202 with the one body', async () => {
-    const pending = await runs((run) => signedUp(s, `ac7-reg-pending-${run}`))
-    const aged = new Date(Date.now() - REISSUE_MS)
-    for (const who of pending) await setLinkCreatedAt(s, who.customerId, aged)
-    const sure = await runs((run) => confirmed(s, `ac7-reg-confirmed-${run}`))
-    const body = (email: string) => ({ email, password: newPassword('ac7') })
+  it('AC-7: register under required: with every send held, a new address, a pending one (link 15 minutes old) and a confirmed one each get 202 with the one body, and each is mailed once, after its answer', async () => {
+    const pending = await pendingWithOldLink('ac7-reg-pending')
+    const sure = await confirmed(s, 'ac7-reg-confirmed')
+    const ask = (email: string) =>
+      askedWhileHeld((to) => register(s, { email: to, password: newPassword('ac7') }), email)
 
-    const times = await measure({
-      new: pending.map(() => () => register(s, body(newAddress('ac7-new')))),
-      pending: pending.map((who) => () => register(s, body(who.email))),
-      confirmed: sure.map((who) => () => register(s, body(who.email))),
-    })
+    const got = {
+      new: await ask(newAddress('ac7-new')),
+      pending: await ask(pending),
+      confirmed: await ask(sure.email),
+    }
 
-    const medians = Object.fromEntries(Object.entries(times).map(([n, t]) => [n, median(t)]))
-    expect(medians['pending']! - medians['new']!, label(medians)).toBeLessThan(SPREAD_MS)
-    expect(medians['confirmed']! - medians['new']!, label(medians)).toBeLessThan(SPREAD_MS)
-    const answers = Object.values(times).flatMap((t) => t.map((x) => x.answer))
-    expect(answers.map((a) => [a.status, a.body])).toEqual(answers.map(() => [202, SENT]))
-  }, 120_000)
+    const each = { status: 202, body: SENT, mails: [0, 1], waits: [] }
+    expect(got).toEqual({ new: each, pending: each, confirmed: each })
+  }, 90_000)
 })

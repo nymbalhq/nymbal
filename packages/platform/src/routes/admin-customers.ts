@@ -9,6 +9,10 @@ import { requireRole } from './role-middleware.js'
 import { answerAsOf, answerHistory, atOf } from '../history/http.js'
 import type { HistoryReader, HistorySubject } from '../history/read.js'
 
+/** The customers list's page: its size when none is asked for, and the most it answers. */
+export const CUSTOMERS_PAGE = 50
+export const CUSTOMERS_PAGE_MAX = 200
+
 export type NoteEntry = CustomerNote
 
 export interface CustomerStats {
@@ -67,7 +71,9 @@ export function registerAdminCustomersRoutes(
         const limitRaw = Array.isArray(q.limit) ? q.limit[0] : q.limit
         const offsetRaw = Array.isArray(q.offset) ? q.offset[0] : q.offset
 
-        const limit = limitRaw ? Math.min(parseInt(limitRaw, 10) || 50, 200) : 50
+        const limit = limitRaw
+          ? Math.min(parseInt(limitRaw, 10) || CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX)
+          : CUSTOMERS_PAGE
         const offset = offsetRaw ? parseInt(offsetRaw, 10) || 0 : 0
 
         // Every shopper account, ordered or not; staff accounts share the table and are not customers.

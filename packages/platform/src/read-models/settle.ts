@@ -38,10 +38,14 @@ export async function settle(
     const kept = new Set(next.puts.map(idOf))
     const dropped = [...written.values()].filter((k) => !kept.has(idOf(k)))
     if (next.puts.length === 0 && dropped.length === 0 && next.deletes === undefined) return
-    if (round > SETTLE_ROUNDS) throw new Error(`${what} did not settle in ${SETTLE_ROUNDS} rounds`)
     const deletes = [...((await next.deletes?.()) ?? []), ...dropped].filter(
       (k) => !kept.has(idOf(k)),
     )
+    if (round > SETTLE_ROUNDS) {
+      // The retry starts afresh: it cannot know what these rounds wrote, and builds nothing when the entity is gone.
+      for (const k of deletes) await documentStore.delete(k.collection, k.key)
+      throw new Error(`${what} did not settle in ${SETTLE_ROUNDS} rounds`)
+    }
     for (const w of next.puts) {
       await documentStore.put(w.collection, w.key, w.doc)
       written.set(idOf(w), { collection: w.collection, key: w.key })

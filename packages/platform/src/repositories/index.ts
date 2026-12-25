@@ -56,6 +56,8 @@ import { createProposalRepository, type ProposalRepository } from './proposal.js
 import { createPromotionRepository, type PromotionRepository } from './promotion.js'
 import { createReportRollupRepository, type ReportRollupRepository } from './report-rollup.js'
 import { createInsightRepository, type InsightRepository } from './insight.js'
+import { createNotificationRepository, type NotificationRepository } from './notification.js'
+import { createHeartbeatRunRepository, type HeartbeatRunRepository } from './heartbeat-run.js'
 
 export * from './product.js'
 export * from './variant.js'
@@ -84,6 +86,8 @@ export * from './proposal.js'
 export * from './promotion.js'
 export * from './report-rollup.js'
 export * from './insight.js'
+export * from './notification.js'
+export * from './heartbeat-run.js'
 export * from './page.js'
 
 export interface Repositories {
@@ -116,6 +120,8 @@ export interface Repositories {
   promotion: PromotionRepository
   reportRollup: ReportRollupRepository
   insight: InsightRepository
+  notification: NotificationRepository
+  heartbeatRun: HeartbeatRunRepository
 }
 
 export function buildRepositories(
@@ -153,5 +159,7 @@ export function buildRepositories(
     promotion: createPromotionRepository(commandStore),
     reportRollup: createReportRollupRepository(commandStore),
     insight: createInsightRepository(commandStore),
+    notification: createNotificationRepository(commandStore),
+    heartbeatRun: createHeartbeatRunRepository(commandStore),
   }
 }

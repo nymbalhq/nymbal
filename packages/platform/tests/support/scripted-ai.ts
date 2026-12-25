@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   ChatOptions,
   ChatResult,
+  ChatStopReason,
   ChatStreamEvent,
   ChatToolCall,
 } from '@nymbalhq/types'
@@ -22,6 +23,11 @@ export interface ScriptedRequest {
 export interface ScriptedReply {
   text?: string
   calls?: Array<{ name: string; args: Record<string, unknown> }>
+  /**
+   * Why the reply ended (`refusal`: the provider declined); `tool_use` when it has calls and `end` when it has none,
+   * if not given.
+   */
+  stopReason?: ChatStopReason | 'refusal'
 }
 
 export interface ScriptedAi {
@@ -49,7 +55,8 @@ export function scriptedAi(script: (request: ScriptedRequest) => ScriptedReply):
     }))
     return {
       text: reply.text ?? '',
-      stopReason: toolCalls.length > 0 ? 'tool_use' : 'end',
+      stopReason: (reply.stopReason ??
+        (toolCalls.length > 0 ? 'tool_use' : 'end')) as ChatStopReason,
       usage,
       model: 'scripted',
       toolCalls,

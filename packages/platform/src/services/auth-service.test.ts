@@ -607,7 +607,11 @@ const refreshes = (auth: Awaited<ReturnType<typeof setup>>['auth'], token: strin
     () => true,
     () => false,
   )
-const signsIn = (auth: Awaited<ReturnType<typeof setup>>['auth'], email: string, password: string) =>
+const signsIn = (
+  auth: Awaited<ReturnType<typeof setup>>['auth'],
+  email: string,
+  password: string,
+) =>
   auth.login(email, password).then(
     () => true,
     () => false,
@@ -701,15 +705,17 @@ describe('AuthService: password reset and change', () => {
     expect(await signsIn(auth, 'reset@test.com', 'oldpassword1')).toBe(false)
     expect(await signsIn(auth, 'reset@test.com', 'newpassword1')).toBe(true)
     await relay.drain()
-    expect(updated.map((p) => [p.customerId, p.customer.id])).toEqual([
-      [customer.id, customer.id],
-    ])
+    expect(updated.map((p) => [p.customerId, p.customer.id])).toEqual([[customer.id, customer.id]])
     const now = new Date()
     expect(
-      await commandStore.read((tx) => repos.passwordResetToken.findLiveForCustomer(tx, customer.id, now)),
+      await commandStore.read((tx) =>
+        repos.passwordResetToken.findLiveForCustomer(tx, customer.id, now),
+      ),
     ).toBeNull()
     expect(
-      await commandStore.read((tx) => repos.passwordResetToken.findLiveForCustomer(tx, imported.id, now)),
+      await commandStore.read((tx) =>
+        repos.passwordResetToken.findLiveForCustomer(tx, imported.id, now),
+      ),
     ).not.toBeNull()
     for (const used of [token, spare]) {
       await expect(auth.resetPassword(used, 'thirdpassword')).rejects.toMatchObject(LINK_INVALID)
@@ -895,7 +901,12 @@ async function confirmedAccount(ctx: Ctx, email: string, password = 'password123
 const refusal = (attempt: Promise<unknown>) =>
   attempt.then(
     () => null,
-    (e: AuthError) => ({ kind: e.constructor.name, status: e.status, code: e.code, message: e.message }),
+    (e: AuthError) => ({
+      kind: e.constructor.name,
+      status: e.status,
+      code: e.code,
+      message: e.message,
+    }),
   )
 
 const VERIFY_INVALID = {
@@ -914,7 +925,12 @@ const notFound = (id: string) => ({
   message: `Customer not found: ${id}`,
 })
 
-type CreatedPayload = { customerId: string; email: string; customer: { id: string }; verification?: string }
+type CreatedPayload = {
+  customerId: string
+  email: string
+  customer: { id: string }
+  verification?: string
+}
 type UpdatedPayload = { customerId: string; customer: { id: string } }
 type RequestedPayload = { customerId: string; reissue: string }
 
@@ -972,9 +988,9 @@ describe('AuthService: sign-up verification', () => {
         ),
       ),
     ).rejects.toThrow(ValidationError)
-    await expect(
-      ctx.auth.signUp({ email: 'short@test.com', password: '1234567' }),
-    ).rejects.toThrow(ValidationError)
+    await expect(ctx.auth.signUp({ email: 'short@test.com', password: '1234567' })).rejects.toThrow(
+      ValidationError,
+    )
     expect(await stored(ctx, 'not-an-email')).toBeNull()
     expect(await stored(ctx, 'short@test.com')).toBeNull()
     expect(await noted(ctx.commandStore)).toEqual([
@@ -1091,7 +1107,11 @@ describe('AuthService: sign-up verification', () => {
     const right = await refusal(ctx.auth.login('waiting@test.com', 'password123'))
     const wrong = await refusal(ctx.auth.login('waiting@test.com', 'wrongpass1'))
     expect(right).toEqual(wrong)
-    expect(right).toMatchObject({ kind: 'AuthError', status: 401, code: 'auth.invalid_credentials' })
+    expect(right).toMatchObject({
+      kind: 'AuthError',
+      status: 401,
+      code: 'auth.invalid_credentials',
+    })
 
     // A store that never set the policy runs `off`.
     const unset = underPolicy(ctx)

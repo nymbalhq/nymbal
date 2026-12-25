@@ -41,7 +41,8 @@ const two = (n: number) => String(n).padStart(2, '0')
 
 describe('AC-2: nightShift config', () => {
   it('AC-2: without a nightShift block the night is on at 03:00, and a block that sets only one key keeps the other default', () => {
-    const parsed = (more: Record<string, unknown>) => nymbalConfigSchema.parse(configWith(more)).nightShift
+    const parsed = (more: Record<string, unknown>) =>
+      nymbalConfigSchema.parse(configWith(more)).nightShift
 
     expect(parsed({})).toEqual({ enabled: true, at: '03:00', ai: { maxInsightsPerNight: 5 } })
     expect(parsed({ nightShift: { enabled: false } })).toEqual({
@@ -78,7 +79,9 @@ describe('AC-2: nightShift config', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 22 }), fc.integer({ min: 0, max: 59 }), (h, m) => {
         const time = `${two(h)}:${two(m)}`
-        expect(nymbalConfigSchema.parse(configWith({ nightShift: { at: time } })).nightShift).toEqual({
+        expect(
+          nymbalConfigSchema.parse(configWith({ nightShift: { at: time } })).nightShift,
+        ).toEqual({
           enabled: true,
           at: time,
           ai: { maxInsightsPerNight: 5 },
@@ -106,9 +109,12 @@ describe('AC-10: nightShift.ai.maxInsightsPerNight', () => {
   it('AC-10: the cap is 5 when nightShift.ai is absent or empty, and loads as written at 0 and 20', () => {
     const absent = nymbalConfigSchema.parse(configWith({})).nightShift.ai.maxInsightsPerNight
 
-    expect([absent, capOf({}), capOf({ maxInsightsPerNight: 0 }), capOf({ maxInsightsPerNight: 20 })]).toEqual([
-      5, 5, 0, 20,
-    ])
+    expect([
+      absent,
+      capOf({}),
+      capOf({ maxInsightsPerNight: 0 }),
+      capOf({ maxInsightsPerNight: 20 }),
+    ]).toEqual([5, 5, 0, 20])
   })
 
   it('AC-10: property: every whole number from 0 to 20 loads as written, and any whole number outside it or any fraction is refused naming nightShift.ai.maxInsightsPerNight', () => {
@@ -125,7 +131,9 @@ describe('AC-10: nightShift.ai.maxInsightsPerNight', () => {
           fc.double({ min: 0, max: 20, noNaN: true }).filter((x) => !Number.isInteger(x)),
         ),
         (n) => {
-          expect(refusalOf({ ai: { maxInsightsPerNight: n } })).toContain('nightShift.ai.maxInsightsPerNight')
+          expect(refusalOf({ ai: { maxInsightsPerNight: n } })).toContain(
+            'nightShift.ai.maxInsightsPerNight',
+          )
         },
       ),
     )

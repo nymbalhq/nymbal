@@ -7,6 +7,7 @@ import {
   anthropicBlock,
   captureLogs,
   cleanups,
+  describedProduct,
   leaks,
   newSecretsKey,
   openReader,
@@ -32,7 +33,9 @@ describe('a secret shorter than the scrub minimum is refused', () => {
   const scope = cleanups()
   afterEach(() => scope.run())
 
-  async function begin(block: (stub: Awaited<ReturnType<typeof startStub>>) => unknown) {
+  async function begin(
+    commerce: (stub: Awaited<ReturnType<typeof startStub>>) => Record<string, unknown>,
+  ) {
     scope.add(setEnv({ [SECRETS_KEY]: newSecretsKey(), ANTHROPIC_API_KEY: undefined }))
     const stub = await startStub('anthropic')
     scope.add(() => stub.close())
@@ -43,7 +46,7 @@ describe('a secret shorter than the scrub minimum is refused', () => {
     const store = await openStore({
       dialect: 'sqlite',
       target,
-      config: settingsConfig('sqlite', { ai: block(stub) }),
+      config: settingsConfig('sqlite', commerce(stub)),
       logger: logs.logger,
     })
     scope.add(() => store.stop())
@@ -58,7 +61,7 @@ describe('a secret shorter than the scrub minimum is refused', () => {
   it('M1: a 7-character apiKey PUT answers 400 naming ai.apiKey and the minimum, and writes no row and no event; an 8-character one is saved and scrubbed from a 5xx body and the logs', async () => {
     expect(SHORT.length).toBe(SECRET_MIN_LENGTH - 1)
     expect(SHORTEST_ACCEPTED.length).toBe(SECRET_MIN_LENGTH)
-    const { store, admin, raw, logs } = await begin((stub) => anthropicBlock(stub))
+    const { store, admin, raw, logs } = await begin((stub) => ({ ai: anthropicBlock(stub) }))
 
     const refused = await putSetting(admin, 'ai', 'apiKey', SHORT)
     expect(refused.status, JSON.stringify(refused.body)).toBe(400)
@@ -78,12 +81,13 @@ describe('a secret shorter than the scrub minimum is refused', () => {
     expect(rows.map((r) => [r.slot, r.path, r.plain])).toEqual([['ai', 'apiKey', null]])
     expect((await changedEvents(raw)).length).toBe(1)
 
-    store.app.adapters.ai!.complete = async () => {
+    const productId = await describedProduct(admin)
+    store.app.adapters.ai!.chat = async () => {
       throw new AdapterError('provider_failed', `Anthropic refused ${SHORTEST_ACCEPTED}`, {
         context: { slot: 'ai', apiKey: SHORTEST_ACCEPTED },
       })
     }
-    const failed = await admin.call('POST', '/api/admin/products/settings/enhance', {
+    const failed = await admin.call('POST', `/api/admin/products/${productId}/enhance`, {
       field: 'description',
       context: { name: 'Short Key Widget' },
     })
@@ -94,11 +98,13 @@ describe('a secret shorter than the scrub minimum is refused', () => {
     expect(leaks(logs.strings(), SHORT)).toEqual([])
   }, 60_000)
 
-  it('M1: a non-secret field (ai.baseUrl) still takes a one-character value', async () => {
-    const { admin, raw } = await begin(() => ({ provider: 'anthropic', config: {} }))
-    const saved = await putSetting(admin, 'ai', 'baseUrl', 'x')
+  it('M1: a non-secret field (email.smtp.user of Mailgun) still takes a one-character value', async () => {
+    const { admin, raw } = await begin(() => ({
+      email: { provider: 'mailgun', config: { domain: 'mg.shop.test' } },
+    }))
+    const saved = await putSetting(admin, 'email', 'smtp.user', 'x')
     expect(saved.status, JSON.stringify(saved.body)).toBe(200)
     const rows = await storedSettings(raw)
-    expect(rows.map((r) => [r.slot, r.path, r.plain])).toEqual([['ai', 'baseUrl', 'x']])
+    expect(rows.map((r) => [r.slot, r.path, r.plain])).toEqual([['email', 'smtp.user', 'x']])
   }, 60_000)
 })

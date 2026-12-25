@@ -32,9 +32,15 @@ function answers(port: number, host: string): Promise<boolean> {
 }
 
 /**
- * The first port from `preferred` up that is free and not `taken`. A bind probe alone can succeed beside a server
- * holding the port on one loopback address (BSD's SO_REUSEADDR), so a port anything answers on is busy too.
+ * Whether `port` is in use. A bind probe alone can succeed beside a server holding the port on one loopback address
+ * (BSD's SO_REUSEADDR), so a port anything answers on is busy too.
  */
+async function busy(port: number): Promise<boolean> {
+  if (!(await isPortFree(port))) return true
+  return (await answers(port, '127.0.0.1')) || (await answers(port, '::1'))
+}
+
+/** The first port from `preferred` up that is free and not `taken`. */
 export async function freePortFrom(
   preferred: number,
   taken: number[] = [],
@@ -42,18 +48,25 @@ export async function freePortFrom(
 ): Promise<number> {
   for (let candidate = preferred; candidate <= Math.min(preferred + 19, 65535); candidate++) {
     if (taken.includes(candidate)) continue
-    if (!(await isPortFree(candidate))) continue
-    if ((await answers(candidate, '127.0.0.1')) || (await answers(candidate, '::1'))) continue
+    if (await busy(candidate)) continue
     return candidate
   }
   throw new Error(`No free port from ${preferred} to ${preferred + 19}${hint}`)
 }
 
 /**
- * Answers once the storefront answers anything, or throws when it cannot start, exits or never answers. Called as soon
- * as the child is spawned, so its `error` event (a launcher that cannot be run) has a listener.
+ * Starts the storefront through `start` and answers once it answers anything, or throws when it cannot start, exits or
+ * never answers. A port something already answers on is refused before `start`, since that answer would be taken for
+ * the storefront's; the API was configured with this origin, so the storefront cannot move to another port.
  */
-export async function storefrontUp(url: string, child: ChildProcess): Promise<void> {
+export async function storefrontUp(url: string, start: () => ChildProcess): Promise<void> {
+  const port = Number(new URL(url).port)
+  if (await busy(port)) {
+    throw new Error(
+      `Port ${port} was taken by another process before the storefront started: run the command again`,
+    )
+  }
+  const child = start()
   const launch: { error?: Error } = {}
   child.once('error', (err) => {
     launch.error = err

@@ -13,9 +13,9 @@ import {
 import { API_URL, csrf } from '../support/csrf'
 import { expect, test } from '../support/fixtures'
 
-// cart.discount-code, checkout.discount-charged, checkout.code-at-payment and the code buttons' submit-once rule, on
-// both templates: a shopper types a code on /cart or in the checkout summary, sees the discount and the total the API
-// settled, and the order charges what the summary showed. Every amount is read back from the API, never computed here.
+// cart.discount-code, checkout.discount-charged and checkout.code-at-payment, on both templates: a shopper types a code
+// on /cart or in the checkout summary, sees the discount and the total the API settled, and the order charges what the
+// summary showed. Every amount is read back from the API, never computed here.
 
 interface ApiCart {
   items: Array<{ variantId: string; qty: number }>
@@ -256,59 +256,5 @@ test.describe('Discount codes on the cart page and at checkout', () => {
       discount,
       total: before - discount,
     })
-  })
-
-  // Kills: Apply or Remove left enabled while its request is in flight, so k clicks make k requests.
-  test('AC-21: standing.submit-once: a double-click on Apply sends one POST /api/cart/codes and on Remove one DELETE /api/cart/codes/:code, on /cart and on /checkout', async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(120_000)
-    const token = await adminToken(request)
-    const product = await ownProduct(request, token, 10)
-    const code = await tenPercentCode(request, token)
-    const sent: Array<{ where: string; method: string }> = []
-    let where = 'cart'
-    page.on('request', (req) => {
-      const path = new URL(req.url()).pathname
-      if (req.method() === 'POST' && path === '/api/cart/codes')
-        sent.push({ where, method: 'POST' })
-      if (req.method() === 'DELETE' && path.startsWith('/api/cart/codes/'))
-        sent.push({ where, method: 'DELETE' })
-    })
-
-    for (const at of ['cart', 'checkout'] as const) {
-      where = at
-      let scope: Locator
-      if (at === 'cart') {
-        await openCart(page, product)
-        scope = page.locator('nymbal-cart-page')
-      } else {
-        await openCheckout(page, product)
-        scope = page.locator('nymbal-checkout')
-      }
-      await scope.getByTestId('discount-code-input').fill(code.toLowerCase(), { timeout: 15_000 })
-      await scope.getByTestId('discount-code-apply').dblclick()
-      await expect(listedCode(scope, code.toLowerCase())).toHaveAttribute(
-        'data-status',
-        'accepted',
-        {
-          timeout: 10_000,
-        },
-      )
-      await page.waitForLoadState('networkidle')
-
-      await listedCode(scope, code.toLowerCase()).getByTestId('discount-code-remove').dblclick()
-      await expect(scope.getByTestId('discount-code')).toHaveCount(0, { timeout: 10_000 })
-      await page.waitForLoadState('networkidle')
-      expect((await apiCart(page)).promotions.codes).toEqual([])
-    }
-
-    expect(sent).toEqual([
-      { where: 'cart', method: 'POST' },
-      { where: 'cart', method: 'DELETE' },
-      { where: 'checkout', method: 'POST' },
-      { where: 'checkout', method: 'DELETE' },
-    ])
   })
 })

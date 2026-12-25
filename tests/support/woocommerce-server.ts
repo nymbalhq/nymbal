@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url'
 // fetch mock cannot reach. Every product's images are rewritten to images this server serves, `imagesPerProduct` of
 // them, each with bytes and a content type of its own, so a test can tell which source image a stored object came
 // from. Any request without Basic credentials is refused, as WooCommerce does. Every request is logged (method and
-// path). By default customers, orders and reviews are empty and coupons, taxes and shipping zones answer 404; a test
-// that needs them says what they answer. Products and orders are listed as WooCommerce lists them under
-// `modified_after` (their `date_modified_gmt`, none read as long ago), reviews under `after` (`date_created_gmt`); a
-// test changes the source between runs through `source`.
+// path). By default customers, orders and reviews are empty and coupons, taxes, shipping zones and the settings groups
+// answer 404; a test that needs them says what they answer. Orders are served as given, `prices_include_tax` and all.
+// Products and orders are listed as WooCommerce lists them under `modified_after` (their `date_modified_gmt`, none read
+// as long ago), reviews under `after` (`date_created_gmt`); a test changes the source between runs through `source`.
 //
 // `recorded` serves one of the stores recorded under fixtures/recorded/ in place of the fixtures: every answer as
 // WooCommerce gave it (categories, every products page, variations by product id, the settings, system_status, and the
@@ -88,6 +88,17 @@ export interface WooCommerceServerOptions {
   coupons?: ProbeAnswer
   taxes?: ProbeAnswer
   shippingZones?: ProbeAnswer
+  /** `/settings/<group>`: `general`, `products` or `tax`, each `{ body: [{ id, value }, …] }` or a status. */
+  settings?: Partial<Record<SettingsGroup, ProbeAnswer>>
+  /** An API path (`/products/categories`) answered with a 302 to this address. */
+  redirects?: Record<string, string>
+}
+
+export type SettingsGroup = 'general' | 'products' | 'tax'
+
+/** A settings group's answer: one `{ id, value }` per setting, as WooCommerce lists them. */
+export function settingsGroup(values: Record<string, string>): ProbeAnswer {
+  return { body: Object.entries(values).map(([id, value]) => ({ id, value })) }
 }
 
 export interface WooCommerceServer {
@@ -253,6 +264,7 @@ async function startRecordedServer(
     if (path === '/system_status') return recorded('system_status.json', none)
     if (path === '/settings/general') return recorded('settings-general.json', none)
     if (path === '/settings/products') return recorded('settings-products.json', none)
+    if (path === '/settings/tax') return recorded('settings-tax.json', none)
     if (path === '/products/categories') return list(categories)
     if (path === '/products') return list(products)
     const variationsOf = /^\/products\/(\d+)\/variations$/.exec(path)
@@ -377,6 +389,12 @@ export async function startWooCommerceServer(
     }
     const path = u.pathname.slice('/wp-json/wc/v3'.length)
     const page = Number(u.searchParams.get('page') ?? '1')
+    const location = opts.redirects?.[path]
+    if (location !== undefined) {
+      res.writeHead(302, { location })
+      res.end()
+      return
+    }
     const list = (items: unknown[]) => send(res, 200, page === 1 ? items : [], items.length)
     const after = (param: string, field: string, items: Array<Record<string, unknown>>) => {
       const since = u.searchParams.get(param)
@@ -394,6 +412,8 @@ export async function startWooCommerceServer(
     if (path === '/coupons') return probe(res, opts.coupons)
     if (path === '/taxes') return probe(res, opts.taxes)
     if (path === '/shipping/zones') return probe(res, opts.shippingZones)
+    const settings = /^\/settings\/(general|products|tax)$/.exec(path)
+    if (settings) return probe(res, opts.settings?.[settings[1] as SettingsGroup])
     return send(res, 404, { code: 'rest_no_route' })
   }
 

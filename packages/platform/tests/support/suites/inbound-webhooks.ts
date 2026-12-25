@@ -197,7 +197,7 @@ export function inboundWebhooksSuite(
       const seeded = await seedVariant(k, 3)
       const started = await checkoutOf(k, seeded, 1)
       const eventId = `evt_${randomUUID()}`
-      await insertRecord(k.dialect, k.target, WEBHOOK_HANDLER, eventId)
+      await insertRecord(k, WEBHOOK_HANDLER, eventId)
       const seqBefore = await maxSeq(raw)
 
       const answer = await deliverCapture(served.baseUrl, started, { eventId })
@@ -373,9 +373,9 @@ export function inboundWebhooksSuite(
           fc.asyncProperty(
             fc.integer({ min: 2, max: 5 }),
             fc.integer({ min: 1, max: 3 }),
-            fc.uuid(),
-            async (times, n, id) => {
-              const body = sampleBody(`dlv_${id}`, n)
+            async (times, n) => {
+              // Not drawn: a seeded run would draw one test's id again in the next.
+              const body = sampleBody(`dlv_${randomUUID()}`, n)
               const delivery = signedDelivery(body)
               const before = await counts()
 

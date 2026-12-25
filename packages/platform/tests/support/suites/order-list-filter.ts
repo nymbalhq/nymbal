@@ -323,7 +323,9 @@ export function orderListFilterSuite(
           await write(drafts)
           for (const [filter, page] of checks) {
             const expected = reference(written, filter)
-            const listed = await k.store.read((tx) => k.repos.order.list(tx, { ...filter, ...page }))
+            const listed = await k.store.read((tx) =>
+              k.repos.order.list(tx, { ...filter, ...page }),
+            )
             expect(
               listed.map((o) => o.id),
               label(filter, page),
@@ -563,10 +565,10 @@ export function orderListFilterSuite(
         refundedMinor: Math.round(captured * share),
       }))
 
-    const batch = fc.array(
-      fc.record({ status: fc.constantFrom(...FULFILMENT), money: moneyArb }),
-      { minLength: 1, maxLength: 10 },
-    )
+    const batch = fc.array(fc.record({ status: fc.constantFrom(...FULFILMENT), money: moneyArb }), {
+      minLength: 1,
+      maxLength: 10,
+    })
 
     // Defect: the payment filter is ignored, mirrors paymentState wrongly at a boundary, leaves out meta.total, or does
     // not narrow beside status.

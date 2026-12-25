@@ -759,7 +759,9 @@ export function runAiContract(
                 // the key and the conversation it echoes.
                 const said = `${provider} answered ${status}`
                 expect(message.slice(0, said.length)).toBe(said)
-                expect(message.length).toBeLessThanOrEqual(`${said}: `.length + PROVIDER_MESSAGE_CAP)
+                expect(message.length).toBeLessThanOrEqual(
+                  `${said}: `.length + PROVIDER_MESSAGE_CAP,
+                )
               } else if (mode === 'html:502') {
                 expect(context['status']).toBe(502)
                 expect(message).toBe(`${provider} answered 502`)

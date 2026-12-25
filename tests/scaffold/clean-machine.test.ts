@@ -8,10 +8,10 @@ import {
   realpathSync,
   writeFileSync,
 } from 'node:fs'
-import { createServer } from 'node:net'
 import { join } from 'node:path'
 import semver from 'semver'
 import { describe, expect, it, vi } from 'vitest'
+import { freePort } from '../support/ports'
 
 // AC-11, run by scripts/scaffold-clean.sh (and the CI job scaffold-clean) after it has scaffolded `shop` with
 // `npx create-nymbal-app shop --template <t> --yes` against a local registry, outside the checkout, and started
@@ -359,21 +359,6 @@ function installedPackageNames(root: string): Set<string> {
   }
   visitNodeModules(join(root, 'node_modules'))
   return names
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer()
-    probe.once('error', reject)
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address()
-      probe.close(() =>
-        typeof address === 'object' && address !== null
-          ? resolve(address.port)
-          : reject(new Error('freePort: no address')),
-      )
-    })
-  })
 }
 
 /** Runs a command in the project until it exits, or kills its process group after `timeoutMs`. */

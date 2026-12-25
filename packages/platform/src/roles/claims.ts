@@ -77,7 +77,7 @@ const ENTITIES: Record<string, string> = {
 }
 
 /** An HTML fragment as plain text: tags dropped, entities decoded, whitespace collapsed. */
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return html
     .replace(/<[^>]*>/g, ' ')
     .replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]!)
@@ -170,4 +170,48 @@ export function claimGuard(copy: string, source: ContentSource): { unsupported: 
     }
   }
   return { unsupported: unsupported.sort((a, b) => a.at - b.at).map((u) => u.term) }
+}
+
+/** A run of the characters a domain or an email address is written with. */
+const ADDRESS_RUN = /[\p{L}\p{M}\p{N}.@_%+-]+/gu
+/** What a domain ends in: letters alone, or an internationalised ending in its ASCII form. */
+const DOMAIN_END = /^(?:[\p{L}\p{M}]{2,}|xn--[a-z0-9-]+)$/u
+
+/**
+ * Whether a run is a domain. Its label before the ending has two characters or more, so that abbreviations such as
+ * t.ex. or p.ej. are not read as one, unless a `/` or `@` beside it shows it is an address.
+ */
+function isDomain(run: string, attached: boolean): boolean {
+  const labels = run.split('.')
+  return (
+    labels.length > 1 &&
+    !labels.includes('') &&
+    DOMAIN_END.test(labels.at(-1)!) &&
+    (attached || labels.at(-2)!.length > 1)
+  )
+}
+
+/** The email addresses and domains in `text`, linked or bare, lowercased; a link's path is not read. */
+function addressesIn(text: string): string[] {
+  const lower = text.toLowerCase()
+  return [...lower.matchAll(ADDRESS_RUN)].flatMap(({ 0: found, index }) => {
+    const run = found.replace(/^[.@_%+-]+|[.@_%+-]+$/g, '')
+    const attached =
+      found.includes('@') || lower[index - 1] === '/' || lower[index + found.length] === '/'
+    return run.includes('@') || isDomain(run, attached) ? [run] : []
+  })
+}
+
+/** An address with a leading `www.` removed: the same site either way. */
+const site = (address: string): string => address.replace(/^www\./, '')
+
+/** The email addresses and domains in `copy` that the source does not state; an email address states its domain too. */
+export function contactGuard(copy: string, source: ContentSource): string[] {
+  const held = new Set(
+    addressesIn(sourceText(source)).flatMap((address) => [
+      site(address),
+      site(address.split('@').at(-1)!),
+    ]),
+  )
+  return [...new Set(addressesIn(copy))].filter((address) => !held.has(site(address)))
 }

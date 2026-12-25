@@ -379,4 +379,3 @@ describe('AC-12: two first sign-ins at once', () => {
     expect(rowsAt(o, email)).toEqual([])
   })
 })
-

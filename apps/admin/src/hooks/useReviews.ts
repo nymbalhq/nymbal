@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AdminReview, ReviewModerationStatus } from '@nymbalhq/types'
 import { api, newIdempotencyKey } from '@/lib/api'
+import { urlPath } from '@/lib/url-path'
 
 export type ReviewDecision = 'approved' | 'rejected'
 
@@ -33,7 +34,7 @@ export function useModerateReview() {
       idempotencyKey: string
     }) =>
       api.post<{ ok: true }>(
-        `/api/admin/reviews/${encodeURIComponent(id)}/moderate`,
+        urlPath`/api/admin/reviews/${id}/moderate`,
         { status },
         { idempotencyKey },
       ),

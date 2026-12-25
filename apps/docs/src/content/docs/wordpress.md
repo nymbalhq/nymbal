@@ -14,7 +14,10 @@ In the theme's `<head>`, with the store's API and storefront URLs and the versio
 ```html
 <meta name="nymbal:api-url" content="https://shop.example.com" />
 <meta name="nymbal:store-url" content="https://shop.example.com" />
-<script type="module" src="https://cdn.jsdelivr.net/npm/@nymbalhq/web-components@<version>/dist/kit.js"></script>
+<script
+  type="module"
+  src="https://cdn.jsdelivr.net/npm/@nymbalhq/web-components@<version>/dist/kit.js"
+></script>
 ```
 
 Use an exact version: a range would change your cart's code when a new one is published.

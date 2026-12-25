@@ -7,7 +7,15 @@ import { UCP_PROFILE_PATH } from './profile.js'
 export const FEED_PATH = '/agents/products.json'
 
 /** What no crawler reads: shopper state, the admin and the API. */
-const PRIVATE_PATHS = ['/api/', ADMIN_BASE_PATH, '/account', '/cart', '/checkout', '/order/', '/alerts/']
+const PRIVATE_PATHS = [
+  '/api/',
+  ADMIN_BASE_PATH,
+  '/account',
+  '/cart',
+  '/checkout',
+  '/order/',
+  '/alerts/',
+]
 
 /**
  * `robots.txt`: the named AI crawlers are allowed the store, then everyone else is allowed or kept out by `others`;

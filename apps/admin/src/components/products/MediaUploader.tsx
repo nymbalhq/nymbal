@@ -15,7 +15,9 @@ export function MediaUploader({ media, onChange }: MediaUploaderProps) {
   const [newUrl, setNewUrl] = useState('')
   const [newAlt, setNewAlt] = useState('')
   const [dragOver, setDragOver] = useState(false)
-  const [editingAlt, setEditingAlt] = useState<number | null>(null)
+  // The open alt box, by position and URL: a new copy can move the images under it, and the box stays open only on
+  // the image it was opened for (the URL alone would open both of an image listed twice).
+  const [editingAlt, setEditingAlt] = useState<{ idx: number; url: string } | null>(null)
 
   const addMedia = () => {
     if (!newUrl.trim()) return
@@ -106,7 +108,7 @@ export function MediaUploader({ media, onChange }: MediaUploaderProps) {
 
               {/* Alt text */}
               <div className="border-t border-zinc-100 px-1.5 py-1">
-                {editingAlt === idx ? (
+                {editingAlt?.idx === idx && editingAlt.url === item.url ? (
                   <input
                     autoFocus
                     value={item.altText}
@@ -117,7 +119,7 @@ export function MediaUploader({ media, onChange }: MediaUploaderProps) {
                   />
                 ) : (
                   <button
-                    onClick={() => setEditingAlt(idx)}
+                    onClick={() => setEditingAlt({ idx, url: item.url })}
                     className="w-full text-left text-[10px] text-zinc-400 hover:text-zinc-600 truncate"
                   >
                     {item.altText || 'Add alt text'}

@@ -27,29 +27,22 @@ export const daysBefore = (at: Date, days: number): Date => new Date(at.getTime(
 
 /** Sets a customer's `created_at` and `updated_at`, as a row last written at `updated` would read. */
 export const age = (s: PasswordStore, customerId: string, created: Date, updated: Date = created) =>
-  writeRaw(
-    s.k.dialect,
-    s.k.target,
-    'UPDATE customers SET created_at = ?, updated_at = ? WHERE id = ?',
-    [created.toISOString(), updated.toISOString(), customerId],
-  )
+  writeRaw(s.k, 'UPDATE customers SET created_at = ?, updated_at = ? WHERE id = ?', [
+    created.toISOString(),
+    updated.toISOString(),
+    customerId,
+  ])
 
 /** Deletes a customer's verification rows: an account whose link is long gone. */
 export const dropLinks = (s: PasswordStore, customerId: string) =>
-  writeRaw(s.k.dialect, s.k.target, 'DELETE FROM email_verification_tokens WHERE customer_id = ?', [
-    customerId,
-  ])
+  writeRaw(s.k, 'DELETE FROM email_verification_tokens WHERE customer_id = ?', [customerId])
 
 /** Sets `email_verification` as stored, for a state the policy in force would not make. */
 export const setVerification = (
   s: PasswordStore,
   customerId: string,
   value: 'pending' | 'verified',
-) =>
-  writeRaw(s.k.dialect, s.k.target, 'UPDATE customers SET email_verification = ? WHERE id = ?', [
-    value,
-    customerId,
-  ])
+) => writeRaw(s.k, 'UPDATE customers SET email_verification = ? WHERE id = ?', [value, customerId])
 
 /** A pending account inserted as the `required` sign-up inserts one, last written `days` before now, with no link. */
 export async function agedPending(

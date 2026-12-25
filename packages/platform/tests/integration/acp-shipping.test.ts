@@ -394,4 +394,3 @@ describe('AC-23: a session with an order reports what is being charged', () => {
     expect(validateAcp(CHECKOUT_SESSION, read.body)).toEqual([])
   })
 })
-

@@ -29,7 +29,10 @@ export class RateLimiter {
     }))
   }
 
-  check(ip: string, path: string): { allowed: boolean; action: RateLimitAction; retryAfter?: number } | null {
+  check(
+    ip: string,
+    path: string,
+  ): { allowed: boolean; action: RateLimitAction; retryAfter?: number } | null {
     const rule = this.#rules.find((r) => r.regex.test(path))
     if (!rule) return null
     const key = `${rule.pattern}|${ip}`

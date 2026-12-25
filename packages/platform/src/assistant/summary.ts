@@ -31,7 +31,9 @@ export type ProductSummary = {
   name: string
   status: ProductSnapshot['status']
   type: ProductSnapshot['type']
-  variants: Array<Pick<Variant, 'id' | 'name' | 'sku' | 'priceMinor' | 'stock' | 'status' | 'options'>>
+  variants: Array<
+    Pick<Variant, 'id' | 'name' | 'sku' | 'priceMinor' | 'stock' | 'status' | 'options'>
+  >
 }
 
 /** An order of a list as the assistant's model reads it. */

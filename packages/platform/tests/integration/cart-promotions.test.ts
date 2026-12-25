@@ -476,12 +476,10 @@ describe('AC-13: never a guessed discount on a cart', () => {
       unavailable: true,
     })
     const notified = new Date(Date.now() - 3_600_000).toISOString()
-    await writeRaw(
-      kernel.dialect,
-      kernel.target,
-      'UPDATE carts SET abandoned_notified_at = ? WHERE token = ?',
-      [notified, cart.token],
-    )
+    await writeRaw(kernel, 'UPDATE carts SET abandoned_notified_at = ? WHERE token = ?', [
+      notified,
+      cart.token,
+    ])
     const timestamps = () =>
       reader.one<{ updated_at: string; expires_at: string; abandoned_notified_at: string }>(
         'SELECT updated_at, expires_at, abandoned_notified_at FROM carts WHERE token = ?',

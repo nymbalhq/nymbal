@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { blockExternalRequests, expect, test } from '../support/fixtures'
+import { freePort } from '../../support/ports'
 
 // The Next template's dev server with its API stopped. A shopper page whose own read degrades (/cart: no cart is shown
 // as the loading shell) still renders, header and all, rather than the error page; a page that does need the API
@@ -75,21 +75,6 @@ async function stop(proc: Proc): Promise<void> {
 }
 
 const tail = (proc: Proc): string => proc.output.slice(-40).join('\n')
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      server.close(() =>
-        typeof address === 'object' && address !== null
-          ? resolve(address.port)
-          : reject(new Error('no port')),
-      )
-    })
-  })
-}
 
 /** The status `url` answers, or 0 when nothing answers within `ms`. */
 async function statusOf(url: string, ms: number): Promise<number> {

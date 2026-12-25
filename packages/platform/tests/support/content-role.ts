@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   AdapterError,
   type AiAdapter,
+  type Category,
   type ChatMessage,
   type ChatOptions,
   type ChatResult,
@@ -9,25 +10,31 @@ import {
   type ProductSnapshot,
 } from '@nymbalhq/types'
 import { contentRoleDeps, type ContentRoleDeps } from '../../src/roles/content.js'
+import { goodGuide } from '../../src/tests/category-copy.js'
 import type { Kernel } from './kernel.js'
 import { writeRaw, type RawReader } from './raw.js'
 
 // What the content role's tests share: an in-process model whose every request is kept (its system prompt, the text of
 // every turn, the tools offered, the token bound) and answered by a script, with the usage each answer reports; the
 // role's deps over a kernel, read and written through its services and repositories as createApp would wire them;
-// products made through the product service with a chosen age; and the proposals table as a second connection reads
-// it. Nothing here knows how the role selects, prompts or checks.
+// products and categories made through their services, a product with a chosen age; and the proposals table as a second
+// connection reads it. Nothing here knows how the role selects, prompts or checks.
 
 export const PROPOSER = 'role:content'
 export const AGENT = 'nymbal-content'
 export const UPDATE_TOOL = 'admin_products_update'
 export const ROLE_RULE = 'agents.roles.content'
 export const SEO_FIELDS = ['seoTitle', 'seoDescription'] as const
+export const CATEGORY_TOOL = 'admin_categories_update'
+export const CATEGORY_FIELDS = ['seoTitle', 'seoDescription', 'guide'] as const
+export type CategoryField = (typeof CATEGORY_FIELDS)[number]
 
 /** One request the role sent, as the model read it. */
 export interface ContentRequest {
   index: number
   system: string
+  /** The one user turn, as sent; '' when the request holds none or several. */
+  user: string
   /** The system prompt and every turn's text, joined. */
   text: string
   tools: string[]
@@ -58,9 +65,11 @@ export function contentAi(script: (request: ContentRequest) => ContentReply): Co
   let ids = 0
   const answer = (messages: readonly ChatMessage[], opts?: ChatOptions): ChatResult => {
     const system = opts?.system ?? ''
+    const asked = messages.filter((m) => m.role === 'user').map(turnText)
     const request: ContentRequest = {
       index: requests.length,
       system,
+      user: asked.length === 1 ? asked[0]! : '',
       text: [system, ...messages.map(turnText)].join('\n'),
       tools: (opts?.tools ?? []).map((t) => t.name),
       maxTokens: opts?.maxTokens,
@@ -135,8 +144,20 @@ export interface RunReport {
     detail: string[]
   }>
   stopped: null | 'token_cap' | 'provider_failed'
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }
+  usage: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+  }
   models: string[]
+}
+
+/** A category review's report: a run's, with a category for its product. */
+export interface CategoryReport extends Omit<RunReport, 'proposed' | 'skipped' | 'withheld'> {
+  proposed: Array<{ categoryId: string; proposalId: string; fields: string[] }>
+  skipped: Array<{ categoryId: string; proposalId: string }>
+  withheld: Array<Omit<RunReport['withheld'][number], 'productId'> & { categoryId: string }>
 }
 
 /** An insight draft, as the night shift takes it. */
@@ -155,6 +176,8 @@ export function roleWith(over: Record<string, unknown> = {}): RoleConfig {
     fields: [...SEO_FIELDS],
     maxProducts: 20,
     maxTokensPerRun: 100_000,
+    categoryFields: [...CATEGORY_FIELDS],
+    maxCategories: 5,
     ...over,
   } as RoleConfig
 }
@@ -169,6 +192,7 @@ export function contentDeps(
     store: k.store,
     proposalRepository: k.repos.proposal,
     products: k.services.product,
+    categories: k.services.category,
     proposals: k.services.proposals,
     ai,
     role: roleWith(role),
@@ -220,6 +244,7 @@ export interface ProductSeed {
   seoDescription?: string
   metadata?: Record<string, unknown>
   variants?: Array<{ name: string; options: Array<{ name: string; value: string }> }>
+  categoryIds?: string[]
   /** Its created_at and updated_at; 2026-01-01 when not given. */
   at?: Date
 }
@@ -236,6 +261,7 @@ export async function seedProduct(k: Kernel, seed: ProductSeed): Promise<Product
     seoTitle: seed.seoTitle ?? '',
     seoDescription: seed.seoDescription ?? '',
     ...(seed.metadata !== undefined && { metadata: seed.metadata }),
+    ...(seed.categoryIds !== undefined && { categoryIds: seed.categoryIds }),
     variants: (seed.variants ?? [{ name: 'Default', options: [] }]).map((v, i) => ({
       sku: `CR-${tag}-${i}`,
       name: v.name,
@@ -245,16 +271,20 @@ export async function seedProduct(k: Kernel, seed: ProductSeed): Promise<Product
       options: v.options,
     })),
   })
-  // The created event is delivered after create returns: a raw write on a second connection waits for it to finish.
-  await k.app.relay.drain()
   const at = (seed.at ?? new Date('2026-01-01T00:00:00.000Z')).toISOString()
-  await writeRaw(
-    k.dialect,
-    k.target,
-    'UPDATE products SET created_at = ?, updated_at = ? WHERE id = ?',
-    [at, at, made.id],
-  )
+  await writeRaw(k, 'UPDATE products SET created_at = ?, updated_at = ? WHERE id = ?', [
+    at,
+    at,
+    made.id,
+  ])
   return k.services.product.getById(made.id)
+}
+
+export type CategorySeed = Partial<Omit<Category, 'id' | 'slug' | 'createdAt'>> & { name: string }
+
+/** One category through the category service, its copy blank unless given. */
+export function seedCategory(k: Kernel, seed: CategorySeed): Promise<Category> {
+  return k.services.category.create({ slug: `content-${randomUUID().slice(0, 8)}`, ...seed })
 }
 
 /** `n` days after 2026-01-01, for products whose age orders them. */
@@ -272,9 +302,19 @@ export function goodCopy(name: string): { seoTitle: string; seoDescription: stri
   }
 }
 
+/** Copy that meets every rule for a category called `name` and claims nothing: all three fields. */
+export const goodCategoryCopy = (name: string): Record<CategoryField, string> => ({
+  ...goodCopy(name),
+  guide: goodGuide(name),
+})
+
+/** The category fields a request asks for, by the names its user turn holds. */
+export const fieldsAskedIn = (request: ContentRequest): CategoryField[] =>
+  CATEGORY_FIELDS.filter((field) => new RegExp(`\\b${field}\\b`).test(request.user))
+
 export const json = (value: unknown): string => JSON.stringify(value)
 
-/** The product a request is about: the one whose name it holds (the longest, should one name hold another). */
+/** The product (or category) a request is about: the one whose name it holds (the longest, should one name hold another). */
 export function productIn<T extends { name: string }>(
   request: ContentRequest,
   products: readonly T[],

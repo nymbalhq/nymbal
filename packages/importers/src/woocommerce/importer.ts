@@ -1,12 +1,16 @@
 import type { AiAdapter, MediaStorage, Order, ProductSnapshot } from '@nymbalhq/types'
-import type {
-  ServiceRegistry,
-  Repositories,
+import {
+  importCopyRows,
+  type ProductCreateInput,
+  type ServiceRegistry,
+  type Repositories,
 } from '@nymbalhq/platform'
 import type {
   WooCommerceImportOptions,
   ImportEntity,
   ImportState,
+  ImportWarning,
+  ProductTaxCodes,
   ProgressCallback,
 } from '../types.js'
 import {
@@ -35,7 +39,7 @@ import { mapCustomer } from './mappers/customer.js'
 import { mapOrder } from './mappers/order.js'
 import { mapReview } from './mappers/review.js'
 import { downloadProductImages, type ImagePolicy } from './media.js'
-import { runEnrichment } from './enrichment.js'
+import { runEnrichment, type EnrichmentStats } from './enrichment.js'
 import { categoryRefs, orderRefs, productRefs, reviewRefs } from './refs.js'
 import { NotFoundError, type ReviewsAdapter } from '@nymbalhq/types'
 import { applyProductChanges, deltaParams, ImportSinceError } from './delta.js'
@@ -121,6 +125,46 @@ export function storeContextFor(
     : { ...settings, untrackedStock }
 }
 
+/** Why WooCommerce's prices and the store's disagree on tax, which the import copies as WooCommerce lists them. */
+function pricesIncludeTaxWarning(wooIncludes: boolean, storeIncludes: boolean): string {
+  return `WooCommerce's prices ${wooIncludes ? 'include' : 'exclude'} tax but store.pricesIncludeTax is ${storeIncludes}: prices are imported as WooCommerce lists them, so set store.pricesIncludeTax to ${wooIncludes} for them to mean what they did`
+}
+
+/** A product's codes: its own, and each variant's own with the SKUs that carry it. */
+function productTaxCodes(input: ProductCreateInput): ProductTaxCodes {
+  const codes: ProductTaxCodes = {}
+  if (typeof input.taxCode === 'string') codes[input.taxCode] = []
+  for (const v of input.variants ?? []) {
+    if (typeof v.taxCode === 'string') (codes[v.taxCode] ??= []).push(v.sku)
+  }
+  return codes
+}
+
+/**
+ * One warning per tax code, with how many imported products carry it: a code no rate lists is taxed at the standard
+ * rate. A variant's own code has no admin field, so the warning names the SKUs that carry one.
+ */
+function taxCodeWarnings(taxCodes: ImportState['taxCodes']): ImportWarning[] {
+  const carriers = new Map<string, { count: number; skus: string[] }>()
+  for (const codes of Object.values(taxCodes)) {
+    for (const [code, skus] of Object.entries(codes)) {
+      const carrier = carriers.get(code) ?? { count: 0, skus: [] }
+      carriers.set(code, { count: carrier.count + 1, skus: [...carrier.skus, ...skus] })
+    }
+  }
+  return [...carriers].map(([code, { count, skus }]) => {
+    const one = skus.length === 1
+    const own =
+      skus.length === 0
+        ? ''
+        : `; ${one ? 'the variant' : 'the variants'} ${skus.sort().join(', ')} ${one ? 'carries' : 'carry'} it as a code of its own, which no admin field shows and a code set later on the product does not replace`
+    return {
+      phase: 'tax',
+      message: `${count} ${count === 1 ? 'product carries' : 'products carry'} the tax code "${code}": it is taxed at the standard rate unless a rate lists it under commerce.tax.rates[].codes (or the tax provider maps it)${own}`,
+    }
+  })
+}
+
 /**
  * One entity's progress: every source record this run passes counts, whatever became of it, from the records the pages
  * before the cursor held. A source that lost records since an earlier run can hold fewer than that, so `done` never
@@ -163,7 +207,7 @@ export async function runWooCommerceImport(
   }
   checkConcurrency(opts.concurrency)
   const startMs = Date.now()
-  const { services, adapters, media, onProgress } = deps
+  const { services, repos, adapters, media, onProgress } = deps
   const emit = onProgress ?? (() => undefined)
 
   const client = new WooCommerceClient(opts.credentials)
@@ -180,7 +224,10 @@ export async function runWooCommerceImport(
   const saved = await loadState(opts.statePath)
   if (opts.since !== undefined) {
     if (opts.fresh) {
-      throw new ImportSinceError('fresh', '--since cannot be combined with --fresh, which starts the import again')
+      throw new ImportSinceError(
+        'fresh',
+        '--since cannot be combined with --fresh, which starts the import again',
+      )
     }
     if (saved === null) {
       throw new ImportSinceError(
@@ -233,6 +280,7 @@ export async function runWooCommerceImport(
     wcId: number,
     warnings?: string[],
     mediaWarnings?: string[],
+    taxCodes?: ProductTaxCodes,
   ) =>
     appendJournal(opts.statePath, {
       entity,
@@ -240,6 +288,7 @@ export async function runWooCommerceImport(
       wcId,
       ...(warnings && { warnings }),
       ...(mediaWarnings && { mediaWarnings }),
+      ...(taxCodes && { taxCodes }),
     })
   const warn = warningAdder(state)
   const slugTaken = async (slug: string): Promise<boolean> => {
@@ -272,6 +321,16 @@ export async function runWooCommerceImport(
     warn({
       phase: 'settings',
       message: `WooCommerce's settings could not be read (a 401 or 403 means the key cannot read them): imported as ${store.currency}, weights in ${store.weightUnit}, sizes in ${store.dimensionUnit} and a low-stock amount of ${store.lowStockAmount}`,
+    })
+  }
+  if (
+    opts.pricesIncludeTax !== undefined &&
+    settings?.pricesIncludeTax !== undefined &&
+    settings.pricesIncludeTax !== opts.pricesIncludeTax
+  ) {
+    warn({
+      phase: 'settings',
+      message: pricesIncludeTaxWarning(settings.pricesIncludeTax, opts.pricesIncludeTax),
     })
   }
 
@@ -322,6 +381,8 @@ export async function runWooCommerceImport(
   if (runs('products')) {
     emit({ kind: 'phase', phase: 'products' })
     state.phase = 'products'
+    // A delta keeps the copy a person approved on a product, as it keeps copy an earlier version saved.
+    const copyRows = state.delta === undefined ? null : await importCopyRows(repos.proposal)
 
     const startPage = state.cursors['products']?.page ?? 1
     const progress = progressOf('products', startPage, emit)
@@ -377,6 +438,7 @@ export async function runWooCommerceImport(
                 media,
                 imagePolicy,
                 store,
+                copyApproved: copyRows?.get(stored.id)?.status === 'applied',
               })
               for (const warning of changes.warnings) warn(warning)
               if (changes.mediaError !== null) {
@@ -431,20 +493,25 @@ export async function runWooCommerceImport(
 
           await earlierCreated()
           try {
-            const snap = await services.product.create(
-              mapProduct(wc, variations, categoryIds, images.stored, slugSuffix, store),
-            )
+            const input = mapProduct(wc, variations, categoryIds, images.stored, slugSuffix, store)
+            const snap = await services.product.create(input)
+            const taxCodes = productTaxCodes(input)
             const warnings = productWarnings(wc, variations, store)
             const mediaWarnings = images.failed
               .filter((f) => !f.byStorage)
-              .map((f) => `Image ${f.src} was not imported (${f.reason}); the product was imported without it`)
+              .map(
+                (f) =>
+                  `Image ${f.src} was not imported (${f.reason}); the product was imported without it`,
+              )
             state.wcToNymbalProduct[wc.id] = snap.id
             state.importedIds.products.push(snap.id)
             state.delta?.created.products.push(snap.id)
+            if (Object.keys(taxCodes).length > 0) state.taxCodes[wc.id] = taxCodes
             for (const message of warnings) warn({ phase: 'products', id: String(wc.id), message })
-            for (const message of mediaWarnings) warn({ phase: 'media', id: String(wc.id), message })
+            for (const message of mediaWarnings)
+              warn({ phase: 'media', id: String(wc.id), message })
             state.eventsEmitted++
-            await journal('products', snap.id, wc.id, warnings, mediaWarnings)
+            await journal('products', snap.id, wc.id, warnings, mediaWarnings, taxCodes)
           } catch (err) {
             state.errors.push({ phase: 'products', id: String(wc.id), error: String(err) })
           }
@@ -456,6 +523,11 @@ export async function runWooCommerceImport(
       state.cursors['products'] = { page: (state.cursors['products']?.page ?? 1) + 1 }
       await checkpoint()
     }
+    // Counted over the whole import, a resumed run's earlier products included; a later pass's count replaces it.
+    state.warnings = [
+      ...state.warnings.filter((w) => w.phase !== 'tax'),
+      ...taxCodeWarnings(state.taxCodes),
+    ]
     await finish('products')
   }
 
@@ -621,9 +693,7 @@ export async function runWooCommerceImport(
           continue
         }
         try {
-          const result = await adapters.reviews.submitReview(
-            mapReview(wc, nymbalProductId, null),
-          )
+          const result = await adapters.reviews.submitReview(mapReview(wc, nymbalProductId, null))
           state.wcToNymbalReview[wc.id] = result.review.id
           state.importedIds.reviews.push(result.review.id)
           state.eventsEmitted++
@@ -641,20 +711,42 @@ export async function runWooCommerceImport(
   }
 
   // ── 7. AI Enrichment ─────────────────────────────────────────────────────────
-  const enrichStats = { enriched: 0, skipped: 0, failed: 0 }
+  const enrichStats: EnrichmentStats = {
+    proposed: 0,
+    skipped: 0,
+    noSource: 0,
+    withheld: 0,
+    failed: 0,
+  }
+  // This run's report only, not the state file: a later run that proposes the copy does not repeat the warning.
+  const withheld: ImportWarning[] = []
   // A delta enriches only what it created: an imported product's copy may be the AI's already, reviewed or paid for.
   const toEnrich =
     state.delta === undefined ? state.importedIds.products : state.delta.created.products
   if (opts.ai && adapters.ai !== null && toEnrich.length > 0) {
     emit({ kind: 'phase', phase: 'enrich' })
-    const stats = await runEnrichment(
+    const { stats, results } = await runEnrichment(
       toEnrich,
-      adapters.ai,
-      services.product,
+      {
+        ai: adapters.ai,
+        products: services.product,
+        categories: services.category,
+        proposals: services.proposals,
+        rows: await importCopyRows(repos.proposal),
+      },
       (done, total) => emit({ kind: 'progress', entity: 'enrichment', done, total }),
     )
     Object.assign(enrichStats, stats)
-    state.eventsEmitted += enrichStats.enriched
+    state.eventsEmitted += enrichStats.proposed
+    const wcIdOf = new Map(Object.entries(state.wcToNymbalProduct).map(([wc, id]) => [id, wc]))
+    for (const { productId, outcome } of results) {
+      if (outcome.kind !== 'withheld') continue
+      withheld.push({
+        phase: 'enrichment',
+        id: wcIdOf.get(productId) ?? productId,
+        message: `AI copy not saved (${outcome.reasons.join('; ')}): the imported text was kept`,
+      })
+    }
   }
 
   const delta = state.delta
@@ -677,6 +769,10 @@ export async function runWooCommerceImport(
 
   const report = buildReport(state, startMs)
   report.enriched = enrichStats
+  report.copyWaiting = [...(await importCopyRows(repos.proposal)).values()].filter(
+    (row) => row.status === 'pending',
+  ).length
+  report.warnings = [...report.warnings, ...withheld]
   if (delta !== undefined) {
     report.updated = { ...delta.updated }
     report.changedNotUpdated = { ...delta.changedNotUpdated }

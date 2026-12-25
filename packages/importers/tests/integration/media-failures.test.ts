@@ -115,7 +115,9 @@ function failingSource(outcomes: Outcome[]) {
     if (outcome === 'credentialed') {
       // As undici's Request constructor refuses it, the URL quoted in the message.
       answers.set(src, () => {
-        throw new TypeError(`Request cannot be constructed from a URL that includes credentials: ${src}`)
+        throw new TypeError(
+          `Request cannot be constructed from a URL that includes credentials: ${src}`,
+        )
       })
     }
     listed.set(image.src, src)
@@ -216,7 +218,8 @@ describe('AC-1: images that are not stored are reported and the product still im
               journal: await readFile(run.opts.statePath.replace(/\.json$/, '.journal'), 'utf8'),
             }
             for (const [where, text] of Object.entries(written)) {
-              for (const secret of SECRETS) expect(text, `${where} names ${secret}`).not.toContain(secret)
+              for (const secret of SECRETS)
+                expect(text, `${where} names ${secret}`).not.toContain(secret)
             }
           } finally {
             await run.env.close()

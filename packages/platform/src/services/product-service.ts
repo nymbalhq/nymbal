@@ -34,6 +34,7 @@ export interface ProductCreateInput {
   seoDescription?: string
   media?: Product['media']
   metadata?: Record<string, unknown>
+  taxCode?: string | null
   brand?: string
   categoryIds?: string[]
   variants?: Array<
@@ -41,13 +42,14 @@ export interface ProductCreateInput {
   >
 }
 
-/** A variant's prices and GTIN: `compareAtPriceMinor` or `gtin` omitted keeps the stored one, null clears it (a GTIN
- *  of '' too). */
+/** A variant's prices, GTIN and weight: each omitted keeps the stored one; null clears a compare-at price, GTIN or
+ *  weight (a GTIN of '' too). */
 export interface VariantPriceInput {
   id: string
-  priceMinor: number
+  priceMinor?: number
   compareAtPriceMinor?: number | null
   gtin?: string | null
+  weightGrams?: number | null
 }
 
 export interface ProductUpdateInput extends Omit<ProductUpdate, 'updatedAt'> {
@@ -137,6 +139,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
           ...(input.seoDescription !== undefined && { seoDescription: input.seoDescription }),
           ...(input.media !== undefined && { media: input.media }),
           ...(input.metadata !== undefined && { metadata: input.metadata }),
+          ...(input.taxCode !== undefined && { taxCode: input.taxCode }),
           ...(input.brand !== undefined && { brand: input.brand }),
           createdAt: now,
           updatedAt: now,
@@ -198,6 +201,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
         seoDescription: original.seoDescription,
         media: original.media,
         metadata: original.metadata,
+        taxCode: original.taxCode ?? null,
         brand: original.brand ?? '',
         categoryIds: original.categoryIds,
         // A copy holds no goods: stock is received into it like any new product. Its GTINs are not copied either: it
@@ -247,6 +251,7 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
           ...(input.seoDescription !== undefined && { seoDescription: input.seoDescription }),
           ...(input.media !== undefined && { media: input.media }),
           ...(input.metadata !== undefined && { metadata: input.metadata }),
+          ...(input.taxCode !== undefined && { taxCode: input.taxCode }),
           ...(input.brand !== undefined && { brand: input.brand }),
           updatedAt: now,
         }
@@ -259,34 +264,37 @@ export function createProductService(deps: CreateProductServiceDeps): ProductSer
         }
         for (const item of input.variants ?? []) {
           const before = current.get(item.id)!
+          const priceMinor = item.priceMinor ?? before.priceMinor
           const compareAtPriceMinor =
             item.compareAtPriceMinor === undefined
               ? before.compareAtPriceMinor
               : item.compareAtPriceMinor
           const storedGtin = before.gtin ?? null
           const gtin = item.gtin === undefined ? storedGtin : item.gtin || null
+          const weightGrams = item.weightGrams === undefined ? before.weightGrams : item.weightGrams
           const repriced =
-            item.priceMinor !== before.priceMinor ||
-            compareAtPriceMinor !== before.compareAtPriceMinor
-          if (!repriced && gtin === storedGtin) continue
+            priceMinor !== before.priceMinor || compareAtPriceMinor !== before.compareAtPriceMinor
+          if (!repriced && gtin === storedGtin && weightGrams === before.weightGrams) continue
           await repos.variant.update(tx, item.id, {
-            priceMinor: item.priceMinor,
+            priceMinor,
             compareAtPriceMinor,
             gtin,
+            weightGrams,
             updatedAt: now,
           })
           current.set(item.id, {
             ...before,
-            priceMinor: item.priceMinor,
+            priceMinor,
             compareAtPriceMinor,
             gtin,
+            weightGrams,
           })
           if (!repriced) continue
           await publisher.publish(EVT_PRODUCT_VARIANT_PRICE_CHANGED, {
             productId: product.id,
             variantId: item.id,
             previousPriceMinor: before.priceMinor,
-            priceMinor: item.priceMinor,
+            priceMinor,
             previousCompareAtPriceMinor: before.compareAtPriceMinor,
             compareAtPriceMinor,
             currency,

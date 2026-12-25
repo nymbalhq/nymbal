@@ -18,11 +18,13 @@ export {
 export type { Slot } from '@nymbalhq/types'
 export { loadConfig, findConfigFile, type LoadedConfig } from './load.js'
 export { PUBLIC_URL_ENV, secureCookies } from './secure-cookies.js'
+export { isPublicOrigin } from './public-origin.js'
 export { US_STATES } from '@nymbalhq/types'
 export { ORIGIN_SECRET_ENV, resolveOriginLock } from './origin-lock.js'
 export {
   CLIENT_IP_HEADER_ENV,
   TRUSTED_PROXIES_ENV,
+  compileTrust,
   resolveTrustedProxies,
   trustedProxyProblem,
   trustSuggestion,
@@ -32,6 +34,7 @@ export {
   ACP_KEY_NAME,
   ACP_LINK_TYPES,
   ASSISTANT_MASK_FIELDS,
+  CATEGORY_ROLE_FIELDS,
   CONTENT_ROLE_FIELDS,
   CUSTOMER_FIELDS,
   DEFAULT_ASSISTANT_MASK,

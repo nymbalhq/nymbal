@@ -7,6 +7,7 @@ import { AdapterError } from '@nymbalhq/types'
 import {
   captureLogs,
   cleanups,
+  describedProduct,
   leaks,
   newSecretsKey,
   openStore,
@@ -74,8 +75,9 @@ describe('AC-4: a saved secret never leaves the process', () => {
           expect(settingsField(listedAfter.body.data, 'ai', 'apiKey')?.source).toBe('settings')
           bodies.push(JSON.stringify(listedAfter.body))
 
+          const productId = await describedProduct(again)
           const enhance = () =>
-            again.call<{ suggestion: string }>('POST', '/api/admin/products/settings/enhance', {
+            again.call<{ suggestion: string }>('POST', `/api/admin/products/${productId}/enhance`, {
               field: 'description',
               context: { name: 'Write-only Widget' },
             })
@@ -87,7 +89,7 @@ describe('AC-4: a saved secret never leaves the process', () => {
           bodies.push(JSON.stringify(answered.body))
 
           // An adapter error thrown in a route, carrying the key in its context.
-          second.app.adapters.ai!.complete = async () => {
+          second.app.adapters.ai!.chat = async () => {
             throw new AdapterError('provider_failed', 'Anthropic call failed', {
               context: { slot: 'ai', apiKey: secret, nested: { key: secret } },
             })

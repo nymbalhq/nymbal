@@ -41,6 +41,14 @@ export function runwayWindow(
   return { from, windowDays: daysBetween(from, closedThrough) }
 }
 
+/**
+ * Days of stock left at the window's rate of sale. Multiplied before it is divided, so a runway of whole days is
+ * exact: `stock / (unitsSold / windowDays)` gives 13.999… for 9 in stock with 18 sold in 28 days.
+ */
+export function runwayDaysLeft(stock: number, unitsSold: number, windowDays: number): number {
+  return (stock * windowDays) / unitsSold
+}
+
 export interface ReportDeps {
   store: CommandStore
   repo: ReportRollupRepository
@@ -68,8 +76,17 @@ const NO_FIGURES = (): ReportFunnelCounts => ({
   paymentsFailed: 0,
 })
 
-export function moneyFigures(capturedMinor: number, refundedMinor: number, paidOrders: number): MoneyFigures {
-  return { capturedMinor, refundedMinor, netCapturedMinor: capturedMinor - refundedMinor, paidOrders }
+export function moneyFigures(
+  capturedMinor: number,
+  refundedMinor: number,
+  paidOrders: number,
+): MoneyFigures {
+  return {
+    capturedMinor,
+    refundedMinor,
+    netCapturedMinor: capturedMinor - refundedMinor,
+    paidOrders,
+  }
 }
 
 /** Each currency's row, its figures the sum of its sources. */
@@ -82,7 +99,11 @@ export function moneyRows(rows: readonly SalesTotalRow[]): MoneyRow[] {
     const sum = (pick: (row: SalesTotalRow) => number) => sources.reduce((s, r) => s + pick(r), 0)
     return {
       currency,
-      ...moneyFigures(sum((r) => r.capturedMinor), sum((r) => r.refundedMinor), sum((r) => r.paidOrders)),
+      ...moneyFigures(
+        sum((r) => r.capturedMinor),
+        sum((r) => r.refundedMinor),
+        sum((r) => r.paidOrders),
+      ),
       bySource: sources.map((r) => ({
         source: r.source,
         currency,
@@ -105,9 +126,12 @@ function moneySeries(
   for (const row of hours) {
     const bucket = bucketOf(row)
     const key = `${bucket}|${row.currency}`
-    const group =
-      groups.get(key) ??
-      { bucket, day: row.localDay, timezone: row.timezone, bySource: new Map<string, SalesTotalRow>() }
+    const group = groups.get(key) ?? {
+      bucket,
+      day: row.localDay,
+      timezone: row.timezone,
+      bySource: new Map<string, SalesTotalRow>(),
+    }
     groups.set(key, group)
     const source = group.bySource.get(row.source)
     if (source === undefined) group.bySource.set(row.source, { ...row })
@@ -177,7 +201,15 @@ export async function readReport(deps: ReportDeps, query: ReportQuery): Promise<
   return store.read(async (tx) => {
     const since = await repo.since(tx)
     if (query.grain !== undefined) {
-      return grainReport(repo, tx, { from, to, today, closedThrough, since, grain: query.grain, timeZone })
+      return grainReport(repo, tx, {
+        from,
+        to,
+        today,
+        closedThrough,
+        since,
+        grain: query.grain,
+        timeZone,
+      })
     }
     return defaultReport(repo, tx, { from, to, today, closedThrough, since, timeZone }, query)
   })
@@ -205,15 +237,23 @@ async function grainReport(
     definitions: DEFINITIONS,
   }
   if (grain === 'hour') {
-    return { ...header, money: { series: moneySeries(hours, (r) => r.hourStart.toISOString(), today) } }
+    return {
+      ...header,
+      money: { series: moneySeries(hours, (r) => r.hourStart.toISOString(), today) },
+    }
   }
   const days = await repo.funnelDays(tx, from, to)
   const series = new Map<string, ReportFunnelSeriesRow>()
   const rowOf = (bucket: string, timezone: string, source: string) => {
     const key = `${bucket}|${source}`
-    const row =
-      series.get(key) ??
-      { bucket, partial: bucket === today, timezone, source, ...NO_FIGURES(), paidOrders: 0 }
+    const row = series.get(key) ?? {
+      bucket,
+      partial: bucket === today,
+      timezone,
+      source,
+      ...NO_FIGURES(),
+      paidOrders: 0,
+    }
     series.set(key, row)
     return row
   }
@@ -222,7 +262,8 @@ async function grainReport(
     Object.assign(rowOf(localDay, timezone, source), counts)
   }
   for (const hour of hours) {
-    if (hour.paidOrders !== 0) rowOf(hour.localDay, hour.timezone, hour.source).paidOrders += hour.paidOrders
+    if (hour.paidOrders !== 0)
+      rowOf(hour.localDay, hour.timezone, hour.source).paidOrders += hour.paidOrders
   }
   return {
     ...header,
@@ -276,16 +317,14 @@ async function defaultReport(
   const topItems = new Map<string, ReportProductItem>()
   for (const row of await repo.productTotals(tx, from, closedTo)) {
     const key = `${row.productId}|${row.currency}`
-    const item =
-      topItems.get(key) ??
-      {
-        productId: row.productId,
-        productName: row.productName,
-        currency: row.currency,
-        units: 0,
-        lineSubtotalMinor: 0,
-        bySource: [],
-      }
+    const item = topItems.get(key) ?? {
+      productId: row.productId,
+      productName: row.productName,
+      currency: row.currency,
+      units: 0,
+      lineSubtotalMinor: 0,
+      bySource: [],
+    }
     topItems.set(key, item)
     item.units += row.units
     item.lineSubtotalMinor += row.lineSubtotalMinor
@@ -315,7 +354,7 @@ async function defaultReport(
       stock: row.stock,
       unitsSold: row.unitsSold,
       windowDays,
-      daysLeft: row.stock <= 0 ? 0 : row.stock / (row.unitsSold / windowDays),
+      daysLeft: row.stock <= 0 ? 0 : runwayDaysLeft(row.stock, row.unitsSold, windowDays),
       ...(row.stock <= 0 && { reason: 'No stock left.' }),
     }))
     .sort((a, b) => a.daysLeft - b.daysLeft || a.variantId.localeCompare(b.variantId))
@@ -328,9 +367,30 @@ async function defaultReport(
     money: { totals: money },
     funnel: { totals: funnelTotals },
     rates: {
-      paidPerCheckoutStarted: rateOf('checkoutsStarted', 'paidPerCheckoutStarted', counted.checkoutsStarted, paid, window, anyClosedDay),
-      paidPerCartWithItems: rateOf('cartsWithItems', 'paidPerCartWithItems', counted.cartsWithItems, paid, window, anyClosedDay),
-      paidPerMeasuredViewer: rateOf('viewers', 'paidPerMeasuredViewer', counted.viewers, paid, window, anyClosedDay),
+      paidPerCheckoutStarted: rateOf(
+        'checkoutsStarted',
+        'paidPerCheckoutStarted',
+        counted.checkoutsStarted,
+        paid,
+        window,
+        anyClosedDay,
+      ),
+      paidPerCartWithItems: rateOf(
+        'cartsWithItems',
+        'paidPerCartWithItems',
+        counted.cartsWithItems,
+        paid,
+        window,
+        anyClosedDay,
+      ),
+      paidPerMeasuredViewer: rateOf(
+        'viewers',
+        'paidPerMeasuredViewer',
+        counted.viewers,
+        paid,
+        window,
+        anyClosedDay,
+      ),
     },
     topProducts: { window, items: topProducts },
     zeroResultSearches: { window: { from, to: searchesTo, timezone: timeZone }, items: searches },

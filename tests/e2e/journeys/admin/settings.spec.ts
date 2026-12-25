@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer as createHttpServer, type Server } from 'node:http'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,13 +9,14 @@ import type { APIRequestContext, BrowserContext, Page } from '@playwright/test'
 import { expect, test } from '../../support/fixtures'
 import { csrf } from '../../support/csrf'
 import { ADMIN_EMAIL, ADMIN_PASSWORD, signInAsAdmin } from '../../support/admin'
+import { freePort } from '../../../support/ports'
 
 // AC-8: the admin's Settings page, on an API of the journey's own started from tests/e2e/fixtures/settings (ai on
-// Anthropic, its declared baseUrl a stub provider this file starts, NYMBAL_SECRETS_KEY set), on a free port and a
+// Anthropic, its baseUrl a stub provider this file starts, NYMBAL_SECRETS_KEY set), on a free port and a
 // database of its own, as admin/api-restart.spec.ts runs one.
 // - write-only: `admin-nav-settings` shows the AI slot's apiKey `Not set`; saving a value reads `Set`, shows the
 //   restart note and empties the input, and neither the page's HTML nor any network response body ever carries the
-//   value; the config-set baseUrl reads "Set by environment" and offers no input.
+//   value; the baseUrl, the config's alone, is not on the page.
 // - applies after restart: after the API restarts on the same database, GET /api/admin/settings reports the apiKey's
 //   source as `settings`, and product enhance reaches the stub provider carrying that key.
 
@@ -28,17 +28,6 @@ const FIXTURE_DIR = fileURLToPath(new URL('../../fixtures/settings', import.meta
 const READY_WITHIN_MS = 30_000
 const EXIT_WITHIN_MS = 10_000
 const STUB_TEXT = 'A stub suggestion from the E2E provider'
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface AiStub {
   url: string
@@ -236,7 +225,7 @@ test.describe('the admin Settings page', () => {
     store = undefined
   })
 
-  test('AC-8: settings.write-only: the AI apiKey reads Not set, then Set with the restart note and an empty input, and neither the page nor any response body carries the value; the config-set baseUrl is "Set by environment" with no input', async ({
+  test('AC-8: settings.write-only: the AI apiKey reads Not set, then Set with the restart note and an empty input, and neither the page nor any response body carries the value; the baseUrl is not on the page', async ({
     browser,
   }) => {
     test.setTimeout(120_000)
@@ -278,9 +267,7 @@ test.describe('the admin Settings page', () => {
     )
     await expect(input).toHaveValue('')
 
-    const baseUrlField = page.getByTestId('settings-field-ai-baseUrl')
-    await expect(baseUrlField).toContainText('Set by environment')
-    await expect(page.getByTestId('settings-input-ai-baseUrl')).toHaveCount(0)
+    await expect(page.getByTestId('settings-field-ai-baseUrl')).toHaveCount(0)
 
     await Promise.all(reading)
     expect(bodies.length).toBeGreaterThan(0)
@@ -309,14 +296,22 @@ test.describe('the admin Settings page', () => {
     expect(listed).not.toContain(value)
     expect(settingsField(JSON.parse(listed), 'ai', 'apiKey')?.source).toBe('settings')
 
-    const before = store.stub.keys.length
-    const enhanced = await request.post(
-      `${store.base}/api/admin/products/${randomUUID()}/enhance`,
-      {
-        headers: { ...auth, ...(await csrf(request, store.base)) },
-        data: { field: 'description', context: { name: 'Settings Widget' } },
+    const headers = { ...auth, ...(await csrf(request, store.base)) }
+    const created = await request.post(`${store.base}/api/admin/products`, {
+      headers,
+      data: {
+        slug: 'settings-widget',
+        name: 'Settings Widget',
+        description: 'A small widget for the desk.',
       },
-    )
+    })
+    const { data: product } = (await created.json()) as { data: { id: string } }
+
+    const before = store.stub.keys.length
+    const enhanced = await request.post(`${store.base}/api/admin/products/${product.id}/enhance`, {
+      headers,
+      data: { field: 'description', context: { name: 'Settings Widget' } },
+    })
     expect(enhanced.status(), await enhanced.text()).toBe(200)
     expect(store.stub.keys.length).toBeGreaterThan(before)
     expect(store.stub.keys.slice(before)).toEqual([value])

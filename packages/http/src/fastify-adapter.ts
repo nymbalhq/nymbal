@@ -12,7 +12,6 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
 import fastifyCookie from '@fastify/cookie'
 import fastifyCors from '@fastify/cors'
-import proxyAddr from '@fastify/proxy-addr'
 import { v7 as uuidv7 } from 'uuid'
 import type {
   HttpAdapter,
@@ -35,7 +34,12 @@ import {
   isValidCorrelationId,
   NymbalError,
 } from '@nymbalhq/types'
-import { TRUSTED_PROXIES_ENV, trustSuggestion, type NymbalConfig } from '@nymbalhq/config'
+import {
+  TRUSTED_PROXIES_ENV,
+  compileTrust,
+  trustSuggestion,
+  type NymbalConfig,
+} from '@nymbalhq/config'
 import { createSecurityGuard, type SecurityGuard } from './security-middleware.js'
 import { createShopperAttestation, type ShopperAttestation } from './shopper-attestation.js'
 
@@ -135,7 +139,7 @@ export class FastifyHttpAdapter implements HttpAdapter {
 
   constructor(options: FastifyAdapterOptions) {
     this.#logger = options.logger
-    this.#trusts = proxyAddr.compile(options.trustedProxies ?? ['loopback'])
+    this.#trusts = compileTrust(options.trustedProxies ?? ['loopback'])
     this.#clientIpHeader = options.clientIpHeader?.toLowerCase()
     this.clientIpRequiresLock = options.clientIpRequiresLock ?? false
     this.#lockHeader = options.originLock?.header.toLowerCase()
@@ -595,7 +599,10 @@ export class FastifyHttpAdapter implements HttpAdapter {
         const suggested = trustSuggestion(peer)
         this.#requestLogger(req).warn(
           { peer, header: carried, variable: TRUSTED_PROXIES_ENV, suggested },
-          `${carried} from ${peer} is ignored: ${peer} is not a listed proxy, so it is the client address. If ${peer} is your proxy, set ${TRUSTED_PROXIES_ENV}=${suggested}`,
+          `${carried} from ${peer} is ignored: ${peer} is not a listed proxy, so it is the client address` +
+            (suggested === null
+              ? '; an IPv4-compatible address (::a.b.c.d) can never be a listed proxy'
+              : `. If ${peer} is your proxy, set ${TRUSTED_PROXIES_ENV}=${suggested}`),
         )
       }
       return peer

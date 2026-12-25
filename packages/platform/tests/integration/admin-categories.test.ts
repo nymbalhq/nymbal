@@ -440,3 +440,214 @@ describe('admin categories: create and update', () => {
     )
   }, 60_000)
 })
+
+/** The dotted paths a 400 names, as the validation issues list them. */
+function refusedFields(body: unknown): string[] {
+  const { error } = body as {
+    error?: { context?: { issues?: Array<{ path: string | string[] }> } }
+  }
+  return (error?.context?.issues ?? []).map(({ path }) =>
+    Array.isArray(path) ? path.join('.') : path,
+  )
+}
+
+const COPY_KEYS = ['seoTitle', 'seoDescription', 'guide'] as const
+
+/** The three copy fields of an answer, by key; a key the answer lacks is absent. */
+const copyOf = (value: object) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([key]) => COPY_KEYS.some((name) => name === key)),
+  )
+
+const COPY = {
+  seoTitle: 'Garden tools for small gardens',
+  seoDescription: 'Hand tools that fit a balcony or a border.',
+  guide: 'Start with a trowel.\n\nThen add a fork.',
+}
+
+describe('admin categories: SEO fields and buying guide', () => {
+  // Kills: a create that strips the keys, a strict update body that refuses them, or copy stored with the spaces
+  // around it.
+  it('AC-2: POST and PATCH take an SEO title, an SEO description and a guide, trimmed, and answer what is stored', async () => {
+    const made = await admin.send<Category>('POST', '/api/admin/categories', {
+      slug: `copy-${tag()}`,
+      name: 'Garden tools',
+      ...COPY,
+    })
+    expect(made.status, JSON.stringify(made.body)).toBe(201)
+    const created = made.body.data!
+    expect(copyOf(created)).toEqual(COPY)
+    expect((await adminList()).find((c) => c.id === created.id)).toEqual(created)
+
+    const next = {
+      seoTitle: 'Tools for balconies',
+      seoDescription: '',
+      guide: 'Buy once.\n\nBuy steel.',
+    }
+    const patched = await admin.send<Category>('PATCH', `/api/admin/categories/${created.id}`, {
+      seoTitle: `  ${next.seoTitle} `,
+      seoDescription: '   ',
+      guide: `\n${next.guide}\n\n`,
+    })
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200)
+    expect(patched.body.data).toEqual({ ...created, ...next })
+    expect((await adminList()).find((c) => c.id === created.id)).toEqual(patched.body.data)
+  })
+
+  // Kills: an unbounded guide, a limit one off, or a refusal that does not say which field is too long.
+  it.each([
+    { field: 'seoTitle', max: 300, label: 'SEO title' },
+    { field: 'seoDescription', max: 300, label: 'SEO description' },
+    { field: 'guide', max: 5000, label: 'Buying guide' },
+  ])(
+    'AC-2: a $field of $max characters is stored by POST and PATCH; one character more is 400 naming $field and changes nothing',
+    async ({ field, max, label }) => {
+      const fits = 'x'.repeat(max)
+      const over = `${fits}x`
+      const made = await admin.send<Category>('POST', '/api/admin/categories', {
+        slug: `fits-${tag()}`,
+        name: 'Fits',
+        [field]: fits,
+      })
+      expect(made.status, JSON.stringify(made.body)).toBe(201)
+      expect(made.body.data).toMatchObject({ [field]: fits })
+      const target = await seedCategory()
+      const patched = await admin.send<Category>('PATCH', `/api/admin/categories/${target.id}`, {
+        [field]: fits,
+      })
+      expect(patched.status, JSON.stringify(patched.body)).toBe(200)
+      expect(patched.body.data).toEqual({ ...target, [field]: fits })
+
+      const stored = await storedRow(target.id)
+      const count = await raw.count('categories')
+      const refused = [
+        await admin.send('POST', '/api/admin/categories', {
+          slug: `over-${tag()}`,
+          name: 'Over',
+          [field]: over,
+        }),
+        await admin.send('PATCH', `/api/admin/categories/${target.id}`, { [field]: over }),
+      ]
+      expect(
+        refused.map((r) => [r.status, r.body.error?.code, refusedFields(r.body)]),
+        'POST, PATCH',
+      ).toEqual(refused.map(() => [400, 'validation.failed', [`body.${field}`]]))
+      // The admin shows the message alone, so it has to say which field.
+      for (const r of refused)
+        expect(JSON.stringify(r.body.error)).toContain(`${label}: at most ${max}`)
+      expect(await raw.count('categories')).toBe(count)
+      expect(await storedRow(target.id)).toEqual(stored)
+    },
+  )
+})
+
+describe('a category PATCH changes only the fields it names', () => {
+  // Kills: a default given to the fields POST and PATCH share, so a PATCH that leaves one out clears it.
+  it('AC-10: property: for any subset of name, description, parent and the three copy fields, clears included, the named fields are stored and every other keeps its value', async () => {
+    const parents = [await seedCategory(), await seedCategory()]
+    const text = (value: string) => fc.constantFrom('', value)
+    const edits = fc.record(
+      {
+        name: fc.constantFrom('Renamed', 'Renamed again'),
+        description: text('Described again'),
+        parentId: fc.constantFrom(null, parents[1]!.id),
+        seoTitle: text('Titled again'),
+        seoDescription: text('Summed up again'),
+        guide: text('Read this.\n\nThen that.'),
+      },
+      { requiredKeys: [] },
+    )
+    await fc.assert(
+      fc.asyncProperty(edits, async (body) => {
+        const made = await admin.send<Category>('POST', '/api/admin/categories', {
+          slug: `named-${tag()}`,
+          name: 'Garden tools',
+          description: 'For small gardens',
+          parentId: parents[0]!.id,
+          position: 3,
+          ...COPY,
+        })
+        expect(made.status, JSON.stringify(made.body)).toBe(201)
+        const before = made.body.data!
+
+        const res = await admin.send<Category>('PATCH', `/api/admin/categories/${before.id}`, body)
+
+        const context = JSON.stringify({ body, answer: res.body })
+        expect(res.status, context).toBe(200)
+        const stored = (await adminList()).find((c) => c.id === before.id)
+        expect(stored, context).toEqual({ ...before, ...body })
+      }),
+      { numRuns: 25, examples: [[{ name: 'Renamed' }], [{ description: '' }]] },
+    )
+  }, 60_000)
+})
+
+describe('the storefront reads one category with its copy', () => {
+  const single = (slug: string) => admin.send<Category>('GET', `/api/categories/${slug}`)
+
+  // Kills: a page read served from a document that never gets the fields, or the guide riding in the list, which every
+  // home page and nav fragment carries in its HTML.
+  it('AC-3: GET /api/categories/:slug answers the category with its SEO fields and guide, and the new values after an update, while no item of GET /api/categories has any of the three keys', async () => {
+    const made = await admin.send<Category>('POST', '/api/admin/categories', {
+      slug: `read-${tag()}`,
+      name: 'Read',
+      description: 'Above the grid',
+      ...COPY,
+    })
+    expect(made.status, JSON.stringify(made.body)).toBe(201)
+    const created = made.body.data!
+    await drain()
+
+    const first = await single(created.slug)
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    expect(first.body.data).toMatchObject({ ...created, ...COPY })
+
+    const next = { seoTitle: 'Read again', guide: '' }
+    const patched = await admin.send('PATCH', `/api/admin/categories/${created.id}`, next)
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200)
+    await drain()
+    expect((await single(created.slug)).body.data).toMatchObject({ ...created, ...COPY, ...next })
+
+    const listed = await storefrontCategories()
+    expect(listed.find((c) => c.id === created.id)).toMatchObject({
+      slug: created.slug,
+      name: created.name,
+      description: created.description,
+    })
+    expect(listed.map(copyOf)).toEqual(listed.map(() => ({})))
+  })
+
+  // Kills: an upgraded store whose documents were written before the fields, answering undefined to the page.
+  it('AC-3: a stored document without the three keys answers each as an empty string and its other fields as stored', async () => {
+    const category = await seedCategory({ name: 'Older' })
+    await drain()
+    const doc = (await k.documentStore.get<Record<string, unknown>>('categories', category.slug))!
+    const older = Object.fromEntries(
+      Object.entries(doc).filter(([key]) => !COPY_KEYS.some((name) => name === key)),
+    )
+    await k.documentStore.put('categories', category.slug, older)
+    expect(copyOf((await k.documentStore.get('categories', category.slug))!)).toEqual({})
+
+    const res = await single(category.slug)
+    expect(res.status, JSON.stringify(res.body)).toBe(200)
+    expect(res.body.data).toMatchObject({
+      id: category.id,
+      slug: category.slug,
+      name: 'Older',
+      seoTitle: '',
+      seoDescription: '',
+      guide: '',
+    })
+  })
+
+  // Kills: an unknown slug answered 200 with nothing, or the router's own 404, which a page cannot tell from an API
+  // that has no such route.
+  it('AC-3: an unknown slug answers 404 in the error envelope, naming the slug', async () => {
+    const slug = `gone-${tag()}`
+    const res = await single(slug)
+
+    expect([res.status, res.body.error?.code]).toEqual([404, 'not_found'])
+    expect(res.body.error?.message).toContain(slug)
+    expect(res.body.data).toBeUndefined()
+  })
+})

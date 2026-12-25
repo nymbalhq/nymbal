@@ -605,6 +605,31 @@ function promotionsBlock() {
     .superRefine((block, ctx) => packageBesideBuiltIn('promotions', block, ctx))
 }
 
+/**
+ * The notifications slot's block: every other slot's fields, and the addresses told through the store's email slot.
+ * An address is checked here, at load, so a typo is refused rather than never mailed.
+ */
+function notificationsBlock() {
+  return z
+    .object({
+      provider: providerNameSchema('notifications.provider'),
+      config: z.record(z.string(), z.unknown()).optional(),
+      package: packageNameSchema.optional(),
+      email: z.array(z.string()).default([]),
+    })
+    .superRefine((block, ctx) => {
+      packageBesideBuiltIn('notifications', block, ctx)
+      block.email.forEach((address, i) => {
+        if (z.email().safeParse(address).success) return
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['email', i],
+          message: `commerce.notifications.email[${i}] is not an email address: '${address}'`,
+        })
+      })
+    })
+}
+
 /** A percent from 0 to 100 written with at most four decimals, so it is a whole number of parts per million. */
 const taxPercentSchema = z
   .number()
@@ -748,6 +773,7 @@ export const commerceSchema = z.object({
   tax: taxBlock(),
   // Absent is the kernel's own engine, so a config written before the slot existed keeps working.
   promotions: promotionsBlock().default({ provider: 'native', onUnavailable: 'proceed' }),
+  notifications: notificationsBlock().default({ provider: 'native', email: [] }),
   ai: adapterBlock('ai'),
   orders: z
     .object({
@@ -857,6 +883,11 @@ export const heartbeatSchema = z.object({
       amountMinor: z.number().int().positive().default(100),
     })
     .prefault({}),
+  /**
+   * Asks the payments provider about the store's pending orders and fails when one is paid there: its webhook never
+   * arrived or was not applied. Runs only where the provider delivers webhooks.
+   */
+  webhooks: z.boolean().default(true),
 })
 
 /**
@@ -1005,11 +1036,15 @@ const acpKeys = z.array(acpKeyEntry).superRefine((entries, ctx) => {
 /** The product fields the content role may propose. */
 export const CONTENT_ROLE_FIELDS = ['seoTitle', 'seoDescription'] as const
 
+/** The category fields the content role may propose. */
+export const CATEGORY_ROLE_FIELDS = ['seoTitle', 'seoDescription', 'guide'] as const
+
 /**
  * The content role: a weekly (or daily) night-shift review that asks the store's model for SEO copy on products whose
  * declared `fields` are missing or break the copy rules, and leaves each answer as a pending proposal. It writes
  * nothing itself. `prompt` is the merchant's voice, added to the role's instructions; `maxProducts` bounds the
- * requests of one run and `maxTokensPerRun` the tokens it may spend.
+ * requests of one run and `maxTokensPerRun` the tokens it may spend. After the products it reviews up to
+ * `maxCategories` categories for their `categoryFields`; `[]` turns the category review off.
  */
 const contentRoleSchema = z
   .object({
@@ -1023,6 +1058,11 @@ const contentRoleSchema = z
     prompt: z.string().min(1).max(2000).optional(),
     maxProducts: z.number().int().min(1).max(50).default(20),
     maxTokensPerRun: z.number().int().min(1000).default(100_000),
+    categoryFields: z
+      .array(z.enum(CATEGORY_ROLE_FIELDS))
+      .transform((fields) => [...new Set(fields)])
+      .default(() => [...CATEGORY_ROLE_FIELDS]),
+    maxCategories: z.number().int().min(1).max(20).default(5),
   })
   .strict()
 

@@ -166,6 +166,26 @@
   min-width: 0;
 }
 
+/* ---- Buying guide ---- */
+
+.plp-guide {
+  max-width: 70ch;
+  margin-top: var(--nymbal-spacing-xl, 2rem);
+  padding-top: var(--nymbal-spacing-lg, 1.5rem);
+  border-top: 1px solid var(--nymbal-color-border, #e4e4e7);
+}
+
+.plp-guide h2 {
+  font-size: 1.25rem;
+  font-weight: var(--nymbal-font-weight-bold, 700);
+  margin-bottom: var(--nymbal-spacing-sm, 0.5rem);
+}
+
+.plp-guide p {
+  color: var(--nymbal-color-text, #18181b);
+  margin-bottom: var(--nymbal-spacing-sm, 0.5rem);
+}
+
 /* ---- nymbal-product-filter integration ---- */
 
 nymbal-product-filter {

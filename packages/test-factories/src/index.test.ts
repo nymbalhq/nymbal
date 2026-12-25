@@ -1,6 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import fc from 'fast-check'
-import { seedRandom, resetRandom, createProduct, createOrder, createCart, createCustomer } from './index.js'
+import {
+  seedRandom,
+  resetRandom,
+  createProduct,
+  createOrder,
+  createCart,
+  createCustomer,
+} from './index.js'
 
 beforeEach(() => resetRandom())
 
@@ -56,7 +63,15 @@ describe('factory shapes', () => {
   })
 
   it('createCart items sum matches subtotal', () => {
-    const item = { variantId: 'v1', productId: 'p1', productName: 'P', variantName: 'D', priceMinor: 1000, qty: 3, imageUrl: '' }
+    const item = {
+      variantId: 'v1',
+      productId: 'p1',
+      productName: 'P',
+      variantName: 'D',
+      priceMinor: 1000,
+      qty: 3,
+      imageUrl: '',
+    }
     const cart = createCart({ items: [item], subtotalMinor: 3000 })
     const sum = cart.items.reduce((acc, i) => acc + i.priceMinor * i.qty, 0)
     expect(sum).toBe(cart.subtotalMinor)

@@ -83,11 +83,30 @@ export async function readStoredSettings(
   }
 }
 
+/** The saved rows of `slot` its provider does not take from Settings (it no longer does, or another one did). */
+export function unusedSettings(
+  { slot, provider, declared }: DeclaredSlot,
+  rows: readonly SettingRow[],
+): Array<{ path: string; detail: string }> {
+  return rows
+    .filter((row) => row.slot === slot && !declared.some((decl) => decl.path === row.path))
+    .map(({ path, ciphertext }) => ({
+      path,
+      // A secret never goes into nymbal.config.ts, a file the store commits.
+      detail:
+        `${slot}.${path} is saved in Settings, but ${provider} does not take it from there: the saved value is not used. ` +
+        (ciphertext !== null
+          ? 'Remove it '
+          : `If the store needs it, set commerce.${slot}.config.${path} in nymbal.config.ts; then remove the saved one `) +
+        `with \`nymbal secrets clear --slot ${slot} --path ${path}\``,
+    }))
+}
+
 /**
  * The values the rows give the fields the config and the environment leave unset, decrypted under
  * `NYMBAL_SECRETS_KEY`; each joins the process's secret set. A row that config or env shadows is not read, only
- * warned of. A row the fill would use refuses with a `ConfigError` naming slot and path when the key is unset or
- * malformed, is another key, or the row does not decrypt.
+ * warned of, as is a row the provider does not declare. A row the fill would use refuses with a `ConfigError` naming
+ * slot and path when the key is unset or malformed, is another key, or the row does not decrypt.
  */
 export function settingValues(
   config: NymbalConfig,
@@ -98,7 +117,11 @@ export function settingValues(
 ): SettingValue[] {
   const values: SettingValue[] = []
   let key: SecretsKey | undefined
-  for (const { slot, declared } of slots) {
+  for (const owner of slots) {
+    const { slot, declared } = owner
+    for (const { path, detail } of unusedSettings(owner, rows)) {
+      logger.warn({ slot, path }, `settings: ${detail}`)
+    }
     const block = config.commerce[slot].config ?? {}
     for (const decl of declared) {
       const row = rows.find((r) => r.slot === slot && r.path === decl.path)

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm'
 import {
   PROPOSAL_OUTCOME_UNKNOWN,
   type ProposalDecider,
@@ -79,6 +79,8 @@ export interface ProposalCursor {
 export interface ProposalQuery {
   status: 'pending' | 'decided' | 'all'
   proposerId?: string
+  /** Leaves out this proposer's rows; a row with no proposer stays. */
+  exceptProposerId?: string
   tool?: string
   cursor?: ProposalCursor
   limit: number
@@ -100,7 +102,8 @@ export interface ProposalRepository extends StoreRepository {
   settle(tx: Tx, id: string, settlement: ProposalSettlement): Promise<boolean>
   /** Newest first, the rows before `cursor`, at most `limit`. */
   list(tx: ReadTx, q: ProposalQuery): Promise<ProposalRecord[]>
-  countPending(tx: ReadTx): Promise<number>
+  /** Every pending row, or only `proposerId`'s. */
+  countPending(tx: ReadTx, proposerId?: string): Promise<number>
   /** Rows still `approved` that were decided before `decidedBefore`, oldest decision first, at most `limit`. */
   listStuck(tx: ReadTx, q: { decidedBefore: Date; limit: number }): Promise<ProposalRecord[]>
   /** When each proposal settled `failed` with an unknown outcome at or after `since` was settled, oldest first. */
@@ -217,6 +220,9 @@ function listWhere(
     q.status === 'pending' ? eq(t.status, 'pending') : undefined,
     q.status === 'decided' ? ne(t.status, 'pending') : undefined,
     q.proposerId === undefined ? undefined : eq(t.proposerId, q.proposerId),
+    q.exceptProposerId === undefined
+      ? undefined
+      : or(isNull(t.proposerId), ne(t.proposerId, q.exceptProposerId)),
     q.tool === undefined ? undefined : eq(t.tool, q.tool),
     cursor === undefined
       ? undefined
@@ -340,12 +346,17 @@ export function createProposalRepository(store: CommandStore): ProposalRepositor
         .limit(q.limit)
       return rows.map((row) => toRecord('postgres', row))
     },
-    async countPending(tx) {
+    async countPending(tx, proposerId) {
       const n = sql<number | string>`count(*)`
+      const waiting = (t: Table) =>
+        and(
+          eq(t.status, 'pending'),
+          proposerId === undefined ? undefined : eq(t.proposerId, proposerId),
+        )
       const [row] =
         tx.kind === 'sqlite'
-          ? sqliteDb(tx).select({ n }).from(s).where(eq(s.status, 'pending')).all()
-          : await postgresDb(tx).select({ n }).from(p).where(eq(p.status, 'pending'))
+          ? sqliteDb(tx).select({ n }).from(s).where(waiting(s)).all()
+          : await postgresDb(tx).select({ n }).from(p).where(waiting(p))
       return Number(row?.n ?? 0)
     },
     async listStuck(tx, q) {

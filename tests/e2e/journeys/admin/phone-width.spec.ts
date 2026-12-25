@@ -120,6 +120,11 @@ test.describe('Admin at Pixel 7', () => {
     await signIn(page)
 
     const main = page.locator('main')
+    // Kills: the header's "Unsaved changes" pushing Save past the right edge, which an unedited form does not show.
+    const edited = async () => {
+      await page.getByTestId('admin-product-name').fill('Linen shirt, edited')
+      await expect(page.getByText('Unsaved changes')).toBeVisible()
+    }
     // `answer`: an API path the page fetches, awaited when the page has no rendered data to wait on.
     const pages: Array<{
       name: string
@@ -163,12 +168,12 @@ test.describe('Admin at Pixel 7', () => {
         path: `products/${seeded.product.slug}`,
         // The admin API has no GET /api/admin/products/:slug today, so the form stays empty: measured once it answers.
         answer: `/api/admin/products/${seeded.product.slug}`,
-        ready: () => expect(page.getByTestId('admin-product-name')).toBeEditable(),
+        ready: edited,
       },
       {
         name: 'new product',
         path: 'products/new',
-        ready: () => expect(page.getByTestId('admin-product-name')).toBeEditable(),
+        ready: edited,
       },
       {
         name: 'inventory',

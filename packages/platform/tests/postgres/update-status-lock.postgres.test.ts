@@ -79,11 +79,9 @@ describe('a move waits for the money a refund is settling', () => {
       const { rows } = await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
       const holderPid = rows[0]!.pid
 
-      answer = admin
-        .call('POST', `/api/admin/orders/${order.orderId}/process`, {})
-        .finally(() => {
-          settled = true
-        })
+      answer = admin.call('POST', `/api/admin/orders/${order.orderId}/process`, {}).finally(() => {
+        settled = true
+      })
 
       await vi.waitFor(
         async () => {

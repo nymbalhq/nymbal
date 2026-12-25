@@ -149,4 +149,5 @@ commerce: {
 },
 ```
 
-The model must support tool calls.
+The model must support tool calls. `baseUrl` is set in the config only: the admin's Settings hold the key, never the
+address it is sent to.

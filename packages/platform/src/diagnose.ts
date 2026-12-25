@@ -60,7 +60,7 @@ import { createOrderRepository } from './repositories/order.js'
 import { createOrderTaxDocumentRepository } from './repositories/order-tax-document.js'
 import { daysUntil, legacyUntilOf, legacyWindowOpen } from './services/legacy-passwords.js'
 import { filesTaxDocuments } from './services/tax-documents.js'
-import { listStoredSettings, settingValues } from './settings/load.js'
+import { listStoredSettings, settingValues, unusedSettings } from './settings/load.js'
 import type { SettingValue } from './settings/resolve.js'
 import { scrub, scrubbingLogger } from './settings/secret-set.js'
 
@@ -384,6 +384,7 @@ export async function diagnose(
     commandStore === undefined
       ? { ok: true, value: [] }
       : await within(timeoutMs, () => listStoredSettings(commandStore))
+  const unused: DiagnosisCheck[] = []
   /** The values Settings give `slot`'s declared fields, decrypted; a row that cannot be read fails the slot. */
   const settingsOf = async (slot: CommerceSlot): Promise<SettingValue[]> => {
     const provider = providers[slot]
@@ -391,7 +392,11 @@ export async function diagnose(
     const declared = declaredSettings(await importAdapterModule(slot, choices[slot], env))
     if (declared.length === 0) return []
     if (!stored.ok) throw new Error(`settings not read: ${stored.detail}`)
-    return settingValues(config, [{ slot, provider, declared }], stored.value, env, logger)
+    const owner = { slot, provider, declared }
+    for (const { path, detail } of unusedSettings(owner, stored.value)) {
+      unused.push({ name: `setting ${slot}.${path}`, status: 'degraded', detail })
+    }
+    return settingValues(config, [owner], stored.value, env, logger)
   }
 
   const slots: DiagnosisCheck[] = []
@@ -517,6 +522,7 @@ export async function diagnose(
     storeCheck,
     migrationsCheck,
     ...slots,
+    ...unused,
     ...primitives,
     eventsCheck,
     legacyCheck,

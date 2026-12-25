@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +11,7 @@ import { adminToken as sharedAdminToken } from '../../support/checkout'
 import { ADMIN_EMAIL, ADMIN_PASSWORD, SHIPPING_ADDRESS, signInAsAdmin } from '../../support/admin'
 import { startAiStandIn, type AiStandIn, type ScriptReply } from '../../../support/ai-stand-in'
 import { goldenScript } from '../../../support/assistant-golden'
+import { freePort } from '../../../support/ports'
 
 // The merchant's assistant in the admin's Cmd-K palette (the Ask tab), on an API of the journey's own started from
 // tests/e2e/fixtures/assistant (the demo store, `ai` on Anthropic, its baseUrl a provider stand-in in `script` mode this
@@ -46,17 +46,6 @@ const WEATHER = 'What is the weather in Paris?'
 const LONG = 'Tell me everything about the Stoneware Mug, slowly.'
 /** A long answer, a word at a time, then a write: what a turn the merchant stopped would have gone on to propose. */
 const LONG_ANSWER = Array.from({ length: 40 }, (_, i) => `word${i + 1}`).join(' ')
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer()
-    srv.once('error', reject)
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      srv.close(() => resolvePort(port))
-    })
-  })
-}
 
 interface Api {
   child: ChildProcess

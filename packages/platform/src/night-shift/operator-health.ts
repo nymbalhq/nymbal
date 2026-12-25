@@ -69,5 +69,48 @@ const failedRuns: OperatorCheck = {
   },
 }
 
+const heartbeatFailed: OperatorCheck = {
+  subject: 'heartbeat.failed',
+  async find(tx, deps, ctx) {
+    const since = new Date(ctx.now.getTime() - DATA_DAY_READ_MS)
+    const bad = (await deps.repos.heartbeatRun.listSince(tx, since)).filter(
+      (run) =>
+        run.status !== 'ok' && localDayOf(new Date(run.startedAt), ctx.timeZone) === ctx.dataDay,
+    )
+    if (bad.length === 0) return null
+    const runs = bad.length
+    const checks = [...new Set(bad.map((run) => run.check))].sort().join(', ')
+    return {
+      subject: 'heartbeat.failed',
+      severity: 'warning',
+      summary: `${runs} heartbeat ${plural(runs, 'check', 'checks')} did not pass yesterday: ${checks}.`,
+      facts: { runs, checks },
+    }
+  },
+}
+
+const notificationsFailed: OperatorCheck = {
+  subject: 'notifications.failed',
+  async find(tx, deps, ctx) {
+    const since = new Date(ctx.now.getTime() - DATA_DAY_READ_MS)
+    const notifications = (await deps.repos.notification.failedSince(tx, since)).filter(
+      (at) => localDayOf(new Date(at), ctx.timeZone) === ctx.dataDay,
+    ).length
+    if (notifications === 0) return null
+    return {
+      subject: 'notifications.failed',
+      severity: 'warning',
+      summary: `${notifications} ${plural(notifications, 'notification', 'notifications')} to you could not be delivered yesterday; check commerce.notifications.`,
+      facts: { notifications },
+    }
+  },
+}
+
 /** The operator checks, in the order their insights are written. */
-export const OPERATOR_CHECKS: OperatorCheck[] = [deadEvents, outcomeUnknown, failedRuns]
+export const OPERATOR_CHECKS: OperatorCheck[] = [
+  deadEvents,
+  outcomeUnknown,
+  failedRuns,
+  heartbeatFailed,
+  notificationsFailed,
+]

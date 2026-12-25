@@ -1,8 +1,9 @@
-import { request as playwrightRequest, type Page } from '@playwright/test'
+import { request as playwrightRequest, type Locator, type Page } from '@playwright/test'
 import { expect, test } from '../../support/fixtures'
 import { ADMIN_EMAIL, ADMIN_PASSWORD, placeOrder } from '../../support/admin'
 import { adminToken } from '../../support/checkout'
 import { API_URL } from '../../support/csrf'
+import { seedFailedNotification, seedHeartbeatRun } from '../../support/heartbeat'
 import { phoneWidths } from '../../support/phone-width'
 import { seedInsight } from '../../support/insights'
 import { proposeProduct } from '../../support/proposals'
@@ -23,6 +24,33 @@ async function expectPhoneWidth(page: Page, name: string): Promise<void> {
   const { scrollWidth, innerWidth, viewport, measured } = await phoneWidths(page, name)
   expect.soft(scrollWidth, measured).toBeLessThanOrEqual(viewport + 1)
   expect.soft(innerWidth, measured).toBe(viewport)
+}
+
+/**
+ * How a table's row reaches the reader: `clipped` lists what hides part of it, an element of the row that cuts its own
+ * text or one around the table that hides what overflows it; `right` is the right edge of the table, or of the
+ * element inside `main` that scrolls it.
+ */
+async function rowReach(row: Locator): Promise<{ clipped: string[]; right: number }> {
+  return row.evaluate((el) => {
+    const hides = (e: Element) => ['hidden', 'clip'].includes(getComputedStyle(e).overflowX)
+    // One pixel wide is text for a screen reader alone.
+    const cut = (e: Element) => hides(e) && e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1
+    const name = (e: Element) =>
+      `${e.tagName.toLowerCase()} "${(e.textContent ?? '').slice(0, 40)}"`
+    const clipped = [el, ...el.querySelectorAll('*')].filter(cut).map(name)
+    const table = el.closest('table') ?? el.parentElement!
+    let box: Element = table
+    for (let e = table.parentElement; e !== null && e.tagName !== 'MAIN'; e = e.parentElement) {
+      if (e.scrollWidth <= e.clientWidth + 1) continue
+      if (['auto', 'scroll'].includes(getComputedStyle(e).overflowX)) {
+        box = e
+        break
+      }
+      if (hides(e)) clipped.push(name(e))
+    }
+    return { clipped, right: box.getBoundingClientRect().right }
+  })
 }
 
 test.describe('Admin at a phone’s width @phone-width', () => {
@@ -224,5 +252,48 @@ test.describe('Admin at a phone’s width @phone-width', () => {
       table.width <= table.card || table.scroller,
       `daily table ${table.width} px in a ${table.card} px card, scrolls inside it: ${table.scroller}`,
     ).toBe(true)
+  })
+
+  test('AC-10: the Heartbeat page, with a run whose detail and a notification whose error are long and unbroken, is no wider than the viewport, and each row is whole, in a table that fits or scrolls inside its card', async ({
+    page,
+  }) => {
+    const detail = `POST /api/checkout answered 500 ${'d'.repeat(200)}`
+    const lastError = `webhook: ${'e'.repeat(200)}`
+    const title = `The store check failed ${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+    const runId = await seedHeartbeatRun(detail)
+    await seedFailedNotification(title, lastError)
+
+    await page.goto('login')
+    await page.getByTestId('admin-login-email').fill(ADMIN_EMAIL)
+    await page.getByTestId('admin-login-password').fill(ADMIN_PASSWORD)
+    await page.getByTestId('admin-login-submit').click()
+    await page.waitForURL((url) => !url.pathname.replace(/\/$/, '').endsWith('/login'), {
+      timeout: 15_000,
+    })
+    await page.goto('heartbeat')
+    const run = page.getByTestId(`admin-heartbeat-run-${runId}`)
+    const told = page
+      .getByTestId('admin-heartbeat-notifications')
+      .getByRole('row')
+      .filter({ hasText: title })
+    await expect(run).toContainText(detail, { timeout: 15_000 })
+    await expect(told).toContainText(`Failed: ${lastError}`)
+    await expect(page.locator('main .animate-pulse')).toHaveCount(0, { timeout: 10_000 })
+
+    await expectPhoneWidth(page, 'heartbeat')
+    const off = await rightEdge(page, 'admin-heartbeat-off')
+    expect
+      .soft(off.right, `the off notice: right edge ${off.right}, viewport ${off.viewport}`)
+      .toBeLessThanOrEqual(off.viewport + 1)
+    for (const [name, row] of [
+      ['run', run],
+      ['notification', told],
+    ] as const) {
+      const { clipped, right } = await rowReach(row)
+      expect.soft(clipped, `what cuts the ${name} row`).toEqual([])
+      expect
+        .soft(right, `the ${name} table or its scroller: right edge ${right}`)
+        .toBeLessThanOrEqual(off.viewport + 1)
+    }
   })
 })

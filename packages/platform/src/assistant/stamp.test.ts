@@ -181,6 +181,17 @@ describe('the eval stamp', () => {
     expect(assistantEvalHash(listing(reordered))).toBe(base)
   })
 
+  // Kills: a category tool offered to the assistant, which moves the stamp and holds a release on a paid run.
+  it('AC-14: the category update an admin’s agents are listed is not offered to the assistant, so the hash is the same with it in the listing and without it', () => {
+    const listed = surface.list(ADMIN)
+    const isCategory = (t: ToolDefinition) => t.name.startsWith('admin_categories_')
+    const without = listed.filter((t) => !isCategory(t))
+
+    expect(listed.filter(isCategory).map((t) => t.name)).toEqual(['admin_categories_update'])
+    expect(assistantTools(listed).filter(isCategory)).toEqual([])
+    expect(assistantEvalHash(listing(listed))).toBe(assistantEvalHash(listing(without)))
+  })
+
   it('AC-9a: the stamp does not move with the clock: under system clocks a year apart the hash and both prompts are equal, and each prompt’s second line is the date line of the stamp’s fixed day in the stamp store’s time zone', () => {
     const DATE_LINE =
       /^Today is [A-Z][a-z]+day \d{4}-\d{2}-\d{2} in the store's time zone \(.+\); work out dates such as "the last 30 days" from today\.$/

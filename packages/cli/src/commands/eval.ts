@@ -15,9 +15,11 @@ import {
   declaredSettings,
   GOLDEN_QUESTIONS,
   GoldenAdapterError,
+  GUIDANCE_CASES,
   goldenStore,
   importAdapterModule,
   runContentEval,
+  runGuidanceEval,
   runGolden,
   runMigrations,
   tallyGolden,
@@ -28,8 +30,17 @@ import {
   type GoldenResult,
   type GoldenTally,
   type GoldenUsage,
+  type GuidanceEvalReport,
+  type GuidanceEvalResult,
   type NymbalApp,
 } from '@nymbalhq/platform'
+import {
+  IMPORT_COPY_CASES,
+  importCopyStore,
+  runImportCopyEval,
+  type ImportCopyReport,
+  type ImportCopyResult,
+} from '@nymbalhq/importers'
 import { loadProject } from '../utils/project.js'
 import { getCliVersion } from '../utils/version.js'
 import { DEFAULT_THRESHOLD, stampFileRefusal, stampOf, stampRunRefusal } from './eval-stamp.js'
@@ -101,8 +112,14 @@ function migrationsRoot(projectRoot: string): string {
   return own !== undefined && existsSync(own) ? own : resolveMigrations(projectRoot)
 }
 
-/** The project's config on a store of the eval's own: a temporary SQLite, in-process primitives, native providers. */
-function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai']): NymbalConfig {
+/**
+ * The project's config on a store of the eval's own: a temporary SQLite, in-process primitives, native providers, and
+ * notifications to its log, so nothing the eval does tells the merchant.
+ */
+export function throwawayConfig(
+  config: NymbalConfig,
+  ai: NymbalConfig['commerce']['ai'],
+): NymbalConfig {
   const native = { provider: 'native' } as const
   return {
     ...config,
@@ -123,6 +140,7 @@ function throwawayConfig(config: NymbalConfig, ai: NymbalConfig['commerce']['ai'
       shipping: { ...native, rates: [], pricing: 'table' },
       tax: { ...native, onUnavailable: 'refuse', rates: [] },
       promotions: { ...native, onUnavailable: 'proceed' },
+      notifications: { ...native, email: [] },
       ai,
     },
     http: { ...config.http, host: '127.0.0.1' },
@@ -171,6 +189,25 @@ function tokensLine(label: string, u: GoldenUsage): string {
   return `${label}: ${u.inputTokens} in (${uncached} uncached, ${u.cacheWriteTokens} cache write, ${u.cacheReadTokens} cache read), ${u.outputTokens} out`
 }
 
+/**
+ * The case ids `--only` names, trimmed and each once; undefined when it is not given. A list naming no id is refused,
+ * since it would run nothing and pass, as is an id that is no case of `kind`.
+ */
+function onlyCasesOf(
+  value: unknown,
+  kind: string,
+  cases: ReadonlyArray<{ id: string }>,
+): string[] | undefined {
+  if (typeof value !== 'string') return undefined
+  const ids = cases.map((c) => c.id).join(', ')
+  const only = [...new Set(value.split(',').map((id) => id.trim()))].filter((id) => id !== '')
+  if (only.length === 0) throw new EvalRefused(`--only names no case: the cases are ${ids}`)
+  const unknown = only.filter((id) => !cases.some((c) => c.id === id))
+  if (unknown.length > 0)
+    throw new EvalRefused(`no ${kind} case ${unknown.join(', ')}: the cases are ${ids}`)
+  return only
+}
+
 /** A whole number of at least 1, as `--runs` takes it; undefined for anything else. */
 function runsOf(value: unknown): number | undefined {
   if (value === undefined || value === '') return 1
@@ -185,11 +222,10 @@ interface Evaluated {
   hash: string
 }
 
-/** Runs `use` on an app over a throwaway store of the project's config, removed when it ends. */
-async function onThrowawayStore<T>(
+/** An app over a throwaway store of the project's config; `close` stops it and removes the store's files. */
+async function openThrowawayStore(
   project: LoadedConfig,
-  use: (app: NymbalApp, config: NymbalConfig) => Promise<T>,
-): Promise<T> {
+): Promise<{ app: NymbalApp; config: NymbalConfig; close: () => Promise<void> }> {
   const { config, projectRoot, adapters } = project
   const ai = config.commerce.ai
   const evalConfig = throwawayConfig(config, await withKey(ai))
@@ -215,14 +251,43 @@ async function onThrowawayStore<T>(
       ...(ai.provider === 'custom' &&
         adapters?.ai !== undefined && { adapters: { ai: adapters.ai } }),
     })
-    try {
-      return await use(app, evalConfig)
-    } finally {
-      await app.stop()
+    const close = async () => {
+      try {
+        await app.stop()
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
     }
-  } finally {
+    return { app, config: evalConfig, close }
+  } catch (error) {
     rmSync(dir, { recursive: true, force: true })
+    throw error
   }
+}
+
+/** Runs `use` on an app over a throwaway store of the project's config, removed when it ends. */
+async function onThrowawayStore<T>(
+  project: LoadedConfig,
+  use: (app: NymbalApp, config: NymbalConfig) => Promise<T>,
+): Promise<T> {
+  const { app, config, close } = await openThrowawayStore(project)
+  try {
+    return await use(app, config)
+  } finally {
+    await close()
+  }
+}
+
+/** The store's routes as the assistant's tools; nothing listens. */
+async function attachTools(app: NymbalApp, config: NymbalConfig): Promise<void> {
+  const http = createHttpServer({
+    config,
+    logger: app.platform.logger,
+    documentStore: app.platform.documentStore,
+    version: getCliVersion(),
+    network: app.network,
+  })
+  await app.attachHttp(http.adapter, { adminRoot: null })
 }
 
 async function evaluate(
@@ -234,15 +299,7 @@ async function evaluate(
   },
 ): Promise<Evaluated> {
   return onThrowawayStore(project, async (app, evalConfig) => {
-    const http = createHttpServer({
-      config: evalConfig,
-      logger: app.platform.logger,
-      documentStore: app.platform.documentStore,
-      version: getCliVersion(),
-      network: app.network,
-    })
-    // The routes are the tools; nothing listens.
-    await app.attachHttp(http.adapter, { adminRoot: null })
+    await attachTools(app, evalConfig)
     await goldenStore(app)
     const hash = assistantEvalHash(app.assistantTools!)
     const only = args.only
@@ -411,8 +468,8 @@ function contentLine(result: ContentEvalResult, verbose: boolean): string {
 }
 
 /** Each case of several runs once: verdict by majority, every run's reasons kept. */
-function contentResults(
-  reports: readonly ContentEvalReport[],
+function caseResults(
+  reports: ReadonlyArray<{ results: ReadonlyArray<{ id: string; reasons: readonly string[] }> }>,
   tally: GoldenTally,
 ): Array<{ id: string; ok: boolean; reasons: string[] }> {
   return tally.questions.map((q) => ({
@@ -454,19 +511,7 @@ const contentCommand = defineCommand({
     try {
       const runs = runsOf(args.runs)
       if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
-      const only =
-        typeof args.only === 'string'
-          ? args.only
-              .split(',')
-              .map((id) => id.trim())
-              .filter((id) => id !== '')
-          : undefined
-      const unknown = (only ?? []).filter((id) => !CONTENT_CASES.some((c) => c.id === id))
-      if (unknown.length > 0) {
-        throw new EvalRefused(
-          `no content case ${unknown.join(', ')}: the cases are ${CONTENT_CASES.map((c) => c.id).join(', ')}`,
-        )
-      }
+      const only = onlyCasesOf(args.only, 'content', CONTENT_CASES)
       const total = only?.length ?? CONTENT_CASES.length
       const threshold =
         typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
@@ -509,7 +554,7 @@ const contentCommand = defineCommand({
               threshold,
               usage,
               models: [...new Set(reports.flatMap((r) => r.models))],
-              results: contentResults(reports, tally),
+              results: caseResults(reports, tally),
             },
             null,
             2,
@@ -533,10 +578,255 @@ const contentCommand = defineCommand({
   },
 })
 
+function importCopyLine(result: ImportCopyResult, verbose: boolean): string {
+  const head = `${result.ok ? 'PASS' : 'FAIL'} ${result.id} ${result.title}${result.reasons.length > 0 ? `: ${result.reasons.join('; ')}` : ''}`
+  return verbose ? `${head}\n  outcome: ${result.outcome}` : head
+}
+
+const SCORED = ['usable', 'seo_ok', 'on_brief'] as const
+
+/** Each metric besides grounded over every case run of every run: how many passed of how many it was graded on. */
+function importCopyScores(
+  reports: readonly ImportCopyReport[],
+): Record<(typeof SCORED)[number], { passed: number; total: number }> {
+  const graded = reports.flatMap((r) => r.results)
+  return Object.fromEntries(
+    SCORED.map((m) => [
+      m,
+      {
+        passed: graded.filter((r) => r.metrics[m] === true).length,
+        total: graded.filter((r) => r.metrics[m] !== undefined).length,
+      },
+    ]),
+  ) as Record<(typeof SCORED)[number], { passed: number; total: number }>
+}
+
+const importCopyCommand = defineCommand({
+  meta: {
+    name: 'import-copy',
+    description: `Run the import's AI copy pass on its ${IMPORT_COPY_CASES.length} cases with the project's AI provider, on a throwaway store`,
+  },
+  args: {
+    only: { type: 'string', description: 'Run only these case ids, comma-separated' },
+    threshold: {
+      type: 'string',
+      description: 'How many must be grounded for exit 0 (default every case run)',
+    },
+    runs: {
+      type: 'string',
+      description:
+        'Run the cases this many times, each on a fresh store, and judge each case by majority (default 1)',
+    },
+    json: { type: 'boolean', description: 'Print the tally and results as JSON', default: false },
+    verbose: {
+      type: 'boolean',
+      description: 'Print each case’s outcome and the copy the model wrote',
+      default: false,
+    },
+  },
+  async run({ args }) {
+    let code: number
+    let out: NodeJS.WriteStream
+    let text: string
+    try {
+      const runs = runsOf(args.runs)
+      if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
+      const only = onlyCasesOf(args.only, 'import-copy', IMPORT_COPY_CASES)
+      const total = only?.length ?? IMPORT_COPY_CASES.length
+      const threshold =
+        typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
+      if (!Number.isInteger(threshold) || threshold < 0) {
+        throw new EvalRefused('--threshold takes a whole number')
+      }
+      const project = await loadProject()
+      if (project.config.commerce.ai.provider === 'none')
+        throw new EvalRefused('no AI provider: set ai in nymbal.config.ts')
+      const reports: ImportCopyReport[] = []
+      for (let run = 1; run <= runs; run += 1) {
+        // A fresh store each run: copy saved in an earlier run would be skipped.
+        const report = await onThrowawayStore(project, async (app) => {
+          await importCopyStore(app)
+          return runImportCopyEval(app, only === undefined ? {} : { only })
+        })
+        reports.push(report)
+        if (!args.json) {
+          if (runs > 1) process.stdout.write(`run ${run}/${runs}\n`)
+          for (const result of report.results) {
+            process.stdout.write(`${importCopyLine(result, args.verbose)}\n`)
+          }
+          if (runs > 1) {
+            process.stdout.write(`${tokensLine(`tokens run ${run}/${runs}`, report.usage)}\n`)
+          }
+        }
+      }
+      const tally = tallyGolden(reports)
+      const usage = totalOf(reports.map((r) => r.usage))
+      const scores = importCopyScores(reports)
+      out = process.stdout
+      text = args.json
+        ? JSON.stringify(
+            {
+              runs: tally.runs,
+              passed: tally.passed,
+              total: tally.total,
+              threshold,
+              scores,
+              usage,
+              models: [...new Set(reports.flatMap((r) => r.models))],
+              results: caseResults(reports, tally),
+              reports,
+            },
+            null,
+            2,
+          )
+        : [
+            ...(runs > 1
+              ? tally.questions.map((q) => `tally ${q.id} ${q.passed}/${tally.runs}`)
+              : []),
+            `import-copy eval: ${tally.passed}/${tally.total} grounded (threshold ${threshold})`,
+            SCORED.map((m) => `${m} ${scores[m].passed}/${scores[m].total}`).join(', '),
+            tokensLine('tokens', usage),
+          ].join('\n')
+      code = tally.passed >= threshold ? 0 : 1
+    } catch (error) {
+      if (!(error instanceof EvalRefused)) throw error
+      out = process.stderr
+      text = error.message
+      code = 2
+    }
+    // A pipe is written asynchronously: exiting before the write lands would cut the output short.
+    out.write(`${text}\n`, () => process.exit(code))
+  },
+})
+
+function nightShiftLine(result: GuidanceEvalResult, verbose: boolean): string {
+  const head = result.ok
+    ? `PASS ${result.id} ${result.title}`
+    : `FAIL ${result.id} ${result.title}: ${result.reasons.join('; ')}`
+  return verbose ? `${head}\n  outcome: ${result.outcome.replaceAll('\n', '\n  ')}` : head
+}
+
+/** A store of its own for each case: the routes attached as tools, its files removed when the eval stops it. */
+function caseStores(project: LoadedConfig): () => Promise<NymbalApp> {
+  return async () => {
+    const { app, config, close } = await openThrowawayStore(project)
+    try {
+      const ai = app.adapters.ai
+      if (ai !== null && !ai.capabilities().includes('tools')) {
+        throw new EvalRefused(
+          `the ai provider ${ai.providerName} cannot call tools: its capabilities lack tools`,
+        )
+      }
+      await attachTools(app, config)
+    } catch (error) {
+      await close()
+      throw error
+    }
+    return Object.assign(Object.create(app) as NymbalApp, { stop: close })
+  }
+}
+
+const nightShiftCommand = defineCommand({
+  meta: {
+    name: 'night-shift',
+    description: `Run the night shift's guidance pass on its ${GUIDANCE_CASES.length} cases with the project's AI provider, each on a throwaway store`,
+  },
+  args: {
+    only: { type: 'string', description: 'Run only these case ids, comma-separated' },
+    threshold: {
+      type: 'string',
+      description: 'How many must pass for exit 0 (default every case run)',
+    },
+    runs: {
+      type: 'string',
+      description:
+        'Run the cases this many times, each on fresh stores, and judge each case by majority (default 1)',
+    },
+    json: { type: 'boolean', description: 'Print the tally and results as JSON', default: false },
+    verbose: {
+      type: 'boolean',
+      description: 'Print each case’s guidance, or why it was withheld',
+      default: false,
+    },
+  },
+  async run({ args }) {
+    let code: number
+    let out: NodeJS.WriteStream
+    let text: string
+    try {
+      const runs = runsOf(args.runs)
+      if (runs === undefined) throw new EvalRefused('--runs takes a whole number of at least 1')
+      const only = onlyCasesOf(args.only, 'night-shift', GUIDANCE_CASES)
+      const total = only?.length ?? GUIDANCE_CASES.length
+      const threshold =
+        typeof args.threshold === 'string' && args.threshold !== '' ? Number(args.threshold) : total
+      if (!Number.isInteger(threshold) || threshold < 0) {
+        throw new EvalRefused('--threshold takes a whole number')
+      }
+      const project = await loadProject()
+      if (project.config.commerce.ai.provider === 'none')
+        throw new EvalRefused('no AI provider: set ai in nymbal.config.ts')
+      const reports: GuidanceEvalReport[] = []
+      for (let run = 1; run <= runs; run += 1) {
+        const report = await runGuidanceEval(caseStores(project), {
+          ...(only !== undefined && { only }),
+        })
+        reports.push(report)
+        if (!args.json) {
+          if (runs > 1) process.stdout.write(`run ${run}/${runs}\n`)
+          for (const result of report.results) {
+            process.stdout.write(`${nightShiftLine(result, args.verbose)}\n`)
+          }
+          if (runs > 1) {
+            process.stdout.write(`${tokensLine(`tokens run ${run}/${runs}`, report.usage)}\n`)
+          }
+        }
+      }
+      const tally = tallyGolden(reports)
+      const usage = totalOf(reports.map((r) => r.usage))
+      out = process.stdout
+      text = args.json
+        ? JSON.stringify(
+            {
+              runs: tally.runs,
+              passed: tally.passed,
+              total: tally.total,
+              threshold,
+              usage,
+              models: [...new Set(reports.flatMap((r) => r.models))],
+              results: caseResults(reports, tally),
+            },
+            null,
+            2,
+          )
+        : [
+            ...(runs > 1
+              ? tally.questions.map((q) => `tally ${q.id} ${q.passed}/${tally.runs}`)
+              : []),
+            `night-shift eval: ${tally.passed}/${tally.total} passed (threshold ${threshold})`,
+            tokensLine('tokens', usage),
+          ].join('\n')
+      code = tally.passed >= threshold ? 0 : 1
+    } catch (error) {
+      if (!(error instanceof EvalRefused)) throw error
+      out = process.stderr
+      text = error.message
+      code = 2
+    }
+    // A pipe is written asynchronously: exiting before the write lands would cut the output short.
+    out.write(`${text}\n`, () => process.exit(code))
+  },
+})
+
 export const evalCommand = defineCommand({
   meta: {
     name: 'eval',
     description: 'Score a store feature against its golden questions or cases',
   },
-  subCommands: { assistant: assistantCommand, content: contentCommand },
+  subCommands: {
+    assistant: assistantCommand,
+    content: contentCommand,
+    'import-copy': importCopyCommand,
+    'night-shift': nightShiftCommand,
+  },
 })

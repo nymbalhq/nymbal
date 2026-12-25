@@ -1,6 +1,8 @@
 // Reads: .github/workflows/registry.yml, .github/workflows/nightly-trigger.yml
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { parseYaml } from './workflow-yaml'
@@ -108,6 +110,53 @@ describe('AC-19: the Pages token never sits beside third-party code, and only ma
       .sort()
 
     expect(refs).toEqual(['dev', 'main'])
+  })
+
+  it.each([
+    { nightly: 'green at the head', sha: 'abc123', green: 'https://example.test/run/1', runs: [] },
+    { nightly: 'not green at the head', sha: 'abc123', green: '', runs: ['dev'] },
+    { nightly: 'unread: the head lookup fails', sha: null, green: '', runs: ['dev'] },
+    { nightly: 'unread: the run lookup fails', sha: 'abc123', green: null, runs: ['dev'] },
+  ])('the trigger, with the nightly $nightly, dispatches it on $runs', ({ sha, green, runs }) => {
+    const script = workflow('nightly-trigger.yml')
+      .jobs['dispatch']!.steps.map((step) => step.run ?? '')
+      .find((run) => run.includes('nightly.yml'))!
+    const dir = mkdtempSync(join(tmpdir(), 'nymbal-trigger-'))
+    try {
+      // A gh that answers the two lookups as the case says (null: it fails) and logs each dispatch.
+      const answer = (text: string | null): string =>
+        text === null ? 'exit 1' : `printf '%s' '${text}'`
+      writeFileSync(
+        join(dir, 'gh'),
+        `#!/bin/sh
+case "$1 $2" in
+  "api repos/o/r/commits/dev") ${answer(sha)} ;;
+  "run list") case "$*" in *"--commit abc123 --status success"*) ${answer(green)} ;; *) exit 9 ;; esac ;;
+  "workflow run") echo "$*" >>"$LOG" ;;
+  *) exit 9 ;;
+esac
+`,
+      )
+      chmodSync(join(dir, 'gh'), 0o755)
+      const log = join(dir, 'log')
+      writeFileSync(log, '')
+      const r = spawnSync('bash', ['-e', '-c', script], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${dir}${delimiter}${process.env['PATH'] ?? ''}`,
+          GH_REPO: 'o/r',
+          LOG: log,
+        },
+      })
+      expect(r.status, r.stderr).toBe(0)
+      const dispatched = [
+        ...readFileSync(log, 'utf8').matchAll(/^workflow run nightly\.yml --ref (\S+)$/gm),
+      ].map((m) => m[1]!)
+      expect(dispatched).toEqual(runs)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('AC-19: the certifying step passes --matrix at the path one restore and one save of a registry-matrix- cache both name', () => {

@@ -240,20 +240,21 @@ describe.each([
   }, 60_000)
 })
 
-describe('AC-5: doctor on an algolia store with no key', () => {
-  it('AC-5: nymbal doctor --json shows the search slot down, saying algolia is not configured for want of search.apiKey', async () => {
+describe('AC-5: doctor on an algolia store that cannot run', () => {
+  /** What `nymbal doctor --json` says of the search slot, with algolia's variables as `env` gives them. */
+  async function searchCheck(env: Record<string, string | undefined>) {
     const dir = project(
       { '@nymbalhq/search-algolia': ALGOLIA_PACKAGE_DIR },
       { parent: store, prefix: 'doctor-' },
     )
     const sqlitePath = join(dir, 'store.sqlite')
     await migratedSqlite(sqlitePath)
-    const config = withSearch(algoliaBlock({ indexName: 'doctor' }))(kernelConfig('sqlite'))
+    const block = algoliaBlock({ indexName: 'doctor', ...(env['ALGOLIA_APP_ID'] && { appId: '' }) })
+    const config = withSearch(block)(kernelConfig('sqlite'))
     writeFileSync(
       join(dir, 'nymbal.config.ts'),
       `export default ${JSON.stringify(config, null, 2)}\n`,
     )
-
     const run = await runCli(['doctor', '--json'], {
       cwd: dir,
       env: cliEnv({
@@ -261,12 +262,28 @@ describe('AC-5: doctor on an algolia store with no key', () => {
         ALGOLIA_API_KEY: undefined,
         ALGOLIA_APP_ID: undefined,
         ALGOLIA_INDEX: undefined,
+        ...env,
       }),
     })
+    return { run, search: doctorJson(run.stdout).checks.find((c) => c.name === 'slot search') }
+  }
 
-    const search = doctorJson(run.stdout).checks.find((c) => c.name === 'slot search')
+  it('AC-5: nymbal doctor --json shows the search slot down, saying algolia is not configured for want of search.apiKey', async () => {
+    const { run, search } = await searchCheck({})
     expect(search?.status, run.out).toBe('down')
     expect(search?.detail).toMatch(/algolia is not configured/)
     expect(search?.detail).toContain('search.apiKey')
+  }, 60_000)
+
+  it('an application ID that would change the host leaves the search slot down, naming search.appId and not the key, and no request is made', async () => {
+    const from = fake.requests.length
+    const { run, search } = await searchCheck({
+      ALGOLIA_APP_ID: 'evil.example/',
+      ALGOLIA_API_KEY: 'algolia-admin-key',
+    })
+    expect(search?.status, run.out).toBe('down')
+    expect(search?.detail).toMatch(/algolia is not configured: search\.appId/)
+    expect(run.out).not.toContain('algolia-admin-key')
+    expect(fake.requests.slice(from)).toEqual([])
   }, 60_000)
 })

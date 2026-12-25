@@ -856,7 +856,7 @@ describe('AC-4: an admin-scope tool’s result withholds customer fields, and no
   })
 
   // Kills: the inbox's run (the invoker's execute()) losing fields an admin approves on.
-  it('AC-4: under the default writes, admin_orders_cancel answers status proposed and nothing else; that proposal’s run through the invoker’s execute() returns the cancelled order with its email, phone, street line and postcode, while admin_orders_get of the same order carries none of them', async () => {
+  it('AC-4: under the default writes, admin_orders_cancel answers status proposed and nothing else; the same cancel submitted with a decider runs through the invoker’s execute() and returns the cancelled order with its email, phone, street line and postcode, while admin_orders_get of the same order carries none of them', async () => {
     const store = proposal
     const buyer = contact(true)
     const order = await placedOrder(store, buyer)
@@ -864,11 +864,19 @@ describe('AC-4: an admin-scope tool’s result withholds customer fields, and no
     const proposed = contentOf(
       await store.tools.call('admin_orders_cancel', { id: order.orderId }, store.admin.caller),
     ).structured
-    const executed = await store.kernel.app.services.proposals.run(
-      String(proposed['id']),
+    const { executed } = await store.kernel.app.services.proposals.submit(
+      {
+        tool: 'admin_orders_cancel',
+        command: 'order.cancel',
+        args: { id: order.orderId },
+        caller: store.admin.caller,
+        correlationId: randomUUID(),
+        at: new Date().toISOString(),
+      },
       { kind: 'admin', id: store.admin.userId },
       { userId: store.admin.userId, roles: ['admin'] },
     )
+    if (executed === undefined) throw new Error('a new proposal with a decider ran nothing')
     const read = await store.tools.call(
       'admin_orders_get',
       { orderNumber: order.orderNumber },

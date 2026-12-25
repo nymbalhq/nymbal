@@ -1,7 +1,8 @@
-import { Route, Routes } from 'react-router-dom'
+import { Link, Route, Routes } from 'react-router'
 import { vi } from 'vitest'
 import type { OrderStatus } from '@nymbalhq/types'
 import { OrderDetailPage } from '@/pages/OrderDetailPage'
+import { noteStore, type NoteStore } from '@/tests/note-box'
 import { renderWithProviders } from '@/tests/render'
 
 // The order page against a fake admin API (fetch stubbed): an order whose server copy a test can change, every write
@@ -126,17 +127,18 @@ export function movedTo(order: OrderFixture, status: OrderStatus): Answer {
 /**
  * The admin API for one order. `answer` answers each write; it may change the server's copy (`setServer`) before it
  * answers, as another admin or a webhook would. `answered` counts the writes whose answer has been sent. The notes
- * route answers `opts.notes`, none unless given.
+ * routes read and add to `opts.notes`, empty unless given; `opts.others` are orders the API holds beside this one.
  */
 export function fakeOrderApi(
   order: OrderFixture,
   answer: (write: Write) => Answer | Promise<Answer>,
-  opts: { notes?: unknown[] } = {},
+  opts: { notes?: NoteStore; others?: OrderFixture[] } = {},
 ) {
   let server = order
   let detailReads = 0
   let answered = 0
   const writes: Write[] = []
+  const notes = opts.notes ?? noteStore()
   const prefix = `/api/admin/orders/${order.id}/`
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(
@@ -150,7 +152,15 @@ export function fakeOrderApi(
       detailReads += 1
       return json({ data: server })
     }
-    if (method === 'GET' && path === `${prefix}notes`) return json({ data: opts.notes ?? [] })
+    const other = opts.others?.find((o) => path === `/api/admin/orders/${o.orderNumber}`)
+    if (method === 'GET' && other !== undefined) return json({ data: other })
+    const notesOf = /^\/api\/admin\/orders\/([^/]+)\/notes$/.exec(path)?.[1]
+    if (method === 'GET' && notesOf !== undefined) return json({ data: notes.of(notesOf) })
+    if (method === 'POST' && notesOf !== undefined) {
+      const sent = JSON.parse(String(init.body)) as { body?: string }
+      const a = await notes.post(notesOf, sent, 'orders.invalid')
+      return json(a.body, a.status)
+    }
     if (method !== 'GET' && path.startsWith(prefix)) {
       const write: Write = {
         action: path.slice(prefix.length),
@@ -195,11 +205,20 @@ export function held(a: Answer) {
   }
 }
 
-export function renderOrderPage(order: OrderFixture): ReturnType<typeof renderWithProviders> {
+/** The order page at `order`, beside a link to each of `links`: a move that keeps the page mounted, with no reload. */
+export function renderOrderPage(
+  order: OrderFixture,
+  links: OrderFixture[] = [],
+): ReturnType<typeof renderWithProviders> {
   return renderWithProviders(
-    <Routes>
-      <Route path="/orders/:orderNumber" element={<OrderDetailPage />} />
-    </Routes>,
+    <>
+      {links.map((o) => (
+        <Link key={o.id} to={`/orders/${o.orderNumber}`}>{`Go to ${o.orderNumber}`}</Link>
+      ))}
+      <Routes>
+        <Route path="/orders/:orderNumber" element={<OrderDetailPage />} />
+      </Routes>
+    </>,
     { initialPath: `/orders/${order.orderNumber}` },
   )
 }

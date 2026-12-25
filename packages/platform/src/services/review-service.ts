@@ -58,7 +58,12 @@ export function createReviewService(deps: ReviewServiceDeps): ReviewService {
       }
       const { customer, order } = await store.read(async (tx) => ({
         customer: await repos.customer.findById(tx, customerId),
-        order: await repos.order.newestHolding(tx, customerId, productId, REVIEW_VERIFYING_STATUSES),
+        order: await repos.order.newestHolding(
+          tx,
+          customerId,
+          productId,
+          REVIEW_VERIFYING_STATUSES,
+        ),
       }))
       if (customer === null) throw new NotFoundError('customer', customerId)
 

@@ -41,6 +41,9 @@ export interface CategoryDoc {
   slug: string
   name: string
   description: string
+  seoTitle: string
+  seoDescription: string
+  guide: string
   position: number
   createdAt: string
 }
@@ -108,6 +111,9 @@ export function buildCategoryDoc(category: Category, storeId: string): CategoryD
     slug: category.slug,
     name: category.name,
     description: category.description,
+    seoTitle: category.seoTitle,
+    seoDescription: category.seoDescription,
+    guide: category.guide,
     position: category.position,
     createdAt: category.createdAt,
   }

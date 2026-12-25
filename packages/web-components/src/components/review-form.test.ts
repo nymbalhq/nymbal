@@ -83,7 +83,12 @@ const authOf = (client: Record<string, unknown>): AuthStore => client['auth'] as
 /** The mock client's auth store holding a signed-in customer, as after a sign-in or a profile load. */
 function signIn(client: Record<string, unknown>): void {
   authOf(client).setState({
-    customer: { id: 'cus-review', email: 'ada@reviews.test', firstName: 'Ada', lastName: 'Lovelace' },
+    customer: {
+      id: 'cus-review',
+      email: 'ada@reviews.test',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+    },
     isAuthenticated: true,
     loading: false,
   })
@@ -188,7 +193,11 @@ const GENERIC = 'Something went wrong. Please try again.'
 type Auth = 'loading' | 'signed-out' | 'signed-in'
 
 /** A client whose session restore is held (`loading`), settles signed out, or finds the customer signed in already. */
-function clientIn(auth: Auth): { client: Record<string, unknown>; release: () => void; loads: () => number } {
+function clientIn(auth: Auth): {
+  client: Record<string, unknown>
+  release: () => void
+  loads: () => number
+} {
   const client = setupMockClient() as unknown as Record<string, unknown>
   const store = authOf(client)
   const held = deferred()

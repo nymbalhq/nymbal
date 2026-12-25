@@ -15,14 +15,24 @@ export const testE2eCommand = defineCommand({
   async run() {
     const { config } = await loadConfig()
     await runOrFail('pnpm', [
-      '--filter', '@nymbalhq/e2e', 'exec',
-      'playwright', 'test', '--project', config.template, '--grep-invert', '@visual|@a11y',
+      '--filter',
+      '@nymbalhq/e2e',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      config.template,
+      '--grep-invert',
+      '@visual|@a11y',
     ])
   },
 })
 
 export const testVisualCommand = defineCommand({
-  meta: { name: 'test:visual', description: 'Run visual regression tests (Playwright toHaveScreenshot)' },
+  meta: {
+    name: 'test:visual',
+    description: 'Run visual regression tests (Playwright toHaveScreenshot)',
+  },
   args: {
     'update-baselines': {
       type: 'boolean',
@@ -40,14 +50,28 @@ export const testVisualCommand = defineCommand({
       const dockerImage = 'mcr.microsoft.com/playwright:v1.50-jammy'
       const cwd = process.cwd()
       await runOrFail('docker', [
-        'run', '--rm', '-v', `${cwd}:${cwd}`, '-w', cwd,
-        dockerImage, 'sh', '-c',
+        'run',
+        '--rm',
+        '-v',
+        `${cwd}:${cwd}`,
+        '-w',
+        cwd,
+        dockerImage,
+        'sh',
+        '-c',
         `pnpm --filter @nymbalhq/e2e exec playwright test --project ${config.template} --grep "@visual" --update-snapshots`,
       ])
     } else {
       const pwArgs = [
-        '--filter', '@nymbalhq/e2e', 'exec',
-        'playwright', 'test', '--project', config.template, '--grep', '@visual',
+        '--filter',
+        '@nymbalhq/e2e',
+        'exec',
+        'playwright',
+        'test',
+        '--project',
+        config.template,
+        '--grep',
+        '@visual',
       ]
       if (updateBaselines) pwArgs.push('--update-snapshots')
       await runOrFail('pnpm', pwArgs)
@@ -56,14 +80,23 @@ export const testVisualCommand = defineCommand({
 })
 
 export const testContractsCommand = defineCommand({
-  meta: { name: 'test:contracts', description: 'Run adapter contract tests, or certify an adapter package' },
+  meta: {
+    name: 'test:contracts',
+    description: 'Run adapter contract tests, or certify an adapter package',
+  },
   args: {
-    adapter: { type: 'string', description: 'Run only contracts for a specific adapter (e.g. payments, email)' },
+    adapter: {
+      type: 'string',
+      description: 'Run only contracts for a specific adapter (e.g. payments, email)',
+    },
     package: {
       type: 'string',
-      description: "Certify an installed adapter package against the published suite for its kind",
+      description: 'Certify an installed adapter package against the published suite for its kind',
     },
-    slot: { type: 'string', description: 'With --package: the commerce slot whose config builds it' },
+    slot: {
+      type: 'string',
+      description: 'With --package: the commerce slot whose config builds it',
+    },
   },
   async run({ args }) {
     if (args.package) {
@@ -84,10 +117,7 @@ export const testContractsCommand = defineCommand({
       ])
       process.exit(code)
     }
-    const vArgs = [
-      'vitest', 'run',
-      '--project', 'contracts-native',
-    ]
+    const vArgs = ['vitest', 'run', '--project', 'contracts-native']
     if (args.adapter) {
       // Pass the specific file path as additional argument
       vArgs.push(`tests/contracts/${String(args.adapter)}.test.ts`)
@@ -97,7 +127,10 @@ export const testContractsCommand = defineCommand({
 })
 
 export const testPerformanceCommand = defineCommand({
-  meta: { name: 'test:performance', description: 'Run Lighthouse CI against the configured template' },
+  meta: {
+    name: 'test:performance',
+    description: 'Run Lighthouse CI against the configured template',
+  },
   async run() {
     const { config } = await loadConfig()
     const port = config.template === 'nextjs' ? 3000 : 4321
@@ -131,12 +164,26 @@ export const testAllCommand = defineCommand({
 
     const { config } = await loadConfig()
     await runOrFail('pnpm', [
-      '--filter', '@nymbalhq/e2e', 'exec',
-      'playwright', 'test', '--project', config.template, '--grep-invert', '@visual|@a11y',
+      '--filter',
+      '@nymbalhq/e2e',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      config.template,
+      '--grep-invert',
+      '@visual|@a11y',
     ])
     await runOrFail('pnpm', [
-      '--filter', '@nymbalhq/e2e', 'exec',
-      'playwright', 'test', '--project', config.template, '--grep', '@visual',
+      '--filter',
+      '@nymbalhq/e2e',
+      'exec',
+      'playwright',
+      'test',
+      '--project',
+      config.template,
+      '--grep',
+      '@visual',
     ])
     await runOrFail('pnpm', ['lhci', 'autorun'], {
       env: { ...process.env, NYMBAL_TEMPLATE: config.template },

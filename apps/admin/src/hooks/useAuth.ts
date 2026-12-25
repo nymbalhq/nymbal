@@ -1,7 +1,8 @@
 import { useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router'
 import { isAuthenticated, setToken, clearToken } from '@/lib/auth'
 import { api, fetchWithCsrf } from '@/lib/api'
+import { forgetSession } from '@/lib/forget-session'
 import { queryClient } from '@/lib/query-client'
 import type { LoginResponse } from '@/types'
 
@@ -12,7 +13,7 @@ export function useAuth() {
   const navigate = useNavigate()
 
   const login = useCallback(
-    async (email: string, password: string): Promise<void> => {
+    async (email: string, password: string, target = '/'): Promise<void> => {
       const response = await fetchWithCsrf('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -40,7 +41,7 @@ export function useAuth() {
 
       setToken(accessToken)
       await queryClient.invalidateQueries({ queryKey: ['me'] })
-      navigate('/')
+      navigate(target)
     },
     [navigate],
   )
@@ -49,7 +50,7 @@ export function useAuth() {
     // The server revokes the refresh token and expires its cookie, so a reload cannot restore the session.
     await api.post('/api/auth/logout').catch(() => undefined)
     clearToken()
-    queryClient.clear()
+    forgetSession()
     navigate('/login')
   }, [navigate])
 

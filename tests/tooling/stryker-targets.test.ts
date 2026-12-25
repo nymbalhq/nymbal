@@ -91,8 +91,13 @@ describe('strykerTargets', () => {
 
   it('a file of every test glob vitest.stryker.config.ts includes targets the whole mutate set', async () => {
     const { default: config } = await import('../../vitest.stryker.config')
-    const include = config.test?.include ?? []
-    expect(include.length).toBeGreaterThan(1)
+    // The platform's globs at the root, and each project's own beside them (the admin's).
+    const projects = (config.test?.projects ?? []) as Array<{ test?: { include?: string[] } }>
+    const include = [
+      ...(config.test?.include ?? []),
+      ...projects.flatMap((project) => project.test?.include ?? []),
+    ]
+    expect(include.length).toBeGreaterThan(config.test?.include?.length ?? 0)
     const whole = await wholeSet()
     for (const glob of include) {
       const [first] = globSync(glob, { cwd: REPO }).sort()

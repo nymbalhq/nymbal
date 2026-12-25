@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link } from 'react-router'
 import { Check, Loader2, X } from 'lucide-react'
 import {
   PROPOSAL_OUTCOME_UNKNOWN,

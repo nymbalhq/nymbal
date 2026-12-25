@@ -10,7 +10,7 @@ import { serveKernel, type ServedKernel } from '../support/http.js'
 import { createKernel, seedVariant, type Kernel } from '../support/kernel.js'
 import { adminClient } from '../support/money.js'
 
-// AC-4: app.capabilities() reports the eight commerce slots, security, documentStore, eventBus and media, each with the
+// AC-4: app.capabilities() reports every commerce slot, security, documentStore, eventBus and media, each with the
 // adapter's own capabilities() answer, and for ai `none` no adapter at all (the admin AI route answers 503). Needs the
 // adapter packages built (the Stripe kernel loads @nymbalhq/payments-stripe).
 
@@ -23,6 +23,7 @@ const COMMERCE = [
   'shipping',
   'tax',
   'promotions',
+  'notifications',
   'ai',
 ] as const
 const INFRASTRUCTURE = ['security', 'documentStore', 'eventBus', 'media'] as const

@@ -12,10 +12,7 @@ export {
   type EventArchiveWriter,
   type EventRetentionSweeperDeps,
 } from './event-retention-sweeper.js'
-export {
-  startRefreshTokenSweeper,
-  type RefreshTokenSweeperDeps,
-} from './refresh-token-sweeper.js'
+export { startRefreshTokenSweeper, type RefreshTokenSweeperDeps } from './refresh-token-sweeper.js'
 export {
   startLegacyPasswordSweeper,
   type LegacyPasswordSweeperDeps,
@@ -34,3 +31,4 @@ export {
   type UnconfirmedAccountSweeperDeps,
 } from './unconfirmed-account-sweeper.js'
 export { startTaxDocumentSweeper, type TaxDocumentSweeperDeps } from './tax-document-sweeper.js'
+export { startNotificationSweeper, type NotificationSweeperDeps } from './notification-sweeper.js'

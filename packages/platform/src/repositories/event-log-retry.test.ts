@@ -203,10 +203,9 @@ describe('retryFloor', () => {
         fc.integer({ min: 1, max: 3650 }),
         fc.integer({ min: Date.UTC(2020, 0, 1), max: Date.UTC(2040, 0, 1) }),
         (retentionDays, now) => {
-          expect(
-            retryFloorOf(new Date(now), retentionDays).getTime(),
-            `r = ${retentionDays}`,
-          ).toBe(now - retentionDays * DAY_MS + HOUR_MS)
+          expect(retryFloorOf(new Date(now), retentionDays).getTime(), `r = ${retentionDays}`).toBe(
+            now - retentionDays * DAY_MS + HOUR_MS,
+          )
         },
       ),
       { numRuns: 200, examples: [[30, Date.UTC(2026, 10, 9, 12, 0, 0, 1)]] },
