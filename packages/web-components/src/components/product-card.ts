@@ -144,6 +144,7 @@ export class NymbalProductCard extends NymbalElement {
       [part~='name'] {
         font-size: var(--nymbal-font-size-sm, 0.875rem);
         font-weight: var(--nymbal-font-weight-medium, 500);
+        overflow-wrap: anywhere;
       }
       [part~='price'] {
         font-size: var(--nymbal-font-size-sm, 0.875rem);

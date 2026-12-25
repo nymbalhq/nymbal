@@ -21,17 +21,22 @@ import {
   forgot,
   jtiOf,
   liveRefreshOf,
+  login,
+  mailedToken,
   me,
   openPasswordStore,
   refresh,
   refreshRowsOf,
   registered,
+  reset,
   said,
   stateOf,
   type OpenStore,
   type PasswordStore,
   type Shopper,
 } from '../password-reset.js'
+import { setVerification } from '../unconfirmed-accounts.js'
+import { openVerificationStore, verificationOf } from '../verification.js'
 
 // "Change password" on one dialect, over HTTP against a kernel built from `src/` (tests/support/password-reset.ts). A
 // signed-in shopper who gives the current password gets a new session; every other session's refresh token, and the
@@ -287,6 +292,55 @@ export function passwordChangeSuite(dialect: Dialect, options: PasswordChangeSui
         },
       })
     }
+  })
+
+  describe(`password change and an unconfirmed address (${dialect})`, () => {
+    let s: PasswordStore
+
+    beforeAll(async () => {
+      s = await openVerificationStore(options.open, { verification: 'off' })
+    }, 60_000)
+
+    afterAll(async () => {
+      await s?.close()
+    })
+
+    // Defect: setting a password confirms the address whoever asked, so an account whose mailed link nobody followed
+    // reads as confirmed once its password is changed.
+    it('AC-5: property: on a store that lets a pending account sign in, 1 to 3 password changes leave the address pending, verified or never asked as it was; a reset link then confirms a pending one', async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom('pending' as const, 'verified' as const, null),
+          fc.integer({ min: 1, max: 3 }),
+          async (state, changes) => {
+            const owner = await registered(s, 'ac5')
+            if (state !== null) await setVerification(s, owner.customerId, state)
+            const before = await verificationOf(s, owner.customerId)
+
+            let password = owner.password
+            for (let i = 0; i < changes; i += 1) {
+              const session = await login(s, owner.email, password)
+              expect(session.status, session.text).toBe(200)
+              const next = `ac5-${randomUUID()}`
+              const answer = await change(s, session.body.data?.accessToken, password, next)
+              expect(answer.status, answer.text).toBe(200)
+              password = next
+            }
+            const afterChanges = await verificationOf(s, owner.customerId)
+
+            const answer = await reset(s, await mailedToken(s, owner.email), `ac5-${randomUUID()}`)
+            expect(answer.status, answer.text).toBe(200)
+
+            expect(before).toBe(state)
+            expect(afterChanges, `after ${changes} changes`).toBe(before)
+            expect(await verificationOf(s, owner.customerId), 'after a reset link').toBe(
+              before === null ? null : 'verified',
+            )
+          },
+        ),
+        { numRuns: options.propertyRuns, examples: [['pending', 1]] },
+      )
+    }, 180_000)
   })
 
   describe(`password change and the access tokens already issued (${dialect})`, () => {

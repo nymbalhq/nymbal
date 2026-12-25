@@ -16,6 +16,7 @@ import {
   formatMoney,
   images,
   links,
+  projectionOf,
   renderableEntries,
   reviews,
   SORT_KEYS,
@@ -485,5 +486,135 @@ describe('a form with a password never puts it in the address', () => {
     })
     expect(new Set(fields.map((f) => f.field.split(' ')[0])).size).toBeGreaterThanOrEqual(4)
     expect(fields.filter((f) => f.method !== 'post')).toEqual([])
+  })
+})
+
+// With scripts blocked or still loading, the browser submits a form itself. `post` keeps the fields out of the address;
+// `dialog`, with no dialog around the form, does nothing at all. Without either the fields go in the address.
+const KEEPS_FIELDS_OUT = ['post', 'dialog']
+
+/** The attributes an element needs before its server HTML holds its form; every other form is there with none. */
+const SHOWS_ITS_FORM: Record<string, Record<string, string>> = {
+  'nymbal-notify-me': { stock: '0' },
+  'nymbal-cart-page': {
+    cart: JSON.stringify(
+      projectionOf([
+        {
+          variantId: 'v-1',
+          productId: 'p-1',
+          productName: 'Mug',
+          variantName: 'Blue',
+          qty: 1,
+          priceMinor: 1200,
+          imageUrl: '',
+        },
+      ]),
+    ),
+  },
+}
+
+/**
+ * Every form in the server's HTML and the fields a submit of the browser's own would carry. The address fields of the
+ * address book and the checkout are in `nymbal-address-form`'s shadow root, which those forms do not own.
+ */
+const FORM_FIELDS: Record<string, string[]> = {
+  'nymbal-cart-page code-form': ['code'],
+  'nymbal-checkout checkout-contact': ['email'],
+  'nymbal-checkout checkout-shipping': [],
+  'nymbal-checkout checkout-payment': [],
+  'nymbal-checkout code-form': ['code'],
+  'nymbal-login-form login-form': ['email', 'password'],
+  'nymbal-register-form register-form': [
+    'firstName',
+    'lastName',
+    'email',
+    'password',
+    'confirmPassword',
+    'phone',
+  ],
+  'nymbal-forgot-password-form forgot-form': ['email'],
+  'nymbal-reset-password-form reset-form': ['password'],
+  'nymbal-change-password-form change-password-form': ['currentPassword', 'newPassword'],
+  'nymbal-verify-email resend-form': ['email'],
+  'nymbal-profile-form profile-form': ['firstName', 'lastName', 'phone'],
+  'nymbal-address-book add-address-form': [],
+  'nymbal-review-form review-form': ['rating', 'title', 'body'],
+  'nymbal-notify-me notify-me': ['email'],
+}
+
+interface ServedForm {
+  /** `<tag> <the form's test id, else its section's, else its part>`. */
+  name: string
+  form: HTMLFormElement
+}
+
+function servedForms(tag: string, attributes: Record<string, string> = {}): ServedForm[] {
+  const shadow = serverTemplate(parse(renderElement(tag, { attributes })).firstElementChild!)!
+  return [...shadow.content.querySelectorAll('form')].map((form) => {
+    const id =
+      form.getAttribute('data-testid') ??
+      form.closest('section')?.getAttribute('data-testid') ??
+      form.getAttribute('part')
+    return { name: `${tag} ${id}`, form }
+  })
+}
+
+const everyServedForm = (): ServedForm[] =>
+  SERVER_RENDERED.flatMap(({ tag }) => servedForms(tag, SHOWS_ITS_FORM[tag]))
+
+/** The forms that would put a field in the address, or a password anywhere but a request's body. */
+const leaking = (forms: ServedForm[]): string[] =>
+  forms
+    .filter(({ form }) => {
+      const method = form.getAttribute('method') ?? 'get'
+      return form.querySelector('input[type="password"]') === null
+        ? !KEEPS_FIELDS_OUT.includes(method)
+        : method !== 'post'
+    })
+    .map(({ name }) => name)
+
+describe('a form submitted before its script runs puts nothing in the address', () => {
+  it('AC-1: every form in the server HTML posts or does nothing without its script, and one with a password posts', () => {
+    const forms = everyServedForm()
+
+    expect(forms.map((f) => f.name).sort()).toEqual(Object.keys(FORM_FIELDS).sort())
+    expect(leaking(forms)).toEqual([])
+  })
+
+  it('AC-1: property: whatever attributes an element is given, its server HTML holds no other form and none that puts its fields in the address', () => {
+    for (const schema of SERVER_RENDERED) {
+      fc.assert(
+        fc.property(attributesFor(schema), (attributes) => {
+          const forms = servedForms(schema.tag, attributes)
+          expect(forms.filter((f) => !(f.name in FORM_FIELDS)).map((f) => f.name)).toEqual([])
+          expect(leaking(forms)).toEqual([])
+        }),
+        { numRuns: 15 },
+      )
+    }
+  })
+
+  it('AC-2: a submit without scripts carries the fields listed for each form, and none of the address typed in the address book or the checkout', () => {
+    const forms = everyServedForm()
+    const carried = Object.fromEntries(
+      forms.map(({ name, form }) => [name, [...new FormData(form).keys()]]),
+    )
+
+    expect(carried).toEqual(FORM_FIELDS)
+
+    const holdingAddresses = forms.filter(
+      ({ form }) => form.querySelector('nymbal-address-form') !== null,
+    )
+    expect(holdingAddresses.map((f) => f.name).sort()).toEqual([
+      'nymbal-address-book add-address-form',
+      'nymbal-checkout checkout-payment',
+      'nymbal-checkout checkout-shipping',
+    ])
+    for (const { name, form } of holdingAddresses) {
+      const shadow = serverTemplate(form.querySelector('nymbal-address-form')!)!.content
+      const address = [...shadow.querySelectorAll('[name]')].map((f) => f.getAttribute('name')!)
+      expect(address, `${name} shows the address fields`).toContain('addressLine1')
+      expect(address.filter((field) => carried[name]!.includes(field))).toEqual([])
+    }
   })
 })

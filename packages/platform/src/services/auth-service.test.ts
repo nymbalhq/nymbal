@@ -1124,6 +1124,18 @@ describe('AuthService: sign-up verification', () => {
     await ctx.commandStore.close()
   })
 
+  it('a password change on a pending account leaves it pending and its confirmation link working', async () => {
+    const ctx = await setup('required')
+    const { id } = await pendingAccount(ctx, 'waiting@test.com')
+    const link = await verificationLink(ctx, id)
+
+    await ctx.auth.changePassword(id, 'password123', 'newpassword1')
+    expect((await stored(ctx, 'waiting@test.com'))!.emailVerification).toBe('pending')
+
+    await ctx.auth.verifyEmail(link)
+    expect((await stored(ctx, 'waiting@test.com'))!.emailVerification).toBe('verified')
+  })
+
   it('AC-6: a live link confirms the account, takes away its other links, publishes the change and signs it in; used, unknown, expired and raced links get one refusal and change nothing', async () => {
     const ctx = await setup('required')
     const { id } = await pendingAccount(ctx, 'confirm@test.com')

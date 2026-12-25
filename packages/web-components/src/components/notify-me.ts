@@ -155,6 +155,7 @@ export class NymbalNotifyMe extends NymbalVariantElement {
     return html`
       <form
         part="form"
+        method="dialog"
         data-testid="notify-me"
         data-kind=${kind}
         @submit=${this.onSubmit}

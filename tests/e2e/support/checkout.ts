@@ -42,9 +42,10 @@ export async function ownProduct(
   request: APIRequestContext,
   token: string,
   stock: number,
+  named?: string,
 ): Promise<OwnProduct> {
   const tag = randomUUID().slice(0, 8)
-  const name = `Checkout Journey ${tag}`
+  const name = named ?? `Checkout Journey ${tag}`
   const res = await request.post(`${API_URL}/api/admin/products`, {
     headers: { ...(await csrf(request)), authorization: `Bearer ${token}` },
     data: {

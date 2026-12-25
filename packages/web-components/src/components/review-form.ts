@@ -154,7 +154,7 @@ export class NymbalReviewForm extends NymbalFormElement {
     }
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="review-form" @submit=${this.onSubmit}>
+      <form part="form" method="dialog" data-testid="review-form" @submit=${this.onSubmit}>
         <h3>Write a Review</h3>
         <label for="review-rating">Rating</label>
         <select part="rating" id="review-rating" name="rating" required data-testid="review-rating">

@@ -702,7 +702,7 @@ export class NymbalCheckout extends NymbalElement {
   private renderContact() {
     return html`
       <section part="section" data-testid="checkout-contact" ?hidden=${this.step !== 'contact'}>
-        <form part="form" @submit=${this.onContact}>
+        <form part="form" method="dialog" @submit=${this.onContact}>
           <h2 part="section-title">Contact Information</h2>
           ${renderField({
             id: 'contact-email',
@@ -732,7 +732,7 @@ export class NymbalCheckout extends NymbalElement {
   private renderShipping() {
     return html`
       <section part="section" data-testid="checkout-shipping" ?hidden=${this.step !== 'shipping'}>
-        <form part="form" novalidate @submit=${this.onShipping}>
+        <form part="form" method="dialog" novalidate @submit=${this.onShipping}>
           <h2 part="section-title">Shipping Address</h2>
           <nymbal-address-form
             id-prefix="shipping"
@@ -795,7 +795,7 @@ export class NymbalCheckout extends NymbalElement {
     const quoting = this.readsStores && this.client.checkout.getState().quoting
     return html`
       <section part="section" data-testid="checkout-payment" ?hidden=${this.step !== 'payment'}>
-        <form part="form" novalidate @submit=${this.onPlace}>
+        <form part="form" method="dialog" novalidate @submit=${this.onPlace}>
           <h2 part="section-title">Payment</h2>
           <label part="billing-same">
             <input

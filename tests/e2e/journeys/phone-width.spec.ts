@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../support/fixtures'
-import { API_URL } from '../support/csrf'
+import { API_URL, csrf } from '../support/csrf'
 import { adminToken, ownProduct } from '../support/checkout'
 import { phoneWidths } from '../support/phone-width'
 import { formReady } from '../support/sign-in'
@@ -151,6 +151,51 @@ test.describe('Storefront at a phone’s width @phone-width', () => {
     await page.waitForURL(/\/order\//, { timeout: 20_000 })
     await expect(page.getByTestId('order-heading')).toBeVisible({ timeout: 15_000 })
     await expectPhoneWidth(page, 'order')
+  })
+
+  // Kills: a category card as wide as its name's longest word, which sets the width of its grid track.
+  test('AC-6: with a category named by one 64-character word, the home page is no wider than the viewport and the card shows the whole name', async ({
+    page,
+    request,
+  }) => {
+    const token = await adminToken(request)
+    const name = `Unbroken${randomUUID().replaceAll('-', '')}`.padEnd(64, 'w')
+    const made = await request.post(`${API_URL}/api/admin/categories`, {
+      headers: { ...(await csrf(request)), authorization: `Bearer ${token}` },
+      data: { slug: name.toLowerCase(), name },
+    })
+    expect(made.status(), `POST /api/admin/categories: ${await made.text()}`).toBe(201)
+    const { id } = ((await made.json()) as { data: { id: string } }).data
+    try {
+      const card = page.getByTestId(`category-${name.toLowerCase()}`)
+      await measure(page, 'home with a 64-character category name', '/', () =>
+        expect(card).toBeVisible(),
+      )
+      await expect(card).toHaveText(name)
+      expect(await overhang(card, page.locator('body')), 'card past the page').toBeLessThanOrEqual(
+        0,
+      )
+    } finally {
+      await request.delete(`${API_URL}/api/admin/categories/${id}`, {
+        headers: { ...(await csrf(request)), authorization: `Bearer ${token}` },
+      })
+    }
+  })
+
+  // Kills: a product card's name that cannot wrap, so one long word widens the grid past the phone's width.
+  test('AC-6: with a product named by one 64-character word and viewed, the home page that lists its card is no wider than the viewport and the card shows the whole name', async ({
+    page,
+    request,
+  }) => {
+    const name = `Unbroken${randomUUID().replaceAll('-', '')}`.padEnd(64, 'w')
+    const product = await ownProduct(request, await adminToken(request), 5, name)
+    await page.goto(`/product/${product.slug}`)
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+    const card = page.getByTestId(`product-card-${product.slug}`).first()
+    await measure(page, 'home with a 64-character product name', '/', () =>
+      expect(card).toBeVisible(),
+    )
+    await expect(card).toContainText(name)
   })
 
   // Kills: a select's intrinsic width (its longest option) widening the form's grid track past the phone's width.

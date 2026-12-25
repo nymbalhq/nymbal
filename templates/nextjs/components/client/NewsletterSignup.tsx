@@ -43,11 +43,17 @@ export function NewsletterSignup() {
         </p>
 
         {submitted ? (
-          <p style={{ fontSize: 'var(--nymbal-font-size-sm)', color: 'var(--nymbal-color-success)', fontWeight: 'var(--nymbal-font-weight-medium)' }}>
+          <p
+            style={{
+              fontSize: 'var(--nymbal-font-size-sm)',
+              color: 'var(--nymbal-color-success)',
+              fontWeight: 'var(--nymbal-font-weight-medium)',
+            }}
+          >
             Thanks for subscribing! Check your inbox for a confirmation.
           </p>
         ) : (
-          <form onSubmit={handleSubmit} className={styles.newsletterForm}>
+          <form method="dialog" onSubmit={handleSubmit} className={styles.newsletterForm}>
             <input
               type="email"
               className={styles.newsletterInput}
@@ -56,6 +62,7 @@ export function NewsletterSignup() {
               required
               placeholder="Enter your email"
               aria-label="Email address"
+              data-testid="newsletter-email"
             />
             <button type="submit" className={styles.newsletterButton}>
               Subscribe

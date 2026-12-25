@@ -378,13 +378,14 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     tx: Tx,
     customerId: string,
     passwordHash: string,
+    mailboxProven: boolean,
   ): Promise<CustomerWithHash> {
     const current = await repos.customer.findById(tx, customerId)
     // Removing a customer deletes their reset links in its transaction, so only a change racing a removal gets here.
     /* c8 ignore next */
     if (current === null) throw new AuthError('unauthorized', 'customer missing')
-    // A reset link proves the mailbox as a confirmation link does.
-    const confirms = current.emailVerification === 'pending'
+    // A reset link proves the mailbox as a confirmation link does; the current password does not.
+    const confirms = mailboxProven && current.emailVerification === 'pending'
     await repos.customer.update(tx, customerId, {
       passwordHash,
       requiresPasswordReset: false,
@@ -1003,7 +1004,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         const customerId = await repos.passwordResetToken.consume(tx, tokenHash, new Date())
         if (customerId === null) throw resetLinkInvalid()
         audit.note('customer.resetPassword', [{ type: 'customer', id: customerId }])
-        return setPassword(tx, customerId, passwordHash)
+        return setPassword(tx, customerId, passwordHash, true)
       })
       const tokens = await issueTokens(customer, client)
       logger.info({ customerId: customer.id }, 'customer password reset')
@@ -1018,7 +1019,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
       const passwordHash = await bcryptHash(newPassword, PASSWORD_HASH_ROUNDS)
       const customer = await store.transaction(async (tx) => {
         audit.note('customer.changePassword', [{ type: 'customer', id: customerId }])
-        return setPassword(tx, customerId, passwordHash)
+        return setPassword(tx, customerId, passwordHash, false)
       })
       const tokens = await issueTokens(customer, client)
       logger.info({ customerId }, 'customer password changed')
