@@ -1,10 +1,18 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Search, Users } from 'lucide-react'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/common/EmptyState'
+import { NewsletterDialog } from '@/components/customers/NewsletterDialog'
 import { useCustomers } from '@/hooks/useCustomers'
 import { useStoreCurrency } from '@/hooks/useMe'
 import { formatMoney } from '@/lib/money'
@@ -32,6 +40,7 @@ export function CustomersListPage() {
             {customers ? `${customers.length} customers` : 'Loading...'}
           </p>
         </div>
+        <NewsletterDialog />
       </div>
 
       {/* Search */}
@@ -58,7 +67,9 @@ export function CustomersListPage() {
           <EmptyState
             icon={<Users className="h-5 w-5" />}
             title="No customers found"
-            description={search ? 'Try a different search.' : 'Customers will appear as orders are placed.'}
+            description={
+              search ? 'Try a different search.' : 'Customers will appear as orders are placed.'
+            }
           />
         ) : (
           <Table>
@@ -96,7 +107,9 @@ export function CustomersListPage() {
                             data-row-link
                             className={cn(
                               'block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2',
-                              fullName ? 'text-sm font-medium text-zinc-800' : 'text-xs text-zinc-500',
+                              fullName
+                                ? 'text-sm font-medium text-zinc-800'
+                                : 'text-xs text-zinc-500',
                             )}
                           >
                             {fullName || customer.email}
@@ -109,7 +122,9 @@ export function CustomersListPage() {
                       {customer.orderCount}
                     </TableCell>
                     <TableCell className="text-right font-mono text-sm text-zinc-700">
-                      {currency !== undefined ? formatMoney(customer.totalSpentMinor, currency) : '—'}
+                      {currency !== undefined
+                        ? formatMoney(customer.totalSpentMinor, currency)
+                        : '—'}
                     </TableCell>
                     <TableCell className="text-sm text-zinc-500">
                       {formatDate(customer.createdAt)}

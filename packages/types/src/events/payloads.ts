@@ -321,6 +321,13 @@ export interface AlertConfirmationSentV1Payload {
   requestEventId: string
 }
 
+// No newsletter event carries the subscriber's address or a token.
+export interface NewsletterRequestedV1Payload {
+  subscriptionId: string
+}
+export type NewsletterConfirmedV1Payload = NewsletterRequestedV1Payload
+export type NewsletterUnsubscribedV1Payload = NewsletterRequestedV1Payload
+
 export interface ReviewSubmittedV1Payload {
   reviewId: string
   productId: string

@@ -46,6 +46,7 @@ import { storePreviewReads } from '../services/proposal-preview.js'
 import { registerAdminAssistantRoutes } from './admin-assistant.js'
 import { foldViewsOnSignIn, registerRecentlyViewedRoutes } from './recently-viewed.js'
 import { registerAlertRoutes } from './alerts.js'
+import { registerNewsletterRoutes } from './newsletter.js'
 import { registerReviewRoutes } from './reviews.js'
 
 export interface RegisterAllRoutesDeps {
@@ -209,6 +210,7 @@ export function registerAllRoutes(deps: RegisterAllRoutesDeps): void {
   })
   registerCheckoutRoutes(adapter, services.checkout)
   registerAlertRoutes(adapter, { alerts: services.alert })
+  registerNewsletterRoutes(adapter, { newsletter: services.newsletter })
   registerReviewRoutes(adapter, { reviews: services.review })
   registerOrderRoutes(adapter, services.order, documentStore)
   registerCustomerRoutes(adapter, services.customer)

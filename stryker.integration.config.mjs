@@ -37,6 +37,8 @@ export default {
   mutate: part([
     'packages/platform/src/services/alert-service.ts',
     'packages/platform/src/repositories/alert-subscription.ts',
+    'packages/platform/src/services/newsletter-service.ts',
+    'packages/platform/src/repositories/newsletter-subscription.ts',
     'packages/platform/src/services/recently-viewed-service.ts',
     'packages/platform/src/repositories/order-access-key.ts',
     'packages/platform/src/events/relay.ts',

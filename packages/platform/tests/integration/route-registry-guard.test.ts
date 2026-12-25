@@ -13,7 +13,8 @@ import { primedShopper } from '../support/security.js'
 // it rejects with 400 `validation.failed`, never 500, to a caller its auth gate admits (an admin passes every gate:
 // the gate answers first). And every signed-in customer route refuses a request with no token, so a customer route
 // registered without its auth guard is caught. AC-8: the inbound webhook is one route,
-// `POST /api/webhooks/:adapter`, and the guard leaves out that route and the alert links and nothing else.
+// `POST /api/webhooks/:adapter`, and the guard leaves out that route and the links in the alert and newsletter
+// mails and nothing else.
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 /**
@@ -39,10 +40,12 @@ function fill(path: string, id: string): string {
  * their servers, which hold no CSRF cookie.
  */
 const ALERT_LINKS = ['POST /api/alerts/confirm', 'POST /api/alerts/unsubscribe']
+const NEWSLETTER_LINKS = ['POST /api/newsletter/confirm', 'POST /api/newsletter/unsubscribe']
+const MAILED_LINKS = [...ALERT_LINKS, ...NEWSLETTER_LINKS]
 const ALERT_SUBSCRIBE = 'POST /api/alerts/subscribe'
 
 const unsafeKeys = Object.keys(routeSchemas).filter(
-  (key) => UNSAFE.has(split(key).method) && key !== WEBHOOK && !ALERT_LINKS.includes(key),
+  (key) => UNSAFE.has(split(key).method) && key !== WEBHOOK && !MAILED_LINKS.includes(key),
 )
 const bodyKeys = Object.entries(routeSchemas)
   .filter(([key, schema]) => schema.body !== undefined && key !== WEBHOOK)
@@ -81,7 +84,7 @@ describe('the guard and the parser over every registered route', () => {
     await served?.stop()
   })
 
-  it('AC-1: every POST/PUT/PATCH/DELETE route but the inbound webhook and the alert confirm and unsubscribe links answers 403 csrf.invalid to a request with no CSRF cookie or header, admin routes included, and writes nothing', async () => {
+  it('AC-1: every POST/PUT/PATCH/DELETE route but the inbound webhook and the alert and newsletter confirm and unsubscribe links answers 403 csrf.invalid to a request with no CSRF cookie or header, admin routes included, and writes nothing', async () => {
     expect(unsafeKeys).toContain('POST /api/cart/items')
     expect(unsafeKeys.filter((key) => key.includes(' /api/admin/')).length).toBeGreaterThan(0)
     const cartsBefore = await raw.count('carts')
@@ -108,7 +111,7 @@ describe('the guard and the parser over every registered route', () => {
     expect(await raw.count('events')).toBe(eventsBefore)
   })
 
-  it('AC-8: the inbound webhook is one schema entry, POST /api/webhooks/:adapter (webhooks.receive), with no Stripe route beside it, and the guard properties leave out exactly it and the alert links', () => {
+  it('AC-8: the inbound webhook is one schema entry, POST /api/webhooks/:adapter (webhooks.receive), with no Stripe route beside it, and the guard properties leave out exactly it and the alert and newsletter links', () => {
     const unsafe = Object.keys(routeSchemas).filter((key) => UNSAFE.has(split(key).method))
     const withBody = Object.entries(routeSchemas)
       .filter(([, schema]) => schema.body !== undefined)
@@ -120,7 +123,7 @@ describe('the guard and the parser over every registered route', () => {
     expect(webhookKeys).toEqual([WEBHOOK])
     expect(routeSchemas[WEBHOOK]?.name).toBe('webhooks.receive')
     expect(unsafe.filter((key) => !unsafeKeys.includes(key)).sort()).toEqual(
-      [WEBHOOK, ...ALERT_LINKS].sort(),
+      [WEBHOOK, ...MAILED_LINKS].sort(),
     )
     expect(withBody.filter((key) => !bodyKeys.includes(key))).toEqual([WEBHOOK])
   })

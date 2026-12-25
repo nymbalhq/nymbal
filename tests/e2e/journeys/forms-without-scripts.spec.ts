@@ -5,7 +5,8 @@ import { expect, test } from '../support/fixtures'
 
 // A shopper whose scripts are blocked, or have not loaded yet, types an address into one of the smaller forms and
 // presses Enter. Nothing happens: the page stays, the address is not in the URL, and what they typed is still there
-// for the next press. The product page offers its alert form only where the store's email delivers (@capabilities).
+// for the next press. The home page offers its newsletter form, and the product page its alert form, only where the
+// store's email delivers (@capabilities).
 
 test.use({ javaScriptEnabled: false })
 
@@ -37,13 +38,14 @@ async function pressEnterIn(page: Page, path: string, field: string) {
   }
 }
 
-test('AC-4: with scripts blocked, Enter in the forgot-password form, and in the home page’s newsletter form, leaves the page, its address and what was typed as they were', async ({
+test('AC-4: with scripts blocked, Enter in the forgot-password form, and in the home page’s newsletter form where the store mails, leaves the page, its address and what was typed as they were @capabilities', async ({
   page,
-}) => {
-  const forms: Array<[string, string]> = [
-    ['/account/forgot-password', 'forgot-email'],
-    ['/', 'newsletter-email'],
-  ]
+  request,
+}, testInfo) => {
+  const { delivers } = (await storeCapabilities(request)).email
+  expect(delivers).toBe(isCustomProject(testInfo.project.name))
+  const forms: Array<[string, string]> = [['/account/forgot-password', 'forgot-email']]
+  if (delivers) forms.push(['/', 'newsletter-email'])
   for (const [path, field] of forms) {
     const { left, untouched } = await pressEnterIn(page, path, field)
     expect.soft(left, field).toEqual(untouched)

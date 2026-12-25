@@ -295,7 +295,7 @@ export async function fetchSearch(
   }
 }
 
-/** An alert link's token posted to the API from this server; null when the API refuses the link (404, or 400). */
+/** An alert or newsletter link's token posted to the API from this server; null when the API refuses the link (404, or 400). */
 async function postAlertToken<T>(
   path: string,
   token: string,
@@ -336,4 +336,13 @@ export async function unsubscribeAlert(
       forwarded,
     )) !== null
   )
+}
+
+/** Presses a newsletter mail's confirm or unsubscribe link: false when the link is not valid; rejects when the API fails. */
+export async function pressNewsletterLink(
+  link: 'confirm' | 'unsubscribe',
+  token: string,
+  forwarded: Record<string, string> = {},
+): Promise<boolean> {
+  return (await postAlertToken(`/api/newsletter/${link}`, token, forwarded)) !== null
 }

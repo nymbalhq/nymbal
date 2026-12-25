@@ -25,7 +25,8 @@ import { RouteTable, recordingAdapter } from './route-table.js'
  * the AI key; a proposal's decision, so no agent approves its own; an insight's dismissal, so no agent silences what
  * the merchant has not seen; a settings value, so none sits in a proposal, and its clearing, so no agent clears one; the
  * assistant's turn and stream, which spend the AI key, so no agent calls the assistant; the admin promotion routes and
- * the admin category routes but the update, which need previews of their own before an agent may change them.
+ * the admin category routes but the update, which need previews of their own before an agent may change them; the
+ * newsletter, whose consent is the shopper's own act and whose addresses no agent needs.
  */
 const EXCLUDED = [
   'auth.register',
@@ -69,6 +70,10 @@ const EXCLUDED = [
   'admin.categories.delete',
   'admin.categories.reorder',
   'categories.get',
+  'newsletter.subscribe',
+  'newsletter.confirm',
+  'newsletter.unsubscribe',
+  'admin.newsletter.list',
   'admin.admins.list',
   'admin.admins.add',
   'admin.admins.remove',
@@ -239,7 +244,7 @@ describe('AC-1: one tool per registry entry', () => {
     }
   })
 
-  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the list of import copy, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes but the update, the three admins routes, the storefront’s read of one category, the three password routes, the two confirmation routes, the three devices routes, the heartbeat report and the test notification, and every stream route is among them', () => {
+  it('AC-13: the entries marked tool: false are exactly the fourteen kept from agents plus proposal approve, proposal reject, the list of import copy, the insight dismiss, settings put and delete, the assistant’s turn and stream, the admin-promotion routes, the admin-category routes but the update, the three admins routes, the storefront’s read of one category, the three password routes, the two confirmation routes, the three devices routes, the heartbeat report, the test notification and the four newsletter routes, and every stream route is among them', () => {
     const marked = Object.values(routeSchemas)
       .filter((entry) => entry.tool === false)
       .map((entry) => entry.name)

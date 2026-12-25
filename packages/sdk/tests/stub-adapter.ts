@@ -201,5 +201,6 @@ export function stubAdapter(data: StubData = defaultData()): CommerceAdapter {
       submit: async () => ({}) as never,
     },
     alerts: { subscribe: async () => ({ status: 'pending' as const }) },
+    newsletter: { subscribe: async () => ({ status: 'pending' as const }) },
   }
 }

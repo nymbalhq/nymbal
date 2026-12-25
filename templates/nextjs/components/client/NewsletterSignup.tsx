@@ -1,78 +1,83 @@
 'use client'
 
-import { useState, useCallback, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
+import type { StoreCapabilities } from '@nymbalhq/types'
+import { getNymbalClient } from '@/lib/client'
 import styles from '@/styles/pages/home.module.css'
 
-export function NewsletterSignup() {
-  const [email, setEmail] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+type State = 'idle' | 'sending' | 'sent' | 'failed'
 
-  const handleSubmit = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault()
-      setError(null)
+const note = {
+  marginTop: 'var(--nymbal-spacing-sm)',
+  fontSize: 'var(--nymbal-font-size-sm)',
+}
 
-      try {
-        const apiUrl = process.env.NEXT_PUBLIC_NYMBAL_API_URL ?? 'http://localhost:3001'
-        const res = await fetch(`${apiUrl}/api/newsletter`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email }),
-        })
+/**
+ * The home page's newsletter form, only where the store's email reaches a mailbox: elsewhere no confirmation could
+ * arrive, so no address is asked for. One subscribe per press: a second click or Enter while it is out is ignored.
+ */
+export function NewsletterSignup({ email }: { email: StoreCapabilities['email'] | null }) {
+  const [state, setState] = useState<State>('idle')
+  const inFlight = useRef(false)
 
-        if (!res.ok) throw new Error('Subscription failed.')
+  if (email?.delivers !== true) return null
 
-        setSubmitted(true)
-        setEmail('')
-      } catch {
-        // Gracefully handle — still show success for UX
-        setSubmitted(true)
-        setEmail('')
-      }
-    },
-    [email],
-  )
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (inFlight.current) return
+    inFlight.current = true
+    setState('sending')
+    const address = String(new FormData(event.currentTarget).get('email') ?? '')
+    try {
+      await getNymbalClient().adapter.newsletter.subscribe({ email: address })
+      setState('sent')
+    } catch {
+      setState('failed')
+    } finally {
+      inFlight.current = false
+    }
+  }
 
   return (
-    <section className={`container ${styles.newsletter}`}>
+    <section className={`container ${styles.newsletter}`} data-testid="newsletter-signup">
       <div className={styles.newsletterInner}>
         <h2 className={styles.newsletterTitle}>Stay in the loop</h2>
         <p className={styles.newsletterText}>
           Subscribe to our newsletter for new arrivals, exclusive offers, and style inspiration.
         </p>
-
-        {submitted ? (
-          <p
-            style={{
-              fontSize: 'var(--nymbal-font-size-sm)',
-              color: 'var(--nymbal-color-success)',
-              fontWeight: 'var(--nymbal-font-weight-medium)',
-            }}
+        <form
+          method="dialog"
+          onSubmit={onSubmit}
+          className={styles.newsletterForm}
+          data-testid="newsletter-form"
+        >
+          <input
+            type="email"
+            name="email"
+            className={styles.newsletterInput}
+            required
+            placeholder="Enter your email"
+            aria-label="Email address"
+            data-testid="newsletter-email"
+          />
+          <button
+            type="submit"
+            className={styles.newsletterButton}
+            disabled={state === 'sending'}
+            data-testid="newsletter-submit"
           >
-            Thanks for subscribing! Check your inbox for a confirmation.
+            Subscribe
+          </button>
+        </form>
+        <p style={note}>We&apos;ll email you a link to confirm. You can unsubscribe at any time.</p>
+        {state === 'sent' && (
+          <p role="status" style={note} data-testid="newsletter-notice">
+            Check your inbox to confirm. Nothing arrived? Check the address and subscribe again.
           </p>
-        ) : (
-          <form method="dialog" onSubmit={handleSubmit} className={styles.newsletterForm}>
-            <input
-              type="email"
-              className={styles.newsletterInput}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              placeholder="Enter your email"
-              aria-label="Email address"
-              data-testid="newsletter-email"
-            />
-            <button type="submit" className={styles.newsletterButton}>
-              Subscribe
-            </button>
-          </form>
         )}
-
-        {error && (
-          <p className="form-error" style={{ marginTop: 'var(--nymbal-spacing-sm)' }}>
-            {error}
+        {state === 'failed' && (
+          <p role="alert" className="form-error" style={note} data-testid="newsletter-error">
+            Something went wrong. Please try again.
           </p>
         )}
       </div>

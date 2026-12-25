@@ -61,6 +61,10 @@ export interface NymbalEventMap {
   [C.EVT_ALERT_SENT]: P.AlertSentV1Payload
   [C.EVT_ALERT_CONFIRMATION_SENT]: P.AlertConfirmationSentV1Payload
 
+  [C.EVT_NEWSLETTER_REQUESTED]: P.NewsletterRequestedV1Payload
+  [C.EVT_NEWSLETTER_CONFIRMED]: P.NewsletterConfirmedV1Payload
+  [C.EVT_NEWSLETTER_UNSUBSCRIBED]: P.NewsletterUnsubscribedV1Payload
+
   [C.EVT_REVIEW_SUBMITTED]: P.ReviewSubmittedV1Payload
 
   [C.EVT_PROPOSAL_CREATED]: P.ProposalCreatedV1Payload

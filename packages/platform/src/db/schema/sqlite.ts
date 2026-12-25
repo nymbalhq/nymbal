@@ -588,6 +588,42 @@ export const alertSubscriptions = sqliteTable(
   }),
 )
 
+// --- Newsletter subscriptions ----------------------------------------------
+
+/**
+ * One row per normalised address. The confirm token is reissued when an address that left asks again; the unsubscribe
+ * token is minted with the row and never changes, so the link in every mail ever sent for it keeps working.
+ */
+export const newsletterSubscriptions = sqliteTable(
+  'newsletter_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    status: text('status').notNull(),
+    confirmToken: text('confirm_token').notNull(),
+    unsubscribeToken: text('unsubscribe_token').notNull(),
+    origin: text('origin').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    confirmedAt: text('confirmed_at'),
+    /** When its last confirmation was asked for, beside its request event; a repeat within the interval sends none. */
+    confirmationSentAt: text('confirmation_sent_at').notNull(),
+  },
+  (t) => ({
+    emailUnique: uniqueIndex('newsletter_subscriptions_email_unique').on(t.email),
+    confirmTokenUnique: uniqueIndex('newsletter_subscriptions_confirm_token_unique').on(
+      t.confirmToken,
+    ),
+    unsubscribeTokenUnique: uniqueIndex('newsletter_subscriptions_unsubscribe_token_unique').on(
+      t.unsubscribeToken,
+    ),
+    statusCheck: check(
+      'newsletter_subscriptions_status',
+      sql`${t.status} IN ('pending', 'active', 'unsubscribed')`,
+    ),
+  }),
+)
+
 // --- Email suppressions ----------------------------------------------------
 
 /**
@@ -914,6 +950,7 @@ export const schema = {
   settings,
   auditEntries,
   alertSubscriptions,
+  newsletterSubscriptions,
   emailSuppressions,
   orderShipments,
   proposals,

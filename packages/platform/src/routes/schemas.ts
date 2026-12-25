@@ -455,6 +455,31 @@ export const routeSchemas: Record<string, RouteSchema> = {
     body: z.object({ token: z.string().min(1) }),
   },
 
+  // Newsletter: kept from agents, since consent is the shopper's own act and no agent needs the list
+  'POST /api/newsletter/subscribe': {
+    name: 'newsletter.subscribe',
+    tool: false,
+    command: 'newsletter.subscribe',
+    description: "Ask to join the store's newsletter list; a confirmation email is sent first.",
+    // The download's file is written unescaped: an address this accepts holds no comma, quote or `=`.
+    body: z.object({ email: z.string().trim().max(254).email() }),
+  },
+  'POST /api/newsletter/confirm': {
+    name: 'newsletter.confirm',
+    tool: false,
+    command: 'newsletter.confirm',
+    description: 'Confirm a newsletter subscription with the token from its confirmation email.',
+    body: z.object({ token: z.string().min(1) }),
+  },
+  'POST /api/newsletter/unsubscribe': {
+    name: 'newsletter.unsubscribe',
+    tool: false,
+    command: 'newsletter.unsubscribe',
+    description:
+      'Leave the newsletter list with the unsubscribe token from its confirmation email.',
+    body: z.object({ token: z.string().min(1) }),
+  },
+
   // Cart
   'GET /api/cart': {
     name: 'cart.get',
@@ -977,6 +1002,12 @@ export const routeSchemas: Record<string, RouteSchema> = {
       ),
       ...pagingOf(CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX),
     }),
+  },
+  'GET /api/admin/newsletter': {
+    name: 'admin.newsletter.list',
+    tool: false,
+    description:
+      'List every confirmed newsletter subscriber who has not left, the latest confirmed first.',
   },
   'GET /api/admin/customers/:id': {
     name: 'admin.customers.get',

@@ -1,39 +1,63 @@
 ---
 import '../styles/pages/home.css'
+import { fetchCapabilities } from '../lib/api'
+
+// Only where the store's email reaches a mailbox: elsewhere no confirmation could arrive, so no address is asked for.
+const capabilities = await fetchCapabilities()
+const offered = capabilities?.email?.delivers === true
+const note =
+  'margin-top: var(--nymbal-spacing-md, 1rem); font-size: var(--nymbal-font-size-sm, 0.875rem); color: rgba(255,255,255,0.8);'
 ---
 
-<section class="newsletter section" data-testid="newsletter-signup">
-  <div class="container">
-    <h2 class="newsletter-title">Stay in the loop</h2>
-    <p class="newsletter-subtitle">Subscribe for new arrivals, exclusive offers, and more.</p>
-    <form class="newsletter-form" id="newsletter-form" method="dialog" data-testid="newsletter-form">
-      <input
-        type="email"
-        name="email"
-        placeholder="Your email address"
-        required
-        aria-label="Email address"
-        data-testid="newsletter-email"
-      />
-      <button type="submit" class="btn btn-primary" data-testid="newsletter-submit">
-        Subscribe
-      </button>
-    </form>
-    <p class="newsletter-success" id="newsletter-success" style="display:none; margin-top: var(--nymbal-spacing-md, 1rem); font-size: var(--nymbal-font-size-sm, 0.875rem); color: rgba(255,255,255,0.8);">
-      Thank you for subscribing!
-    </p>
-  </div>
-</section>
+{offered && (
+  <section class="newsletter section" data-testid="newsletter-signup">
+    <div class="container">
+      <h2 class="newsletter-title">Stay in the loop</h2>
+      <p class="newsletter-subtitle">Subscribe for new arrivals, exclusive offers, and more.</p>
+      <form class="newsletter-form" id="newsletter-form" method="dialog" data-testid="newsletter-form">
+        <input
+          type="email"
+          name="email"
+          placeholder="Your email address"
+          required
+          aria-label="Email address"
+          data-testid="newsletter-email"
+        />
+        <button type="submit" class="btn btn-primary" data-testid="newsletter-submit">
+          Subscribe
+        </button>
+      </form>
+      <p style={note}>We'll email you a link to confirm. You can unsubscribe at any time.</p>
+      <p id="newsletter-notice" role="status" style={note} data-testid="newsletter-notice" hidden>
+        Check your inbox to confirm. Nothing arrived? Check the address and subscribe again.
+      </p>
+      <p id="newsletter-error" role="alert" style={note} data-testid="newsletter-error" hidden>
+        Something went wrong. Please try again.
+      </p>
+    </div>
+  </section>
+)}
 
 <script>
-  const form = document.getElementById('newsletter-form') as HTMLFormElement | null
-  const success = document.getElementById('newsletter-success')
+  import { client } from '../lib/client.js'
 
-  form?.addEventListener('submit', (e) => {
-    e.preventDefault()
-    if (form && success) {
-      form.style.display = 'none'
-      success.style.display = 'block'
+  const form = document.getElementById('newsletter-form') as HTMLFormElement | null
+  const notice = document.getElementById('newsletter-notice')!
+  const error = document.getElementById('newsletter-error')!
+
+  // One subscribe per press: the button stays disabled while it is on its way, and what was typed stays.
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const button = form.querySelector('button')!
+    if (button.disabled) return
+    button.disabled = true
+    notice.hidden = error.hidden = true
+    try {
+      await client.adapter.newsletter.subscribe({ email: form.email.value })
+      notice.hidden = false
+    } catch {
+      error.hidden = false
     }
+    button.disabled = false
   })
 </script>

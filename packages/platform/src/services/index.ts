@@ -32,6 +32,7 @@ import {
   type RecentlyViewedService,
 } from './recently-viewed-service.js'
 import { createAlertService, type AlertService } from './alert-service.js'
+import { createNewsletterService, type NewsletterService } from './newsletter-service.js'
 import { createReviewService, type ReviewService } from './review-service.js'
 import {
   createProposalService,
@@ -57,6 +58,7 @@ export * from './search-service.js'
 export * from './refund-service.js'
 export * from './recently-viewed-service.js'
 export * from './alert-service.js'
+export * from './newsletter-service.js'
 export * from './review-service.js'
 export * from './proposal-service.js'
 export * from './import-removal-service.js'
@@ -106,6 +108,7 @@ export interface ServiceRegistry {
   search: SearchService
   recentlyViewed: RecentlyViewedService
   alert: AlertService
+  newsletter: NewsletterService
   review: ReviewService
   proposals: ProposalService
   importRemoval: ImportRemovalService
@@ -291,6 +294,13 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
       repos,
       publisher,
       allowedOrigins: [...config.http.cors.allowedOrigins, ...config.http.cors.kitOrigins],
+      delivers: () => emailDelivers(email),
+    }),
+    newsletter: createNewsletterService({
+      store,
+      repos,
+      publisher,
+      allowedOrigins: config.http.cors.allowedOrigins,
       delivers: () => emailDelivers(email),
     }),
     review: createReviewService({

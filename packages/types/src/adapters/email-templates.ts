@@ -68,6 +68,10 @@ const TEMPLATES: Record<string, { subject: string; body: string }> = {
     subject: 'Price drop: {{productName}} is now {{priceFormatted}}',
     body: `Hi,\n\nThe price of {{productName}} at {{storeName}} has dropped from {{previousPriceFormatted}} to {{priceFormatted}}:\n\n{{productUrl}}\n\nWe'll email you again if it drops below {{priceFormatted}}. Stop this alert:\n{{unsubscribeUrl}}`,
   },
+  'newsletter-confirm': {
+    subject: 'Confirm your subscription to {{storeName}}',
+    body: `Hi,\n\nYou asked to join the {{storeName}} newsletter. Confirm by following this link:\n\n{{confirmUrl}}\n\nIf you did not ask, ignore this email and you will hear nothing more.\n\nUnsubscribe:\n{{unsubscribeUrl}}`,
+  },
   // To the merchant: `heading` is the title, after `Resolved: ` once it has come right.
   notification: {
     subject: '[{{storeName}}] {{heading}}',

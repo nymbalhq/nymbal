@@ -21,6 +21,7 @@ export default defineConfig({
     setupFiles: ['vitest.stryker.setup.ts'],
     include: [
       'packages/platform/tests/integration/alerts*.test.ts',
+      'packages/platform/tests/integration/newsletter*.test.ts',
       'packages/platform/tests/integration/recently-viewed-*.test.ts',
       'packages/platform/tests/integration/order-access*.test.ts',
       'packages/platform/tests/integration/order-key-*.test.ts',
