@@ -2,10 +2,11 @@ name: Canary
 
 # A merge to dev with pending changesets publishes a snapshot of the changed packages to the npm `canary` tag
 # (`npm exec nymbal@canary`). It never commits, tags or pushes, and never moves `latest`.
-# Needs no secret: npm takes the publish through trusted publishing (every published package names this repository
-# and canary.yml as a trusted publisher on npmjs.com), and pnpm publish trades the job's OIDC token for a short-lived
-# npm token and adds provenance itself. A canary also waits until every public package it would publish already
-# exists on npm (scripts/canary-ready.ts), which is true once the first release from main has gone out.
+# Needs no secret: npm takes the publish through trusted publishing (every published package names this repository,
+# canary.yml and the environment `canary`, which takes only dev, as a trusted publisher on npmjs.com), and pnpm
+# publish trades the job's OIDC token for a short-lived npm token and adds provenance itself. A canary also waits
+# until every public package it would publish already exists on npm (scripts/canary-ready.ts), which is true once the
+# first release from main has gone out.
 
 on:
   push:
@@ -44,6 +45,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.changesets == 'true'
     runs-on: ubuntu-latest
+    environment: canary
     # The OIDC token npm trusts for the publish.
     permissions:
       contents: read

@@ -1,14 +1,15 @@
 name: Release
 
 # A merge to main with pending changesets versions the changed packages, publishes them to npm `latest` with
-# provenance, tags them and writes GitHub release notes from the changelogs. Needs one repository secret:
+# provenance, tags them and writes GitHub release notes from the changelogs. Its jobs run in the environment
+# `release`, which takes only main and holds one secret:
 #   RELEASE_TOKEN  fine-grained token (or App token) with contents write: the release commit and the tags are made
 #                  with it so their checks run
 # Without it the dependent jobs are skipped with a notice. npm takes the publish through trusted publishing, with no
-# npm secret: every published package names this repository and release.yml as a trusted publisher on npmjs.com, and
-# pnpm publish trades the publish job's OIDC token for a short-lived npm token and adds provenance itself. A package
-# must exist on npm with its trusted publisher set before a release can publish it. Publishing, tags and releases
-# skip what exists, so re-running a run whose publish failed completes the release.
+# npm secret: every published package names this repository, release.yml and the environment `release` as a trusted
+# publisher on npmjs.com, and pnpm publish trades the publish job's OIDC token for a short-lived npm token and adds
+# provenance itself. A package must exist on npm with its trusted publisher set before a release can publish it.
+# Publishing, tags and releases skip what exists, so re-running a run whose publish failed completes the release.
 
 on:
   push:
@@ -26,6 +27,7 @@ jobs:
   detect:
     name: Detect changesets and the release token
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: read
     outputs:
@@ -60,6 +62,7 @@ jobs:
     needs: detect
     if: needs.detect.outputs.changesets == 'true' && needs.detect.outputs.release_token == 'true'
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
@@ -97,6 +100,7 @@ jobs:
     # Quoted: the message's ": " would end a plain YAML scalar.
     if: "${{ !cancelled() && !failure() && needs.detect.outputs.release_token == 'true' && !startsWith(github.event.head_commit.message, 'chore(release): version packages') }}"
     runs-on: ubuntu-latest
+    environment: release
     # Only this job can mint the OIDC token npm trusts; the version job runs the build without it.
     permissions:
       contents: write

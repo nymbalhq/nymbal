@@ -175,10 +175,13 @@ type Step = {
   if?: string
   with?: Record<string, string>
 }
+/** A block of scopes, or `read-all` / `write-all`. */
+type Permissions = string | Record<string, string>
 type Job = {
   needs?: string | string[]
   if?: string
   permissions?: Record<string, string>
+  environment?: string | { name?: string }
   steps?: Step[]
 }
 
@@ -229,6 +232,15 @@ function only(steps: Located[], what: string, pattern: RegExp): Located {
     `exactly one step should ${what}`,
   ).toHaveLength(1)
   return found[0]!
+}
+
+const grants = (permissions: Permissions | undefined, scope: string): boolean =>
+  typeof permissions === 'string' ? permissions === 'write-all' : permissions?.[scope] === 'write'
+
+/** The environment a job names; an expression is no name, since the branch that runs the file would choose it. */
+function environmentOf(job: Job): string | null {
+  const name = typeof job.environment === 'string' ? job.environment : job.environment?.name
+  return name === undefined || name.includes('${{') ? null : name
 }
 
 const needsOf = (job: Job): string[] =>
@@ -351,7 +363,7 @@ describe('AC-12: release.yml', () => {
 // token, so no workflow holds a stored npm token, and a job that publishes must be able to mint the OIDC token itself.
 describe('npm trusted publishing', () => {
   const DIR = fileURLToPath(new URL('../../.github/workflows/', import.meta.url))
-  const WORKFLOWS = globSync('*.yml', { cwd: DIR })
+  const WORKFLOWS = globSync('*.{yml,yaml}', { cwd: DIR }).sort()
   const code = (name: string): string =>
     readFileSync(`${DIR}${name}`, 'utf8')
       .split('\n')
@@ -376,6 +388,61 @@ describe('npm trusted publishing', () => {
       .filter((p) => p.job.permissions?.['id-token'] !== 'write')
       .map((p) => p.where)
     expect(missing).toEqual([])
+  })
+
+  const topPermissions = (name: string): Permissions | undefined =>
+    (parseYaml(readFileSync(`${DIR}${name}`, 'utf8')) as { permissions?: Permissions }).permissions
+  const allJobs = WORKFLOWS.flatMap((name) =>
+    Object.entries(loadJobs(`${DIR}${name}`)).map(([id, job]) => ({
+      where: `${name} ${id}`,
+      job,
+      // A job's own block replaces the workflow's.
+      permissions: job.permissions ?? topPermissions(name),
+    })),
+  )
+
+  it('AC-1: the job that publishes names the environment npm trusts for its workflow, as a plain string', () => {
+    const publishing = allJobs
+      .filter(({ job }) => stepsOf({ job }).some((s) => PUBLISH.test(s.run)))
+      .map(({ where, job }) => [where, environmentOf(job)])
+    expect(Object.fromEntries(publishing)).toEqual({
+      'canary.yml canary': 'canary',
+      'release.yml publish': 'release',
+    })
+  })
+
+  it('AC-2: every job that reads RELEASE_TOKEN runs in the environment release', () => {
+    const readers = allJobs.filter(({ job }) =>
+      /\bsecrets\.RELEASE_TOKEN\b/.test(JSON.stringify(job)),
+    )
+    expect(readers.length, 'jobs that read RELEASE_TOKEN').toBeGreaterThan(0)
+    const outside = readers.filter(({ job }) => environmentOf(job) !== 'release')
+    expect(outside.map((j) => j.where)).toEqual([])
+    // Read above the jobs, it would reach every one of them, and be empty in a job outside the environment.
+    const above = WORKFLOWS.filter((name) => {
+      const { jobs: _, ...rest } = parseYaml(readFileSync(`${DIR}${name}`, 'utf8')) as object & {
+        jobs?: unknown
+      }
+      return /\bsecrets\.RELEASE_TOKEN\b/.test(JSON.stringify(rest))
+    })
+    expect(above, 'workflows that read RELEASE_TOKEN outside a job').toEqual([])
+  })
+
+  it('AC-2: every job that can mint an OIDC token names an environment', () => {
+    const minting = allJobs.filter(({ permissions }) => grants(permissions, 'id-token'))
+    expect(minting.length, 'jobs that can mint an OIDC token').toBeGreaterThan(0)
+    const outside = minting.filter(({ job }) => environmentOf(job) === null)
+    expect(outside.map((j) => j.where)).toEqual([])
+  })
+
+  it('AC-3: every workflow states its permissions at the top, and only three of them write', () => {
+    const unstated = WORKFLOWS.filter((name) => topPermissions(name) == null)
+    expect(unstated, 'workflows that take the repository default').toEqual([])
+    const writing = WORKFLOWS.filter((name) => {
+      const top = topPermissions(name)
+      return typeof top === 'string' ? top === 'write-all' : Object.values(top!).includes('write')
+    })
+    expect(writing).toEqual(['nightly-trigger.yml', 'release.yml', 'update-visual-baselines.yml'])
   })
 })
 

@@ -9,6 +9,9 @@ run-name: Registry on ${{ github.ref_name }}
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   registry:
     name: Certify the listed adapters
