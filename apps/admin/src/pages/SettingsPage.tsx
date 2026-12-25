@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/common/EmptyState'
+import { AdminsSection } from '@/components/settings/AdminsSection'
 import { useClearSetting, useSaveSetting, useSettings } from '@/hooks/useSettings'
 import { ApiError } from '@/lib/api'
 
@@ -162,8 +163,9 @@ function SlotSection({ slot, onSaved }: { slot: SettingsSlotView; onSaved: () =>
 }
 
 /**
- * The credentials the config leaves unset, for each slot whose provider declares them. A saved secret is shown only
- * as set; a field the config or environment sets is read-only here. Changes apply when the store restarts.
+ * The store's admins, then the credentials the config leaves unset, for each slot whose provider declares them. A
+ * saved secret is shown only as set; a field the config or environment sets is read-only here. Changes apply when the
+ * store restarts.
  */
 export function SettingsPage() {
   const { data, isLoading } = useSettings()
@@ -174,10 +176,11 @@ export function SettingsPage() {
       <div>
         <h1 className="text-lg font-semibold text-zinc-900">Settings</h1>
         <p className="text-sm text-zinc-500">
-          Keys and credentials for the services this store uses. The config and environment always
-          win.
+          Who can sign in to this admin, and the keys and credentials for the services this store
+          uses. The config and environment always win.
         </p>
       </div>
+      <AdminsSection />
       {saved && (
         <p
           data-testid="settings-restart-note"

@@ -25,6 +25,7 @@ export const main = defineCommand({
     deploy: deployCommand,
     migrate: () => import('./commands/migrate.js').then((m) => m.migrateCommand),
     seed: () => import('./commands/seed.js').then((m) => m.seedCommand),
+    admin: () => import('./commands/admin.js').then((m) => m.adminCommand),
     import: () => import('./commands/import.js').then((m) => m.importCommand),
     preview: () => import('./commands/preview.js').then((m) => m.previewCommand),
     'config:validate': configValidateCommand,

@@ -2,6 +2,7 @@ import { z, type ZodTypeAny } from 'zod'
 import { ASSISTANT_MASK_FIELDS } from '@nymbalhq/config'
 import { CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX } from './admin-customers.js'
 import { SEARCH_LIMIT } from './admin-search.js'
+import { ADMIN_EMAIL } from '../services/auth-service.js'
 import {
   CART_LINE_MAX_QTY,
   isCountryCode,
@@ -1024,6 +1025,27 @@ export const routeSchemas: Record<string, RouteSchema> = {
     command: 'customer.markVerified',
     description:
       "Mark a customer's email confirmed, so their password signs in; their confirmation link stops working.",
+    params: idParams,
+  },
+  // Admin: the store's admins, who give and take access, so no agent calls them
+  'GET /api/admin/admins': {
+    name: 'admin.admins.list',
+    tool: false,
+    description: "List the store's admins, the caller marked as you.",
+  },
+  'POST /api/admin/admins': {
+    name: 'admin.admins.add',
+    command: 'admin.add',
+    tool: false,
+    description:
+      'Make an address an admin: its password is replaced and it is mailed a link to set a new one.',
+    body: z.object({ email: ADMIN_EMAIL }),
+  },
+  'DELETE /api/admin/admins/:id': {
+    name: 'admin.admins.remove',
+    command: 'admin.remove',
+    tool: false,
+    description: 'Take the admin role from another admin and sign them out.',
     params: idParams,
   },
   'GET /api/admin/mail-health': {

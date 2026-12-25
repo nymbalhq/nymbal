@@ -24,6 +24,7 @@ import { runAsActor } from '../audit/actor.js'
 import { auditedCommand } from '../audit/audit.js'
 import { listAuditEntries } from '../repositories/audit-entry.js'
 import type { CommandStore } from '../db/command-store.js'
+import type { Role } from '@nymbalhq/types'
 
 async function setup(verification?: 'required' | 'off') {
   const commandStore = createCommandStore(
@@ -1320,6 +1321,258 @@ describe('AuthService: sign-up verification', () => {
     expect(await signsIn(ctx.auth, 'lost@test.com', 'newpassword1')).toBe(true)
     expect((await stored(ctx, 'old@test.com'))?.emailVerification).toBeUndefined()
     expect(await signsIn(ctx.auth, 'old@test.com', 'newpassword2')).toBe(true)
+    await ctx.commandStore.close()
+  })
+})
+
+// An admin is a customer whose roles include `admin`. Add and Remove re-read the caller's row in their transaction, so
+// these tests give the caller its role in the table, as an earlier Add would have.
+async function withRoles(ctx: Ctx, email: string, roles: Role[]) {
+  const { customer, tokens } = await underPolicy(ctx, 'off').register({
+    email,
+    password: 'password123',
+  })
+  await ctx.commandStore.transaction((tx) =>
+    ctx.repos.customer.update(tx, customer.id, { roles, updatedAt: new Date() }),
+  )
+  return { ...(await stored(ctx, email))!, refreshToken: tokens.refreshToken }
+}
+
+const liveReset = ({ repos, commandStore }: Ctx, customerId: string) =>
+  commandStore.read((tx) =>
+    repos.passwordResetToken.findLiveForCustomer(tx, customerId, new Date()),
+  )
+
+const FORBIDDEN = { status: 403, code: 'auth.forbidden' }
+
+const stripped = <T extends { passwordHash: string }>({ passwordHash: _pw, ...rest }: T) => rest
+
+describe('AuthService: admins', () => {
+  it("a sign-up at an address added as an admin, pending or new, writes nothing, asks for no confirmation and tells the address's owner instead", async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    await runAsActor(admin, () => ctx.auth.addAdmin('fresh@test.com', { actorId: owner.id }))
+    await pendingAccount(ctx, 'waiting@test.com', 'theirpass1')
+    await runAsActor(admin, () => ctx.auth.addAdmin('waiting@test.com', { actorId: owner.id }))
+    await ctx.relay.drain()
+    const emails = ['fresh@test.com', 'waiting@test.com']
+    const before = await Promise.all(emails.map((e) => stored(ctx, e)))
+    const told = await payloads<{ customerId: string }>(ctx.eventBus, EVT_CUSTOMER_REGISTERED_AGAIN)
+    const updated = await payloads<UpdatedPayload>(ctx.eventBus, EVT_CUSTOMER_UPDATED)
+    const requested = await payloads<RequestedPayload>(
+      ctx.eventBus,
+      EVT_CUSTOMER_VERIFICATION_REQUESTED,
+    )
+
+    for (const email of emails) {
+      await runAsActor(guest, () =>
+        ctx.auth.signUp({ email: email.toUpperCase(), password: 'intruder99', firstName: 'Eve' }),
+      )
+    }
+    await ctx.relay.drain()
+
+    expect(await Promise.all(emails.map((e) => stored(ctx, e)))).toEqual(before)
+    expect(before.map((c) => c?.emailVerification)).toEqual(['pending', 'pending'])
+    const off = underPolicy(ctx, 'off')
+    for (const email of emails) expect(await signsIn(off, email, 'intruder99')).toBe(false)
+    expect(told).toEqual(before.map((c) => ({ customerId: c!.id })))
+    expect(updated).toEqual([])
+    expect(requested).toEqual([])
+    await ctx.commandStore.close()
+  })
+
+  it('addAdmin with no password makes a new address, trimmed and in lower case, one pending admin with a password nobody knows, mails it a reset link and is noted', async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    const created = await payloads<CreatedPayload>(ctx.eventBus, EVT_CUSTOMER_CREATED)
+    const resets = await payloads<{ customerId: string }>(
+      ctx.eventBus,
+      EVT_CUSTOMER_PASSWORD_RESET_REQUESTED,
+    )
+
+    const added = await runAsActor(admin, () =>
+      auditedCommand(ctx.commandStore, undefined, () =>
+        ctx.auth.addAdmin(' New@Test.com ', { actorId: owner.id }),
+      ),
+    )
+    await ctx.relay.drain()
+
+    const row = (await stored(ctx, 'new@test.com'))!
+    expect(added).toEqual(stripped(row))
+    expect(row).toMatchObject({ roles: ['admin'], emailVerification: 'pending' })
+    expect(row.passwordHash).toMatch(/^\$2[aby]\$/)
+    expect(created.map((p) => [p.customerId, p.email, p.verification])).toEqual([
+      [row.id, 'new@test.com', 'pending'],
+    ])
+    expect(resets).toEqual([{ customerId: row.id }])
+    expect(await liveReset(ctx, row.id)).toBeNull()
+    expect(await noted(ctx.commandStore)).toEqual([
+      {
+        actor: admin,
+        command: 'admin.add',
+        subjects: [{ type: 'customer', id: row.id }],
+        outcome: 'applied',
+        status: null,
+      },
+    ])
+    await ctx.commandStore.close()
+  })
+
+  it("addAdmin with no password keeps an account's other roles and confirmation and takes away its password, sessions and reset links", async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    const shopper = await withRoles(ctx, 'shop@test.com', ['customer', 'guest'])
+    await resetLink(ctx, shopper.id)
+    const created = await payloads<CreatedPayload>(ctx.eventBus, EVT_CUSTOMER_CREATED)
+
+    await ctx.auth.addAdmin('shop@test.com', { actorId: owner.id })
+    await ctx.relay.drain()
+
+    const row = (await stored(ctx, 'shop@test.com'))!
+    expect(row.id).toBe(shopper.id)
+    expect(row.roles).toEqual(['customer', 'guest', 'admin'])
+    expect(row.emailVerification).toBe(shopper.emailVerification)
+    expect(await signsIn(ctx.auth, 'shop@test.com', 'password123')).toBe(false)
+    expect(await refreshes(ctx.auth, shopper.refreshToken)).toBe(false)
+    expect(await liveReset(ctx, shopper.id)).toBeNull()
+    expect(created).toEqual([])
+    await ctx.commandStore.close()
+  })
+
+  it('addAdmin refuses an address that is already an admin, a caller who is no longer one and an address the route refuses, and changes nothing', async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    const colleague = await withRoles(ctx, 'colleague@test.com', ['admin'])
+    const former = await withRoles(ctx, 'former@test.com', ['customer'])
+    const before = await Promise.all([owner, colleague, former].map((c) => stored(ctx, c.email)))
+    const resets = await payloads<{ customerId: string }>(
+      ctx.eventBus,
+      EVT_CUSTOMER_PASSWORD_RESET_REQUESTED,
+    )
+
+    await expect(
+      ctx.auth.addAdmin('COLLEAGUE@test.com', { actorId: owner.id }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'admins.already_admin',
+      message: 'This address is already an admin.',
+    })
+    await expect(
+      ctx.auth.addAdmin('someone@test.com', { actorId: former.id }),
+    ).rejects.toMatchObject(FORBIDDEN)
+    for (const invalid of ['not-an-address', 'owner@', `${'a'.repeat(250)}@test.com`]) {
+      await expect(ctx.auth.addAdmin(invalid, { actorId: owner.id })).rejects.toThrow(
+        ValidationError,
+      )
+      await expect(ctx.auth.addAdmin(invalid, { password: 'operator-pass' })).rejects.toThrow(
+        ValidationError,
+      )
+    }
+    await ctx.relay.drain()
+
+    expect(await Promise.all([owner, colleague, former].map((c) => stored(ctx, c.email)))).toEqual(
+      before,
+    )
+    expect(await stored(ctx, 'someone@test.com')).toBeNull()
+    expect(await refreshes(ctx.auth, colleague.refreshToken)).toBe(true)
+    expect(resets).toEqual([])
+    await ctx.commandStore.close()
+  })
+
+  it("addAdmin with the operator's password confirms a pending address, takes away its links and signs in with that password, mailing nothing; on an admin it replaces the password and ends the sessions", async () => {
+    const ctx = await setup('required')
+    const pending = await pendingAccount(ctx, 'waiting@test.com', 'theirpass1')
+    const link = await verificationLink(ctx, pending.id)
+    const colleague = await withRoles(ctx, 'colleague@test.com', ['admin'])
+    const resets = await payloads<{ customerId: string }>(
+      ctx.eventBus,
+      EVT_CUSTOMER_PASSWORD_RESET_REQUESTED,
+    )
+
+    const added = await ctx.auth.addAdmin('waiting@test.com', { password: 'operator-pass' })
+    await ctx.auth.addAdmin('colleague@test.com', { password: 'replaced-pass' })
+    await ctx.relay.drain()
+
+    expect(added).toMatchObject({ id: pending.id, emailVerification: 'verified' })
+    expect(await liveLink(ctx, pending.id)).toBeNull()
+    await expect(ctx.auth.verifyEmail(link)).rejects.toMatchObject(VERIFY_INVALID)
+    expect(await signsIn(ctx.auth, 'waiting@test.com', 'operator-pass')).toBe(true)
+    expect(await signsIn(ctx.auth, 'waiting@test.com', 'theirpass1')).toBe(false)
+    expect(await signsIn(ctx.auth, 'colleague@test.com', 'replaced-pass')).toBe(true)
+    expect(await signsIn(ctx.auth, 'colleague@test.com', 'password123')).toBe(false)
+    expect(await refreshes(ctx.auth, colleague.refreshToken)).toBe(false)
+    expect((await stored(ctx, 'colleague@test.com'))?.roles).toEqual(['admin'])
+    expect(resets).toEqual([])
+    await expect(ctx.auth.addAdmin('short@test.com', { password: '1234567' })).rejects.toThrow(
+      ValidationError,
+    )
+    expect(await stored(ctx, 'short@test.com')).toBeNull()
+    await ctx.commandStore.close()
+  })
+
+  it('removeAdmin takes the role and the sessions and keeps the password and other roles, leaving customer when admin was the only role, and is noted', async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    const only = await withRoles(ctx, 'only@test.com', ['admin'])
+    const both = await withRoles(ctx, 'both@test.com', ['guest', 'admin'])
+    const updated = await payloads<UpdatedPayload>(ctx.eventBus, EVT_CUSTOMER_UPDATED)
+
+    const removed = await runAsActor(admin, () =>
+      auditedCommand(ctx.commandStore, undefined, () => ctx.auth.removeAdmin(owner.id, only.id)),
+    )
+    await ctx.auth.removeAdmin(owner.id, both.id)
+    await ctx.relay.drain()
+
+    expect(removed).toEqual(stripped((await stored(ctx, 'only@test.com'))!))
+    expect((await stored(ctx, 'only@test.com'))?.roles).toEqual(['customer'])
+    expect((await stored(ctx, 'both@test.com'))?.roles).toEqual(['guest'])
+    for (const c of [only, both]) {
+      expect(await refreshes(ctx.auth, c.refreshToken)).toBe(false)
+      expect(await signsIn(ctx.auth, c.email, 'password123')).toBe(true)
+    }
+    expect(await refreshes(ctx.auth, owner.refreshToken)).toBe(true)
+    expect(updated.map((p) => [p.customerId, p.customer.id])).toEqual([
+      [only.id, only.id],
+      [both.id, both.id],
+    ])
+    expect((await noted(ctx.commandStore)).filter((e) => e.command === 'admin.remove')).toEqual([
+      {
+        actor: admin,
+        command: 'admin.remove',
+        subjects: [{ type: 'customer', id: only.id }],
+        outcome: 'applied',
+        status: null,
+      },
+    ])
+    await ctx.commandStore.close()
+  })
+
+  it('removeAdmin refuses removing yourself, someone who is not an admin, an unknown id and a caller who is no longer an admin, and changes nothing', async () => {
+    const ctx = await setup('required')
+    const owner = await withRoles(ctx, 'owner@test.com', ['admin'])
+    const colleague = await withRoles(ctx, 'colleague@test.com', ['admin'])
+    const shopper = await withRoles(ctx, 'shop@test.com', ['customer'])
+    const ghost = randomUUID()
+    const before = await Promise.all([owner, colleague, shopper].map((c) => stored(ctx, c.email)))
+
+    await expect(ctx.auth.removeAdmin(owner.id, owner.id)).rejects.toMatchObject({
+      status: 409,
+      code: 'admins.cannot_remove_self',
+      message: 'You cannot remove yourself as an admin.',
+    })
+    for (const id of [shopper.id, ghost]) {
+      await expect(ctx.auth.removeAdmin(owner.id, id)).rejects.toMatchObject({
+        status: 404,
+        code: 'admins.not_found',
+        message: `No admin with the id ${id}.`,
+      })
+    }
+    await expect(ctx.auth.removeAdmin(shopper.id, colleague.id)).rejects.toMatchObject(FORBIDDEN)
+
+    expect(await Promise.all([owner, colleague, shopper].map((c) => stored(ctx, c.email)))).toEqual(
+      before,
+    )
+    for (const c of [owner, colleague]) expect(await refreshes(ctx.auth, c.refreshToken)).toBe(true)
     await ctx.commandStore.close()
   })
 })

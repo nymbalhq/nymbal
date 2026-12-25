@@ -6,6 +6,7 @@ import type { AdapterRegistry } from '../adapters/registry.js'
 import type { EventPublisher } from '../events/publisher.js'
 import type { DeclaredSlot } from '../settings/load.js'
 import { registerAdminMeRoute } from './admin-me.js'
+import { registerAdminAdminsRoutes } from './admin-admins.js'
 import { registerAdminDashboardRoute } from './admin-dashboard.js'
 import { registerAdminReportsRoute } from './admin-reports.js'
 import { registerAdminOrdersRoutes } from './admin-orders.js'
@@ -88,6 +89,7 @@ export function registerAdminRoutes(adapter: HttpAdapter, deps: RegisterAdminRou
   })
   registerAdminPromotionsRoutes(adapter, { promotions: repos.promotion })
   registerAdminCategoriesRoutes(adapter, { category: services.category })
+  registerAdminAdminsRoutes(adapter, { config, auth: services.auth, email: adapters.email })
   registerAdminSettingsRoutes(adapter, {
     config,
     slots: deps.settingsSlots,

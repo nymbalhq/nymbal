@@ -57,6 +57,7 @@ export interface CustomerUpdate {
   requiresPasswordReset?: boolean
   /** A confirmation only ever moves a pending account to verified. */
   emailVerification?: 'verified'
+  roles?: Role[]
   updatedAt: Date
 }
 
@@ -218,6 +219,8 @@ export interface CustomerRepository extends StoreRepository {
     tx: ReadTx,
     opts: { q: string; limit: number; whole?: CustomerSearchWhole },
   ): Promise<CustomerWithHash[]>
+  /** The accounts whose roles include `admin`, oldest first. */
+  listAdmins(tx: ReadTx): Promise<CustomerWithHash[]>
   /** Rows by id after `page.after`: a walk over the table that a concurrent write cannot make skip a row. */
   listPage(tx: ReadTx, page: KeysetPage): Promise<CustomerWithHash[]>
   insert(tx: Tx, c: CustomerInsert): Promise<void>
@@ -287,6 +290,25 @@ export function createCustomerRepository(store: CommandStore): CustomerRepositor
         .from(postgresSchema.customers)
         .where(eq(postgresSchema.customers.email, normalized))
       return row ? rowToCustomer('postgres', row as Record<string, unknown>) : null
+    },
+    async listAdmins(tx) {
+      if (tx.kind === 'sqlite') {
+        const t = sqliteSchema.customers
+        const rows = sqliteDb(tx)
+          .select()
+          .from(t)
+          .where(sql`exists (select 1 from json_each(${t.roles}) where value = 'admin')`)
+          .orderBy(asc(t.createdAt), asc(t.id))
+          .all()
+        return rows.map((r) => rowToCustomer('sqlite', r as Record<string, unknown>))
+      }
+      const t = postgresSchema.customers
+      const rows = await postgresDb(tx)
+        .select()
+        .from(t)
+        .where(sql`${t.roles} @> jsonb_build_array('admin'::text)`)
+        .orderBy(asc(t.createdAt), asc(t.id))
+      return rows.map((r) => rowToCustomer('postgres', r as Record<string, unknown>))
     },
     async listPage(tx, page) {
       if (tx.kind === 'sqlite') {
@@ -411,6 +433,10 @@ export function createCustomerRepository(store: CommandStore): CustomerRepositor
       if (patch.metadata !== undefined) {
         pg.metadata = patch.metadata
         sq.metadata = JSON.stringify(patch.metadata)
+      }
+      if (patch.roles !== undefined) {
+        pg.roles = patch.roles
+        sq.roles = JSON.stringify(patch.roles)
       }
       if (tx.kind === 'sqlite') {
         sqliteDb(tx)

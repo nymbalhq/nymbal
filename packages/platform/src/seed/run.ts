@@ -57,7 +57,7 @@ export interface SeedResult {
   live: boolean
 }
 
-const ADMIN_PASSWORD_ENV = 'NYMBAL_ADMIN_PASSWORD'
+export const ADMIN_PASSWORD_ENV = 'NYMBAL_ADMIN_PASSWORD'
 /** Published in this source, so an admin holding it is open to anyone. */
 const DEV_ADMIN_PASSWORD = 'nymbal-admin-dev'
 
@@ -69,10 +69,18 @@ function isLiveStore(env: NodeJS.ProcessEnv): boolean {
   return env['NODE_ENV'] === 'production' || isPublicOrigin(env[PUBLIC_URL_ENV])
 }
 
-function assertSeedAdminPassword(env: NodeJS.ProcessEnv): void {
-  if (!isLiveStore(env)) return
+/**
+ * Whether this store may give an admin the password the environment holds: any off a live store, and on one only a
+ * password of the owner's own. The seed and `nymbal admin add` both follow it.
+ */
+export function adminPasswordAllowed(env: NodeJS.ProcessEnv): boolean {
+  if (!isLiveStore(env)) return true
   const password = env[ADMIN_PASSWORD_ENV]
-  if (password !== undefined && password.trim() !== '' && password !== DEV_ADMIN_PASSWORD) return
+  return password !== undefined && password.trim() !== '' && password !== DEV_ADMIN_PASSWORD
+}
+
+function assertSeedAdminPassword(env: NodeJS.ProcessEnv): void {
+  if (adminPasswordAllowed(env)) return
   throw new ConfigError(
     `${ADMIN_PASSWORD_ENV} is not set to a password of your own, so nothing was seeded; set it (and NYMBAL_ADMIN_EMAIL) for the store's admin, then run the seed again.`,
     {

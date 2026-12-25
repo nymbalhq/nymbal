@@ -101,6 +101,20 @@ Re-seed demo content (products, categories)
 | `--local-images` | boolean | Write the product images through the store's media slot instead of linking a placeholder host | `false` |
 | `--media-root` | string | Where local-fs media is written (default: public/imported-media) |  |
 
+## `nymbal admin`
+
+Manage the store's admins
+
+Subcommands: `nymbal admin add`.
+
+## `nymbal admin add`
+
+Make an address an admin with the password in NYMBAL_ADMIN_PASSWORD, ending its sessions
+
+| Argument | Type | Description | Default |
+| --- | --- | --- | --- |
+| `<email>` | positional | The address that signs in |  |
+
 ## `nymbal import`
 
 Migrate content from WooCommerce (or other sources) into Nymbal
