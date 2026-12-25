@@ -129,6 +129,8 @@ export interface RollbackReport extends RollbackPlan {
   removed: Record<ImportEntity, number>
   /** Records already gone when the rollback reached them. */
   absent: Record<ImportEntity, number>
+  /** Imported customers left in place because each was an admin of the store when the rollback reached them. */
+  adminsKept: number
   durationMs: number
 }
 

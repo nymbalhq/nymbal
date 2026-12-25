@@ -57,7 +57,8 @@ npx nymbal import --rollback
 `--since last` (or a date, such as `--since 2026-10-01`) brings over only what changed since the last finished import:
 new records are created, and imported products take their new names, copy, images and prices; a product whose AI copy
 you approved keeps it and takes the rest. `--rollback` removes every record the imports in this project created, and
-rejects the copy still waiting for the products it removes; it asks first, unless you add `--yes`.
+rejects the copy still waiting for the products it removes; it asks first, unless you add `--yes`. An imported customer
+you have since made an admin keeps their account, and the command says how many it kept.
 
 ## Sign-ins checked against the old platform
 

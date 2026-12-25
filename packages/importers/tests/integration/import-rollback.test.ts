@@ -456,6 +456,60 @@ describe('AC-6: a store with activity of its own refuses the rollback', () => {
   }, 120_000)
 })
 
+describe('an imported customer who has since been made an admin', () => {
+  // Defects: the rollback deletes the admin; it counts them as removed; it stops at them, leaving the rest or its state
+  // file behind; the next import refuses the customer or makes them a second account, or its rollback deletes them.
+  it('is kept with the role and the password, every other record goes, and the next import and its rollback run as on any store', async () => {
+    const env = await openStoreApp()
+    try {
+      await seedStore(env)
+      const before = env.covered()
+      const [customer] = fixtureStore().customers
+      const customers = [1, 2, 3].map((id) => ({ ...customer!, id }))
+      const store = withoutClashes(fixtureStore({ customers }))
+      await importStore(env, { store })
+      const imported = (await loadState(env.statePath))!.importedIds.customers
+      const adminId = imported[0]!
+      const [{ email }] = env.rows<{ email: string }>(
+        'SELECT email FROM customers WHERE id = ?',
+        adminId,
+      ) as [{ email: string }]
+      const password = 'an admin’s own password 42'
+      await env.app.services.auth.addAdmin(email, { password })
+      const customersNow = () => env.rows<{ id: string }>('SELECT id FROM customers')
+
+      const first = await rollback(env)
+
+      expect(imported.length).toBe(customers.length)
+      expect([first.adminsKept, first.removed.customers]).toEqual([1, imported.length - 1])
+      const left = customersNow().map((c) => c.id)
+      expect(left.filter((id) => imported.includes(id))).toEqual([adminId])
+      const after = env.covered()
+      for (const table of ['categories', 'products', 'orders', 'reviews']) {
+        expect(after[table], table).toEqual(before[table])
+      }
+      const signedIn = await env.app.services.auth.login(email, password)
+      expect(signedIn.customer).toMatchObject({ id: adminId, roles: ['customer', 'admin'] })
+      expect(await env.readModelDifferences()).toEqual([])
+      await expect(rollback(env)).rejects.toMatchObject({ reason: 'no-state' })
+
+      const again = await importStore(env, { store })
+
+      expect(again.errors).toEqual([])
+      const held = (await loadState(env.statePath))!.importedIds.customers
+      expect(held.length).toBe(imported.length)
+      expect(held).toContain(adminId)
+
+      const second = await rollback(env)
+
+      expect([second.adminsKept, second.removed.customers]).toEqual([1, imported.length - 1])
+      expect(customersNow().map((c) => c.id)).toEqual(left)
+    } finally {
+      await env.close()
+    }
+  }, 120_000)
+})
+
 describe('AC-12: --fresh keeps what an earlier run created', () => {
   /** `s` with every id moved by `by` and every slug, SKU, email and number made its own: no record of `s` again. */
   function another(s: WooStore, by: number): WooStore {

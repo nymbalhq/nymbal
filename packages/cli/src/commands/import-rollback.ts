@@ -50,6 +50,7 @@ async function confirmed(plan: RollbackPlan, run: ImportRollbackRun): Promise<bo
     [
       'The rollback will remove:',
       ...ENTITIES.map((e) => `  ${label(e)}: ${plan.remove[e]}`),
+      '  A customer who is now an admin of this store is kept.',
       ...kept(plan),
     ].join('\n'),
   )
@@ -61,7 +62,7 @@ async function confirmed(plan: RollbackPlan, run: ImportRollbackRun): Promise<bo
   return !isCancel(answer) && answer
 }
 
-/** Removes every record the imports in this project created, from the state file and its journal alone. */
+/** Removes the records the imports in this project created, from the state file and its journal alone. */
 export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
   // An unreadable or missing state stops the rollback before the store is opened.
   try {
@@ -102,6 +103,9 @@ export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
             `  ${label(e)}: ${report.removed[e]} removed` +
             (report.absent[e] > 0 ? ` (${report.absent[e]} already gone)` : ''),
         ),
+        ...(report.adminsKept > 0
+          ? [`  Customers kept: ${report.adminsKept} (now an admin of this store)`]
+          : []),
         ...kept(report),
       ].join('\n'),
     )

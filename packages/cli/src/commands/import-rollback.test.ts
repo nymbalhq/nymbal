@@ -52,7 +52,10 @@ const dirs: string[] = []
 beforeAll(async () => {
   woo = await startWooCommerceServer({
     imagesPerProduct: 2,
-    customers: fixture('customers'),
+    customers: fixture('customers').flatMap((c) => [
+      c,
+      { ...c, id: 2, email: 'second@example.com' },
+    ]),
     orders: fixture('orders'),
     reviews: REVIEWS,
   })
@@ -361,6 +364,33 @@ describe('AC-6: a store with activity of its own', () => {
     expect(refused.out).toMatch(/live-store/)
     expect(refused.out).toMatch(/\b1\b[^\n]*review|review[^\n]*\b1\b/i)
     expectTablesAsBefore(before, everyTable(p.dbPath))
+  }, 300_000)
+})
+
+describe('an imported customer made an admin since', () => {
+  // Defect: the report counts the kept account as removed or leaves it out, so its reader takes the import for gone.
+  it('the report says in one line how many customers were kept and why, and counts the rest as removed', async () => {
+    const p = project()
+    expect((await nymbal(p, ['migrate'])).code).toBe(0)
+    const imported = await nymbal(p, importArgs())
+    expect(imported.code, imported.out.slice(-3000)).toBe(0)
+    const customers = () =>
+      readRows<{ email: string }>(p.dbPath, 'SELECT email FROM customers ORDER BY email')
+    const before = customers()
+    expect(before.length).toBe(2)
+    const { email } = before[0]!
+    const added = await runInProcess(['admin', 'add', email], {
+      cwd: p.dir,
+      env: { ...p.env, NYMBAL_ADMIN_PASSWORD: 'an admin’s own password 42' },
+    })
+    expect(added.code, added.out.slice(-3000)).toBe(0)
+
+    const rolledBack = await nymbal(p, ['import', '--rollback', '--yes'])
+
+    expect(rolledBack.code, rolledBack.out.slice(-3000)).toBe(0)
+    expect(customers()).toEqual([{ email }])
+    expect(removedCount(rolledBack.out, 'Customers')).toBe(before.length - 1)
+    expect(rolledBack.out).toMatch(/Customers kept: 1 \(now an admin of this store\)/)
   }, 300_000)
 })
 

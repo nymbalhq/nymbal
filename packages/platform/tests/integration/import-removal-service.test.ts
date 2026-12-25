@@ -257,6 +257,25 @@ describe('AC-7: removeCustomer and removeReview', () => {
     }).toEqual({ before: true, after: false })
   })
 
+  // Defects: the roles are not read, so an admin loses their account; the account stays but its sessions or its
+  // password go with it.
+  it('removeCustomer keeps an account that is an admin by then: it signs in as before, its sessions stay and nothing is published', async () => {
+    const c = await customer()
+    const password = 'an admin’s own password 42'
+    await k.services.auth.addAdmin(c.email, { password })
+    await k.services.auth.login(c.email, password)
+    const sessionsBefore = await raw.count('refresh_tokens', 'customer_id = ?', [c.id])
+    const eventsBefore = await raw.count('events')
+
+    const outcome = await k.services.importRemoval.removeCustomer(c.id)
+
+    expect(outcome).toBe('kept-admin')
+    expect(await raw.count('refresh_tokens', 'customer_id = ?', [c.id])).toBe(sessionsBefore)
+    expect(await raw.count('events')).toBe(eventsBefore)
+    const signedIn = await k.services.auth.login(c.email, password)
+    expect(signedIn.customer).toMatchObject({ id: c.id, roles: ['customer', 'admin'] })
+  })
+
   it('AC-7: removeReview deletes the review row and leaves the product’s other reviews', async () => {
     const product = await k.services.product.create({
       slug: `reviewed-${randomUUID()}`,
