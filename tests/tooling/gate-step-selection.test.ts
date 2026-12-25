@@ -354,7 +354,6 @@ describe('the harness projects run only when a harness path or an input one of t
     'package.json',
     'pnpm-lock.yaml',
     'vitest.config.ts',
-    'vitest.stryker.config.ts',
     'tsconfig.json',
     'packages/platform/tsconfig.json',
     'packages/platform/package.json',

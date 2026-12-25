@@ -72,7 +72,6 @@ describe('AC-1: selectTests picks all, changed or none', () => {
     'vitest.config.ts',
     'tsconfig.json',
     'tsconfig.base.json',
-    'vitest.stryker.config.ts',
     'packages/platform/package.json',
     'packages/sdk/package.json',
   ]
@@ -89,6 +88,15 @@ describe('AC-1: selectTests picks all, changed or none', () => {
         'packages/sdk/src/client.test.ts',
       ]).mode,
     ).toBe('all')
+  })
+
+  // No product test reads it, so a new test for Stryker to leave out does not cost a run of the whole suite.
+  it("the unit mutation run's test set beside source runs only the related tests, and is still a harness path", () => {
+    const path = 'vitest.stryker.config.ts'
+    expect(selectTests([path, 'packages/platform/src/services/cart-service.ts']).mode).toBe(
+      'changed',
+    )
+    expect(isHarnessPath(path)).toBe(true)
   })
 
   it('AC-1: docs-only changes (*.md anywhere, anything under docs/) run no tests', () => {
