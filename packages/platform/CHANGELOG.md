@@ -1,5 +1,34 @@
 # @nymbalhq/platform
 
+## 1.12.0
+
+### Minor Changes
+
+- 0b26c08: The home page's newsletter form keeps addresses, confirmed by mail; the admin's Customers page lists and downloads them. An existing store takes `NewsletterSignup`, its home page and both `/newsletter/` pages together, or removes the section: its old form keeps nothing.
+- 87f4b25: Settings lists the store's admins: add one by email (they are mailed a link to set a password) or remove one. `nymbal admin add <email>` makes an admin with the password in `NYMBAL_ADMIN_PASSWORD`, for a store's first admin or to get back in.
+
+### Patch Changes
+
+- 6715b30: An alert's title, summary, data and subjects have the store's keys and secrets removed before they are sent or stored, as its error detail already had.
+- 6715b30: A store whose Algolia application ID or API key Algolia refuses (401 or 403), or whose key holds a line break, now starts with search off instead of failing to start; the log, `nymbal doctor` and the admin's Settings page say why. A slot that is off for a missing or refused key says so at the top of its section on Settings.
+- 8ea5acf: A cart started or changed while signed in belongs to the account: it is there at the next sign-in and no other account can pick it up. A signed-in request with no cart cookie now answers the account's one cart.
+- 20f7436: A logged error no longer holds a shopper's email address or a failed database statement's values, in the error or in the text logged beside it; the statement and the reason are kept.
+- c149896: Pressing Enter in a storefront form before its script has loaded no longer puts what was typed in the address, in Chrome 37, Firefox 98, Safari 15.4 and later; the form waits with the value kept. The templates' newsletter forms do the same: an existing store takes `src/components/NewsletterSignup.astro` (Astro) or `components/client/NewsletterSignup.tsx` (Next.js).
+  Changing a password no longer confirms an unconfirmed email address; only a confirmation or reset link does.
+  Category and product cards wrap a long unbroken name instead of widening the page.
+- c72d690: A sign-in or password change that checked a shopper's old password just before they were added as an admin is now refused as a wrong password, so that password never reaches the admin account.
+- 31cacc1: Every proposal view carries `action` and `target` (what it does and its record, read now), and the Inbox and Ask cards show them; `ProposalPreview.target` is removed, so read `ProposalView.target` instead. A proposal keeps only the arguments its tool takes and answers the others as `ignored`; a client's name is cut to 64 characters on one line.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- e741a19: `nymbal import --rollback` keeps an imported customer who has since been made an admin, and says how many it kept. `ImportRemovalService.removeCustomer` can answer `'kept-admin'`, and `RollbackReport` gains `adminsKept`.
+- 2fac1dc: An admin agent that is not sent emails (or names) finds a customer or an order by one only with the whole value; part of one matches nothing, and the answer says `wholeMatchOnly`. The admin's own search and the assistant still match by part.
+- Updated dependencies [6715b30]
+- Updated dependencies [0b26c08]
+- Updated dependencies [31cacc1]
+- Updated dependencies [4870b86]
+- Updated dependencies [2fac1dc]
+  - @nymbalhq/types@1.12.0
+  - @nymbalhq/config@1.12.0
+
 ## 1.11.0
 
 ### Minor Changes

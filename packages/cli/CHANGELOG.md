@@ -1,5 +1,38 @@
 # nymbal
 
+## 1.12.0
+
+### Minor Changes
+
+- 87f4b25: Settings lists the store's admins: add one by email (they are mailed a link to set a password) or remove one. `nymbal admin add <email>` makes an admin with the password in `NYMBAL_ADMIN_PASSWORD`, for a store's first admin or to get back in.
+
+### Patch Changes
+
+- 6715b30: Approve all and Reject all keep the keyboard's place, count a wait down, name a deleted product without its id, and tell you the result in the Inbox when the page was left mid-run. `nymbal import` says how many products' AI copy failed and no longer prints the store's debug log (`LOG_LEVEL=debug` still does).
+- 6715b30: An import gives a customer's orders to an existing account at their address only when an import made it or its address is confirmed; any other account is left alone, the customer is not imported and their orders have no account, and the report and `--dry-run` say so. Accounts an earlier import joined stay joined; `--fresh` asks about every customer again. Breaking type change: `ExistingStoreLookup.customerEmailExists` is replaced by `customerAt(email)`, which answers the account or null, and `PlanCollision.outcome` gains `'left-alone'`.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- e741a19: `nymbal import --rollback` keeps an imported customer who has since been made an admin, and says how many it kept. `ImportRemovalService.removeCustomer` can answer `'kept-admin'`, and `RollbackReport` gains `adminsKept`.
+- Updated dependencies [6715b30]
+- Updated dependencies [6715b30]
+- Updated dependencies [8ea5acf]
+- Updated dependencies [20f7436]
+- Updated dependencies [c149896]
+- Updated dependencies [6715b30]
+- Updated dependencies [6715b30]
+- Updated dependencies [0b26c08]
+- Updated dependencies [c72d690]
+- Updated dependencies [31cacc1]
+- Updated dependencies [4870b86]
+- Updated dependencies [e741a19]
+- Updated dependencies [87f4b25]
+- Updated dependencies [2fac1dc]
+  - @nymbalhq/platform@1.12.0
+  - @nymbalhq/types@1.12.0
+  - @nymbalhq/admin@1.12.0
+  - @nymbalhq/importers@0.7.1
+  - @nymbalhq/http@1.12.0
+  - @nymbalhq/config@1.12.0
+
 ## 1.11.0
 
 ### Minor Changes

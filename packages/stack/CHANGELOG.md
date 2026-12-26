@@ -1,5 +1,34 @@
 # @nymbalhq/stack
 
+## 1.12.0
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- Updated dependencies [6715b30]
+- Updated dependencies [6715b30]
+- Updated dependencies [3a8c983]
+- Updated dependencies [8ea5acf]
+- Updated dependencies [20f7436]
+- Updated dependencies [c149896]
+- Updated dependencies [6715b30]
+- Updated dependencies [6715b30]
+- Updated dependencies [0b26c08]
+- Updated dependencies [c72d690]
+- Updated dependencies [31cacc1]
+- Updated dependencies [4870b86]
+- Updated dependencies [e741a19]
+- Updated dependencies [87f4b25]
+- Updated dependencies [2fac1dc]
+  - @nymbalhq/platform@1.12.0
+  - @nymbalhq/types@1.12.0
+  - @nymbalhq/web-components@1.12.0
+  - nymbal@1.12.0
+  - @nymbalhq/sdk@1.12.0
+  - @nymbalhq/http@1.12.0
+  - @nymbalhq/config@1.12.0
+  - @nymbalhq/react@1.12.0
+
 ## 1.11.0
 
 ### Patch Changes

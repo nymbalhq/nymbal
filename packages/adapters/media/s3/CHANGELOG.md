@@ -1,5 +1,11 @@
 # @nymbalhq/media-s3
 
+## 1.4.3
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 1.4.2
 
 ### Patch Changes

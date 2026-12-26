@@ -1,5 +1,11 @@
 # @nymbalhq/promotions-talon-one
 
+## 0.1.1
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 0.1.0
 
 ### Minor Changes

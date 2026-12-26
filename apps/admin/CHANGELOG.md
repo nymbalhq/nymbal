@@ -1,5 +1,19 @@
 # @nymbalhq/admin
 
+## 1.12.0
+
+### Minor Changes
+
+- 0b26c08: The home page's newsletter form keeps addresses, confirmed by mail; the admin's Customers page lists and downloads them. An existing store takes `NewsletterSignup`, its home page and both `/newsletter/` pages together, or removes the section: its old form keeps nothing.
+- 87f4b25: Settings lists the store's admins: add one by email (they are mailed a link to set a password) or remove one. `nymbal admin add <email>` makes an admin with the password in `NYMBAL_ADMIN_PASSWORD`, for a store's first admin or to get back in.
+
+### Patch Changes
+
+- 6715b30: A store whose Algolia application ID or API key Algolia refuses (401 or 403), or whose key holds a line break, now starts with search off instead of failing to start; the log, `nymbal doctor` and the admin's Settings page say why. A slot that is off for a missing or refused key says so at the top of its section on Settings.
+- 6715b30: Approve all and Reject all keep the keyboard's place, count a wait down, name a deleted product without its id, and tell you the result in the Inbox when the page was left mid-run. `nymbal import` says how many products' AI copy failed and no longer prints the store's debug log (`LOG_LEVEL=debug` still does).
+- 31cacc1: Every proposal view carries `action` and `target` (what it does and its record, read now), and the Inbox and Ask cards show them; `ProposalPreview.target` is removed, so read `ProposalView.target` instead. A proposal keeps only the arguments its tool takes and answers the others as `ignored`; a client's name is cut to 64 characters on one line.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 1.11.0
 
 ### Minor Changes
