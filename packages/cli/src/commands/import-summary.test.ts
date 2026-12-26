@@ -15,7 +15,8 @@ import {
 // What `nymbal import` tells a merchant at the end, through the built CLI (`pnpm build` first) against the WooCommerce
 // fixture server on a SQLite project whose ai provider is `none`: enrichment is said to be off, an image the source no
 // longer serves is listed in the migration report under its phase, its product is still imported, and the outro's
-// counts are the report's. With an AI provider, both say how many products' copy waits for approval.
+// counts are the report's. With an AI provider, both say how many products' copy waits for approval, and how many
+// products' copy the AI failed to write.
 
 const servers: WooCommerceServer[] = []
 const models: AiStandIn[] = []
@@ -185,5 +186,66 @@ describe('the end of nymbal import', () => {
     expect(runs).toEqual(
       [0, 1].map(() => ({ outro: [waiting], report: [waiting], shows: true, waiting })),
     )
+  }, 240_000)
+
+  // Kills: "0 errors", or no warning line at all, over an AI that failed for every product.
+  it('AC-19: with an AI that refuses every request the outro says for how many products copy failed, the report’s own number, beside 0 errors in the line to look at; with one that answers, neither line speaks of failures', async () => {
+    const model = await startAiStandIn('anthropic', 'status:400')
+    models.push(model)
+    const woo = await startWooCommerceServer({
+      imagesPerProduct: 0,
+      extraProducts: [1, 2, 3].map((n) => thinProduct(700 + n, `Plain Shelf ${n}`, `shelf-${n}`)),
+    })
+    servers.push(woo)
+    const outcomes: Array<{
+      failed: number
+      others: number[]
+      line: number[]
+      warned: number[]
+      says: boolean
+    }> = []
+    for (const mode of ['status:400', 'script'] as const) {
+      model.mode = mode
+      model.script = importCopyScript
+      const p = project({
+        provider: 'anthropic',
+        config: { apiKey: 'sk-ant-import-failures', baseUrl: model.url },
+      })
+      const nymbal = (...args: string[]) =>
+        runCli(args, { cwd: p.dir, env: p.env, timeoutMs: 120_000 })
+      const migrated = await nymbal('migrate')
+      const imported = await nymbal(
+        ...['import', '--source', 'woocommerce', '--url', woo.url, '--key', 'k', '--secret', 's'],
+      )
+      expect(
+        [migrated.code, imported.code],
+        migrated.out.slice(-2000) + imported.out.slice(-3000),
+      ).toEqual([0, 0])
+      const report = readFileSync(join(p.dir, 'nymbal-migration-report.md'), 'utf8')
+      const numbers = (pattern: RegExp) =>
+        [...imported.out.matchAll(pattern)].flatMap((m) => m.slice(1).map(Number))
+      outcomes.push({
+        failed: Number(/^- Enrichment failures: (\d+)$/m.exec(report)?.[1]),
+        others: ['## Errors Requiring Review', '## Review before launch'].map(
+          (h) => section(report, h).items.length,
+        ),
+        line: numbers(/AI copy failed: (\d+) products? — see report/g),
+        warned: numbers(
+          /⚠ (\d+) errors, (\d+) AI copy failures?, (\d+) to review before launch — see report/g,
+        ),
+        says: /AI copy fail/i.test(imported.out),
+      })
+    }
+
+    const [refused, answered] = outcomes
+    expect(refused!.failed).toBeGreaterThanOrEqual(3)
+    const [errors, reviews] = refused!.others
+    expect(errors).toBe(0)
+    expect(refused).toMatchObject({
+      line: [refused!.failed],
+      warned: [errors, refused!.failed, reviews],
+      says: true,
+    })
+    expect(answered).toMatchObject({ failed: 0, line: [], warned: [], says: false })
   }, 240_000)
 })

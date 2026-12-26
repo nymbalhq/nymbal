@@ -22,7 +22,20 @@ import * as sweepers from '../sweepers/index.js'
 import { wirePublisher } from '../tests/publisher.js'
 import type { EventPublisher } from '../events/publisher.js'
 import type { Executed, Proposal } from '../mcp/proposals.js'
+import type { PreviewReads } from './proposal-preview.js'
 import { createProposalService } from './proposal-service.js'
+
+/** A store that holds none of the records a request names. */
+const nothing = async () => null
+const NO_RECORDS: PreviewReads = {
+  currency: 'GBP',
+  product: nothing,
+  variant: nothing,
+  order: nothing,
+  category: nothing,
+  customer: nothing,
+  review: nothing,
+}
 
 // The live settle and a sweep race for one approved row: the conditional settle has one winner, and only the winner
 // publishes. A policy's own row is approved as it is inserted, or not there at all. The route is a stub `execute`; the store, the repositories and the publisher are real, on SQLite in memory.
@@ -179,6 +192,7 @@ describe('createProposalService: a sweep and a live settle', () => {
                 await settleAsSweep(h, row)
                 return { result: {} as never, outcome: { status: routeStatus } }
               },
+              reads: NO_RECORDS,
             } as Parameters<typeof createProposalService>[0])
 
             const view =
@@ -212,6 +226,7 @@ describe('createProposalService: a sweep and a live settle', () => {
               publisher: h.publisher,
               logger: winning.logger,
               execute: async () => ({ result: {} as never, outcome: { status: 200 } }),
+              reads: NO_RECORDS,
             } as Parameters<typeof createProposalService>[0])
             await live.approve(liveFirst, ADMIN)
             expect(winning.entries).toEqual([])
@@ -260,7 +275,14 @@ describe('createProposalService: a call its decider approves', () => {
     proposals: ProposalRepository = h.proposals,
   ) {
     const { store, publisher, logger } = h
-    return createProposalService({ store, proposals, publisher, logger, execute })
+    return createProposalService({
+      store,
+      proposals,
+      publisher,
+      logger,
+      execute,
+      reads: NO_RECORDS,
+    })
   }
 
   it('AC-6: property: submit with a decider runs the call once, on a row already approved by that decider with created then approved published, and answers what it ran; a repeat under its key answers the row and runs nothing', async () => {

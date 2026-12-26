@@ -193,6 +193,16 @@ export async function buildImportEnv() {
     execute: async () => {
       throw new Error('an import runs no proposal')
     },
+    // The tests on this kernel read a proposal's arguments, never the record it names.
+    reads: {
+      currency: 'USD',
+      product: async () => null,
+      variant: async () => null,
+      order: async () => null,
+      category: async () => null,
+      customer: async () => null,
+      review: async () => null,
+    },
   })
   const services = {
     product,

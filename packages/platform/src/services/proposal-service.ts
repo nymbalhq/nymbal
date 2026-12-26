@@ -31,6 +31,7 @@ import {
   type ProposalRepository,
 } from '../repositories/proposal.js'
 import { IMPORT_PROPOSER, importCopyKeyOf } from '../roles/import-copy.js'
+import { describeProposal, type PreviewReads } from './proposal-preview.js'
 
 export interface ProposalServiceDeps {
   store: CommandStore
@@ -39,6 +40,8 @@ export interface ProposalServiceDeps {
   logger: Logger
   /** Runs a stored proposal's request through its route as `auth`. */
   execute(row: ProposalRecord, auth: RequestAuth | undefined): Promise<Executed>
+  /** The store's records a view names, read at each read of a view. */
+  reads: PreviewReads
 }
 
 export interface ProposalService {
@@ -66,6 +69,7 @@ export interface ProposalService {
     by: ProposalDecider | null,
     executor: RequestAuth | undefined,
   ): Promise<{ view: ProposalView; executed?: Executed }>
+  /** `get`, `list`, `approve` and `reject` answer each view with what it does and its record, read now. */
   get(id: string): Promise<ProposalView | null>
   /**
    * Newest first; `pending` counts `q.proposerId`'s rows, or every row. With `q.exceptProposerId` (the Inbox leaving
@@ -82,8 +86,16 @@ const adminOf = (auth: RequestAuth): ProposalDecider => ({ kind: 'admin', id: au
  * transaction of this service's: a provider command commits its own steps around the money it moves.
  */
 export function createProposalService(deps: ProposalServiceDeps): ProposalService {
-  const { store, proposals, publisher, logger, execute } = deps
+  const { store, proposals, publisher, logger, execute, reads } = deps
   const products = createProductRepository(store)
+
+  /** The views with their words and records, read now. */
+  async function described(views: ProposalView[]): Promise<ProposalView[]> {
+    const answered: ProposalView[] = []
+    for (const view of views) answered.push({ ...view, ...(await describeProposal(view, reads)) })
+    return answered
+  }
+  const describedOne = async (view: ProposalView) => (await described([view]))[0]!
 
   /** Moves a pending row to the decision's status and publishes it; `command` names the audited command, if any. */
   function decide(id: string, decision: ProposalDecision, command?: string) {
@@ -212,14 +224,17 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
 
     async approve(id, by, opts) {
       if (opts?.unchanged === true) await checkUnchanged(id)
-      return (await approveAndRun(id, adminOf(by), by, 'proposal.approve')).view
+      return describedOne((await approveAndRun(id, adminOf(by), by, 'proposal.approve')).view)
     },
 
     async reject(id, by, reason) {
       const at = new Date()
-      return proposalView(
-        await decide(id, { status: 'rejected', by: adminOf(by), at, reason }, 'proposal.reject'),
+      const row = await decide(
+        id,
+        { status: 'rejected', by: adminOf(by), at, reason },
+        'proposal.reject',
       )
+      return describedOne(proposalView(row))
     },
 
     async withdraw(id, reason) {
@@ -257,7 +272,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
 
     async get(id) {
       const row = await store.read((tx) => proposals.findById(tx, id))
-      return row && proposalView(row)
+      return row && describedOne(proposalView(row))
     },
 
     async list(q) {
@@ -265,7 +280,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
         const waiting = await proposals.countPending(tx, proposerId)
         return waiting > 0 ? { importCopy: waiting } : {}
       }
-      return store.read(async (tx) => {
+      const page = await store.read(async (tx) => {
         const rows = await proposals.list(tx, { ...q, limit: q.limit + 1 })
         const items = rows.slice(0, q.limit)
         return {
@@ -275,6 +290,7 @@ export function createProposalService(deps: ProposalServiceDeps): ProposalServic
           ...(q.exceptProposerId !== undefined && (await excluded(tx, q.exceptProposerId))),
         }
       })
+      return { ...page, items: await described(page.items) }
     },
   }
 }

@@ -2,6 +2,7 @@ import { z, type ZodTypeAny } from 'zod'
 import { ASSISTANT_MASK_FIELDS } from '@nymbalhq/config'
 import { CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX } from './admin-customers.js'
 import { SEARCH_LIMIT } from './admin-search.js'
+import { ADMIN_EMAIL } from '../services/auth-service.js'
 import {
   CART_LINE_MAX_QTY,
   isCountryCode,
@@ -451,6 +452,31 @@ export const routeSchemas: Record<string, RouteSchema> = {
     name: 'alerts.unsubscribe',
     command: 'alert.unsubscribe',
     description: 'Stop an alert with the unsubscribe token from any of its emails.',
+    body: z.object({ token: z.string().min(1) }),
+  },
+
+  // Newsletter: kept from agents, since consent is the shopper's own act and no agent needs the list
+  'POST /api/newsletter/subscribe': {
+    name: 'newsletter.subscribe',
+    tool: false,
+    command: 'newsletter.subscribe',
+    description: "Ask to join the store's newsletter list; a confirmation email is sent first.",
+    // The download's file is written unescaped: an address this accepts holds no comma, quote or `=`.
+    body: z.object({ email: z.string().trim().max(254).email() }),
+  },
+  'POST /api/newsletter/confirm': {
+    name: 'newsletter.confirm',
+    tool: false,
+    command: 'newsletter.confirm',
+    description: 'Confirm a newsletter subscription with the token from its confirmation email.',
+    body: z.object({ token: z.string().min(1) }),
+  },
+  'POST /api/newsletter/unsubscribe': {
+    name: 'newsletter.unsubscribe',
+    tool: false,
+    command: 'newsletter.unsubscribe',
+    description:
+      'Leave the newsletter list with the unsubscribe token from its confirmation email.',
     body: z.object({ token: z.string().min(1) }),
   },
 
@@ -977,6 +1003,12 @@ export const routeSchemas: Record<string, RouteSchema> = {
       ...pagingOf(CUSTOMERS_PAGE, CUSTOMERS_PAGE_MAX),
     }),
   },
+  'GET /api/admin/newsletter': {
+    name: 'admin.newsletter.list',
+    tool: false,
+    description:
+      'List every confirmed newsletter subscriber who has not left, the latest confirmed first.',
+  },
   'GET /api/admin/customers/:id': {
     name: 'admin.customers.get',
     personal: ALL_PERSONAL,
@@ -1024,6 +1056,27 @@ export const routeSchemas: Record<string, RouteSchema> = {
     command: 'customer.markVerified',
     description:
       "Mark a customer's email confirmed, so their password signs in; their confirmation link stops working.",
+    params: idParams,
+  },
+  // Admin: the store's admins, who give and take access, so no agent calls them
+  'GET /api/admin/admins': {
+    name: 'admin.admins.list',
+    tool: false,
+    description: "List the store's admins, the caller marked as you.",
+  },
+  'POST /api/admin/admins': {
+    name: 'admin.admins.add',
+    command: 'admin.add',
+    tool: false,
+    description:
+      'Make an address an admin: its password is replaced and it is mailed a link to set a new one.',
+    body: z.object({ email: ADMIN_EMAIL }),
+  },
+  'DELETE /api/admin/admins/:id': {
+    name: 'admin.admins.remove',
+    command: 'admin.remove',
+    tool: false,
+    description: 'Take the admin role from another admin and sign them out.',
     params: idParams,
   },
   'GET /api/admin/mail-health': {

@@ -30,7 +30,11 @@ export interface Logger {
   child(bindings: Record<string, unknown>): Logger
 }
 
-export interface RequestContext<TBody = unknown, TQuery = Record<string, string | string[] | undefined>, TParams = Record<string, string>> {
+export interface RequestContext<
+  TBody = unknown,
+  TQuery = Record<string, string | string[] | undefined>,
+  TParams = Record<string, string>,
+> {
   method: HttpMethod
   path: string
   url: string
@@ -46,8 +50,11 @@ export interface RequestContext<TBody = unknown, TQuery = Record<string, string 
   correlationId: string
   logger: Logger
   ip: string
-  /** The agent a tool call is made for. Only the tool invoker sets it; no HTTP adapter does, so no header can claim it. */
-  agent?: { name: string }
+  /**
+   * The agent a tool call is made for. Only the tool invoker sets it; no HTTP adapter does, so no header can claim it.
+   * `withheld` names the customer fields (the config's names: `email`, `name`, ...) its surface does not send.
+   */
+  agent?: { name: string; withheld?: readonly string[] }
 }
 
 export interface ResponseCookie {
@@ -68,7 +75,12 @@ export interface ResponseEnvelope<T = unknown> {
   cookies?: ResponseCookie[]
 }
 
-export type RouteHandler<TBody = unknown, TQuery = Record<string, string | string[] | undefined>, TParams = Record<string, string>, TResponse = unknown> = (
+export type RouteHandler<
+  TBody = unknown,
+  TQuery = Record<string, string | string[] | undefined>,
+  TParams = Record<string, string>,
+  TResponse = unknown,
+> = (
   ctx: RequestContext<TBody, TQuery, TParams>,
 ) => Promise<ResponseEnvelope<TResponse>> | ResponseEnvelope<TResponse>
 
@@ -95,10 +107,7 @@ export interface StreamContext {
   onClose(callback: () => void): void
 }
 
-export type StreamHandler = (
-  ctx: RequestContext,
-  stream: StreamContext,
-) => Promise<void> | void
+export type StreamHandler = (ctx: RequestContext, stream: StreamContext) => Promise<void> | void
 
 export interface HttpAdapter {
   registerRoute(

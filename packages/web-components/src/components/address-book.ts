@@ -181,7 +181,12 @@ export class NymbalAddressBook extends NymbalFormElement {
       <div part="list" data-testid="addresses-list">${this.renderList()}</div>
       <section part="add">
         <h2 part="add-title"><slot name="add-title">Add New Address</slot></h2>
-        <form part="form" data-testid="add-address-form" @submit=${this.onAddSubmit}>
+        <form
+          part="form"
+          method="dialog"
+          data-testid="add-address-form"
+          @submit=${this.onAddSubmit}
+        >
           <nymbal-address-form id-prefix="new-address"></nymbal-address-form>
           <div part="actions">
             <button
@@ -196,9 +201,7 @@ export class NymbalAddressBook extends NymbalFormElement {
           </div>
         </form>
         ${this.renderError()}
-        ${this.notice === null
-          ? nothing
-          : html`<p part="message" role="status">${this.notice}</p>`}
+        ${this.notice === null ? nothing : html`<p part="message" role="status">${this.notice}</p>`}
       </section>
     `
   }

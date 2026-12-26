@@ -39,7 +39,7 @@ export class NymbalForgotPasswordForm extends NymbalFormElement {
       return html`<p part="message" role="status" data-testid="forgot-sent">${SENT}</p>`
     }
     return html`
-      <form part="form" data-testid="forgot-form" @submit=${this.onSubmit}>
+      <form part="form" method="dialog" data-testid="forgot-form" @submit=${this.onSubmit}>
         ${renderField({
           id: 'forgot-email',
           name: 'email',

@@ -22,8 +22,11 @@ export interface StoreActivity {
 export interface ImportRemovalService {
   /** Deletes the order with its history, refunds, access keys and shipment, and publishes `order.deleted.v1`. */
   removeOrder(id: string): Promise<RemovalOutcome>
-  /** Deletes the customer and its refresh tokens, and publishes `customer.deleted.v1`. */
-  removeCustomer(id: string): Promise<RemovalOutcome>
+  /**
+   * Deletes the customer and its refresh tokens, and publishes `customer.deleted.v1`. An account that is an admin by
+   * then runs the store: it is left as it is, `kept-admin`.
+   */
+  removeCustomer(id: string): Promise<RemovalOutcome | 'kept-admin'>
   /** Deletes the review row; as a submission publishes nothing, neither does this. */
   removeReview(id: string): Promise<RemovalOutcome>
   activitySince(
@@ -74,6 +77,7 @@ export function createImportRemovalService(deps: ImportRemovalServiceDeps): Impo
       return store.transaction(async (tx) => {
         const customer = await repos.customer.findById(tx, id)
         if (customer === null) return 'absent'
+        if (customer.roles.includes('admin')) return 'kept-admin'
         audit.note('customer.remove', [{ type: 'customer', id }])
         await repos.refreshToken.deleteByCustomer(tx, id)
         await repos.passwordResetToken.deleteByCustomer(tx, id)

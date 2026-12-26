@@ -18,6 +18,7 @@ import { registerEmailHandler } from './side-effects/email-handler.js'
 import { registerSearchHandler } from './side-effects/search-handler.js'
 import { registerReviewsHandler } from './side-effects/reviews-handler.js'
 import { registerAlertHandler } from './side-effects/alert-handler.js'
+import { registerNewsletterHandler } from './side-effects/newsletter-handler.js'
 import { registerEmailFeedbackHandler } from './side-effects/email-feedback-handler.js'
 import { registerShippingTrackingHandler } from './side-effects/shipping-tracking-handler.js'
 import { registerShippingStartTrackingHandler } from './side-effects/shipping-start-tracking-handler.js'
@@ -115,6 +116,13 @@ export async function registerHandlers(deps: RegisterHandlersDeps): Promise<void
     logger: handlerLogger.child({ handler: 'alert' }),
     repos,
     alerts,
+    storeName: config.store.name,
+  })
+  await registerNewsletterHandler({
+    eventBus,
+    email: adapters.email,
+    logger: handlerLogger.child({ handler: 'newsletter' }),
+    repos,
     storeName: config.store.name,
   })
   await registerEmailFeedbackHandler({

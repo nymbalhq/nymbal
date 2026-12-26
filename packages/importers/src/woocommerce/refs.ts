@@ -1,3 +1,4 @@
+import type { Customer } from '@nymbalhq/types'
 import type { WcCategory, WcOrder, WcProduct, WcReview } from './client.js'
 
 // What the import reads from a source record besides what its mapper reads. The importer and the plan both read
@@ -58,4 +59,14 @@ export function orderRefs(wc: WcOrder): { customerWcId: number; lineProductWcIds
 
 export function reviewRefs(wc: WcReview): { productWcId: number } {
   return { productWcId: wc.product_id }
+}
+
+/**
+ * Whether the import may give this account a source customer's orders: the import made it, or its address is
+ * confirmed. An address on any other account proves nothing about who holds it.
+ */
+export function joinsAccount(account: Pick<Customer, 'emailVerification' | 'metadata'>): boolean {
+  if (account.emailVerification === 'verified') return true
+  const woo = account.metadata['woocommerce'] as { customerId?: unknown } | undefined
+  return typeof woo?.customerId === 'number'
 }

@@ -26,6 +26,7 @@ import * as sqliteSchema from '../db/schema/sqlite.js'
 import * as postgresSchema from '../db/schema/postgres.js'
 import { seedCategories, seedImage, seedProducts, type SeedProduct } from './data.js'
 import { buildRepositories } from '../repositories/index.js'
+import { isNotConfigured } from '../adapters/not-configured.js'
 import { READ_MODEL_NAMES, rebuild } from '../read-models/index.js'
 
 export interface SeedDeps {
@@ -40,7 +41,7 @@ export interface SeedDeps {
    * instead of the third-party placeholder host: a store measured or run offline then serves its own images.
    */
   media?: MediaStorage
-  /** The search index to rebuild with the document store; without it the next start's rebuild fills it. */
+  /** The search index to rebuild with the document store; without it, or when it is not configured, a later rebuild does. */
   search?: SearchAdapter
 }
 
@@ -56,7 +57,7 @@ export interface SeedResult {
   live: boolean
 }
 
-const ADMIN_PASSWORD_ENV = 'NYMBAL_ADMIN_PASSWORD'
+export const ADMIN_PASSWORD_ENV = 'NYMBAL_ADMIN_PASSWORD'
 /** Published in this source, so an admin holding it is open to anyone. */
 const DEV_ADMIN_PASSWORD = 'nymbal-admin-dev'
 
@@ -68,10 +69,18 @@ function isLiveStore(env: NodeJS.ProcessEnv): boolean {
   return env['NODE_ENV'] === 'production' || isPublicOrigin(env[PUBLIC_URL_ENV])
 }
 
-function assertSeedAdminPassword(env: NodeJS.ProcessEnv): void {
-  if (!isLiveStore(env)) return
+/**
+ * Whether this store may give an admin the password the environment holds: any off a live store, and on one only a
+ * password of the owner's own. The seed and `nymbal admin add` both follow it.
+ */
+export function adminPasswordAllowed(env: NodeJS.ProcessEnv): boolean {
+  if (!isLiveStore(env)) return true
   const password = env[ADMIN_PASSWORD_ENV]
-  if (password !== undefined && password.trim() !== '' && password !== DEV_ADMIN_PASSWORD) return
+  return password !== undefined && password.trim() !== '' && password !== DEV_ADMIN_PASSWORD
+}
+
+function assertSeedAdminPassword(env: NodeJS.ProcessEnv): void {
+  if (adminPasswordAllowed(env)) return
   throw new ConfigError(
     `${ADMIN_PASSWORD_ENV} is not set to a password of your own, so nothing was seeded; set it (and NYMBAL_ADMIN_EMAIL) for the store's admin, then run the seed again.`,
     {
@@ -488,7 +497,8 @@ export async function runSeed(deps: SeedDeps): Promise<SeedResult> {
     'Seed complete',
   )
 
-  const search = deps.search
+  // A search that is off (no key, or one its provider refused) is left to `nymbal replay --to search`.
+  const search = isNotConfigured(deps.search) ? undefined : deps.search
   await rebuild(
     search === undefined ? READ_MODEL_NAMES.filter((name) => name !== 'search') : READ_MODEL_NAMES,
     {

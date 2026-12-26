@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { preload } from 'react-dom'
-import { fetchProducts, fetchCategories } from '@/lib/api'
+import { fetchCapabilities, fetchProducts, fetchCategories } from '@/lib/api'
 import { cardImageOf, cardProductOf, renderNymbal } from '@/lib/render'
 import { organizationJsonLd, serializeJsonLd } from '@/lib/seo'
 import { HeroSection } from '@/components/server/HeroSection'
@@ -23,9 +23,10 @@ interface HomePageProps {
 
 export default async function HomePage({ params }: HomePageProps) {
   if ((await params).key !== 'index') notFound()
-  const [{ items }, categories] = await Promise.all([
+  const [{ items }, categories, capabilities] = await Promise.all([
     fetchProducts({ limit: 8 }),
     fetchCategories(),
+    fetchCapabilities(),
   ])
   const products = items.map(cardProductOf)
   // The first card's image is the page's likely LCP, and the preload scanner never reaches it inside the grid's shadow
@@ -74,7 +75,7 @@ export default async function HomePage({ params }: HomePageProps) {
         />
       </section>
 
-      <NewsletterSignup />
+      <NewsletterSignup email={capabilities?.email ?? null} />
 
       {/* The shopper's own list, read in the browser: never in this cached page's HTML. */}
       <div className="container">

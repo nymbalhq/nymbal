@@ -1,0 +1,18 @@
+# id: I141
+# kind: injected
+# defect: every line is cleaned as if it held an error, so the native mailer's console line loses its recipient and a developer cannot read the mail
+# where: packages/platform/src/settings/secret-set.ts:157
+# killed-by: packages/platform/src/adapters/email/native-email-adapter.test.ts (AC-5: a mail printed to the console shows its recipient and the links in its body, through the logger a store gives it)
+# suite: pnpm vitest run --project platform-unit packages/platform/src/adapters/email/native-email-adapter.test.ts
+diff --git a/packages/platform/src/settings/secret-set.ts b/packages/platform/src/settings/secret-set.ts
+--- a/packages/platform/src/settings/secret-set.ts
++++ b/packages/platform/src/settings/secret-set.ts
+@@ -154,7 +154,7 @@ export function scrubbingLogger(logger: Logger): Logger {
+       const errors: Error[] = []
+       let record = copy(obj, 0, new WeakMap(), scrub, errors)
+       let text = scrub
+-      if (errors.length > 0) {
++      if (errors.length >= 0) {
+         text = cleanerFor(errors)
+         record = copy(obj, 0, new WeakMap(), text, errors)
+       }

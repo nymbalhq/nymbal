@@ -119,7 +119,13 @@ describe('AC-7: a valid answer waits in the Inbox as the role’s proposal', () 
 
     const single = await admin.send<ProposalView>('GET', `/api/admin/proposals/${listed[0]!.id}`)
     const preview = single.body.data?.preview
-    expect(preview?.target).toEqual({ kind: 'category', id: category.id, label: category.name })
+    expect(single.body.data?.target).toEqual({
+      state: 'found',
+      kind: 'category',
+      id: category.id,
+      label: category.name,
+      facts: [],
+    })
     expect(preview?.changes.map((c) => [c.label, c.current, c.proposed])).toEqual([
       ['SEO title', category.seoTitle, seoTitle],
       ['Buying guide', category.guide, guide],

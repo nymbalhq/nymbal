@@ -46,7 +46,7 @@ interface PlanFile {
     with: 'source' | 'store'
     value: string
     sourceIds: string[]
-    outcome: 'refused' | 'links-existing'
+    outcome: 'refused' | 'links-existing' | 'left-alone'
   }>
   estimate: Record<string, unknown>
   existingStore: 'checked' | { notChecked: string }

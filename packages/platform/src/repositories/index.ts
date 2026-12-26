@@ -48,6 +48,10 @@ import {
   type AlertSubscriptionRepository,
 } from './alert-subscription.js'
 import {
+  createNewsletterSubscriptionRepository,
+  type NewsletterSubscriptionRepository,
+} from './newsletter-subscription.js'
+import {
   createEmailSuppressionRepository,
   type EmailSuppressionRepository,
 } from './email-suppression.js'
@@ -80,6 +84,7 @@ export * from './cart.js'
 export * from './settings.js'
 export * from './audit-entry.js'
 export * from './alert-subscription.js'
+export * from './newsletter-subscription.js'
 export * from './email-suppression.js'
 export * from './order-shipment.js'
 export * from './proposal.js'
@@ -114,6 +119,7 @@ export interface Repositories {
   settings: SettingsRepository
   auditEntry: AuditEntryRepository
   alertSubscription: AlertSubscriptionRepository
+  newsletterSubscription: NewsletterSubscriptionRepository
   emailSuppression: EmailSuppressionRepository
   orderShipment: OrderShipmentRepository
   proposal: ProposalRepository
@@ -153,6 +159,7 @@ export function buildRepositories(
     settings: createSettingsRepository(commandStore),
     auditEntry: createAuditEntryRepository(commandStore),
     alertSubscription: createAlertSubscriptionRepository(commandStore),
+    newsletterSubscription: createNewsletterSubscriptionRepository(commandStore),
     emailSuppression: createEmailSuppressionRepository(commandStore),
     orderShipment: createOrderShipmentRepository(commandStore),
     proposal: createProposalRepository(commandStore),

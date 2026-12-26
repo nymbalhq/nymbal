@@ -40,7 +40,7 @@ import { mapOrder } from './mappers/order.js'
 import { mapReview } from './mappers/review.js'
 import { downloadProductImages, type ImagePolicy } from './media.js'
 import { runEnrichment, type EnrichmentStats } from './enrichment.js'
-import { categoryRefs, orderRefs, productRefs, reviewRefs } from './refs.js'
+import { categoryRefs, joinsAccount, orderRefs, productRefs, reviewRefs } from './refs.js'
 import { NotFoundError, type ReviewsAdapter } from '@nymbalhq/types'
 import { applyProductChanges, deltaParams, ImportSinceError } from './delta.js'
 
@@ -101,6 +101,9 @@ function sourceOrder<T>() {
 }
 
 export const DEFAULT_UNTRACKED_STOCK = 1000
+
+const LEFT_ALONE =
+  "an account here already has this customer's address and has not confirmed it, so it was left alone: the customer was not imported and their orders have no account"
 
 /** Fewer than one worker would pass every product, customer and order over and still end the import complete. */
 export function checkConcurrency(concurrency: number): void {
@@ -552,6 +555,10 @@ export async function runWooCommerceImport(
           if (state.wcToNymbalCustomer[wc.id]) return
           try {
             const customer = await services.auth.importCustomer(mapCustomer(wc, opts.gdpr))
+            if (!joinsAccount(customer)) {
+              warn({ phase: 'customers', id: String(wc.id), message: LEFT_ALONE })
+              return
+            }
             state.wcToNymbalCustomer[wc.id] = customer.id
             // A customer whose email the store already had is returned as it was: its orders attach to it, but it is
             // the store's, so a rollback leaves it.

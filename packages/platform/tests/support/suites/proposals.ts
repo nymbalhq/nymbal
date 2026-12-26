@@ -626,12 +626,12 @@ export function proposalsSuite(dialect: Dialect, fresh: FreshDatabase): void {
             [name, store, ['kept', 'policy', 'approved', 'rejected', 'failed']] as const,
         ),
       ] as ReadonlyArray<readonly [string, () => Promise<Store>, readonly End[]]>) {
-        it(`AC-1: property (${policy}): a key used again with any argument changed is refused idempotency.key_reused with the older row's id, whatever became of that row and with or without proposeWrites; rows, products, stock, events and audit stay as they were`, async () => {
+        it(`AC-1: property (${policy}): a key used again with any argument its tool takes changed is refused idempotency.key_reused with the older row's id, whatever became of that row and with or without proposeWrites; rows, products, stock, events and audit stay as they were`, async () => {
           const store = await open()
           await fc.assert(
             fc.asyncProperty(
               deltas,
-              fc.constantFrom('delta', 'reason', 'variantId', 'one more'),
+              fc.constantFrom('delta', 'reason', 'variantId'),
               fc.integer({ min: 1, max: 30 }),
               async (delta, changed, by) => {
                 const { variantId } = await seedVariant(store.kernel, 100)
@@ -640,7 +640,6 @@ export function proposalsSuite(dialect: Dialect, fresh: FreshDatabase): void {
                   delta: (sent: Adjust) => ({ delta: sent.delta + by }),
                   reason: () => ({ reason: 'return' }),
                   variantId: () => ({ variantId: other }),
-                  'one more': () => ({ note: 'counted twice' }),
                 }[changed]
                 for (const end of ends) {
                   for (const proposeWrites of [false, true]) {

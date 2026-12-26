@@ -151,7 +151,7 @@ export class DiscountCodes {
     const locked = disabled || this.busy
     return html`
       <div part="codes">
-        <form part="code-form" novalidate @submit=${this.onApply}>
+        <form part="code-form" method="dialog" novalidate @submit=${this.onApply}>
           <label for="discount-code-input">Discount code</label>
           <input
             part="code-input"

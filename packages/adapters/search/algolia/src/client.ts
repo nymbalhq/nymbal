@@ -79,11 +79,14 @@ export function createAlgoliaClient(connection: AlgoliaConnection): AlgoliaClien
       })
       text = await response.text()
     } catch (error) {
-      // An error that repeats the key is not kept as the cause: a logger would print it.
-      const keep = secret === '' || !repeats(error, secret)
+      // Neither the host nor an error that names it or repeats the key is kept: the host is made of the ID, which may
+      // hold a pasted key, and a logger prints the cause.
+      const keep = [secret, connection.appId].every(
+        (value) => value === '' || !repeats(error, value),
+      )
       throw new AdapterError(
         'algolia_unreachable',
-        redact(`Algolia at ${base} did not answer ${method} ${path}: ${errorText(error)}`),
+        redact(`Algolia did not answer ${method} ${path}: ${errorText(error)}`),
         { ...(keep && { cause: error }), context: { method, path } },
       )
     }

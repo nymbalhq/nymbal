@@ -48,3 +48,15 @@ overrides:
   # minimatch 10 has no fix for two advisories. Stryker and typescript-eslint call only `minimatch()` and `Minimatch`'s
   # match and hasMagic, unchanged in 11 (development tools only).
   "minimatch@^10": "^11.0.8"
+  # Lit's server renderer uses only parse5's parse and parseFragment and (through @parse5/tools) its default tree
+  # adapter and html names; parse5 8 keeps all four and drops CommonJS, which neither parent uses.
+  "@lit-labs/ssr>parse5": "^8.1.1"
+  "@parse5/tools>parse5": "^8.1.1"
+  # svgo calls css-select's is, selectAll and selectOne with an adapter of its own, and css-what's parse and
+  # isTraversal. css-select 7 and css-what 8 keep them and drop CommonJS and deprecated exports; css-select 7 brings
+  # domutils 4. Astro loads svgo only for a store that configures its SVG optimizer.
+  "svgo>css-select": "^7.0.0"
+  "svgo>css-what": "^8.1.0"
+  # @puppeteer/browsers 3 unpacks a downloaded browser without extract-zip, which has no fixed release. It exports every
+  # name puppeteer-core 24 imports, and Lighthouse only connects to a Chrome that is already running.
+  "puppeteer-core@^24>@puppeteer/browsers": "^3.3.3"

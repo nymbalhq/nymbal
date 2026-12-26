@@ -120,4 +120,11 @@ export interface CommerceAdapter {
       kind: AlertKind
     }): Promise<{ status: 'pending' }>
   }
+  newsletter: {
+    /**
+     * Asks to join the store's newsletter list; the store mails a confirmation first. The answer is `pending` whether or
+     * not the address is on the list already.
+     */
+    subscribe(request: { email: string }): Promise<{ status: 'pending' }>
+  }
 }

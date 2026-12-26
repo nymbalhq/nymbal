@@ -9,8 +9,8 @@ import { primedShopper } from '../security.js'
 import type { ShopResponse } from '../shopper.js'
 
 // The cart under concurrency and at sign-in, over HTTP on one dialect: concurrent adds against the line ceiling, a
-// variant that is not for sale refused before stock, concurrent sign-ins with one guest cookie, and a sign-in racing
-// an add on the guest cart.
+// variant that is not for sale refused before stock, concurrent sign-ins with one guest cookie, a sign-in racing an
+// add on the guest cart, and a signed-in shopper's concurrent adds on a cart with no owner.
 
 const CART_COOKIE = 'nymbal.cart'
 const MAX_LINE_QTY = 99
@@ -274,5 +274,98 @@ export function cartSignInSuite(
         }
       }
     })
+
+    // Kills: the cart claimed or joined outside the cart rows' locks, so a line is lost or counted twice, or the
+    // customer is left with two carts. The adds alone must bring the cart into the account: only the second family
+    // has a sign-in to do it for them.
+    for (const signingIn of [false, true]) {
+      it(`AC-8: property: k concurrent adds by a signed-in customer on one cookie of a cart with no owner${signingIn ? ', a sign-in of theirs among them' : ''}, with or without a cart of their own, leave them one cart holding the lines both carts started with and each add answered 2xx, and every other add answered 4xx (${dialect})`, async () => {
+        const pool = [await seedVariant(k, 100_000), await seedVariant(k, 100_000)]
+        // The most the two carts and the adds can come to is under the line ceiling, so no add is refused for it.
+        const startingLines = fc.tuple(
+          fc.integer({ min: 1, max: 10 }),
+          fc.integer({ min: 0, max: 10 }),
+        )
+        await fc.assert(
+          fc.asyncProperty(
+            startingLines,
+            fc.option(startingLines, { nil: undefined }),
+            fc.array(
+              fc.record({ variant: fc.nat({ max: 1 }), qty: fc.integer({ min: 1, max: 5 }) }),
+              {
+                minLength: 2,
+                maxLength: 8,
+              },
+            ),
+            async (guestLines, ownLines, adds) => {
+              const customer = await registered()
+              const credentials = { email: customer.email, password: PASSWORD }
+              const signedIn = await (
+                await primedShopper(served.baseUrl)
+              ).call<{ accessToken: string }>('POST', '/api/auth/login', credentials)
+              expect(signedIn.status, JSON.stringify(signedIn.body)).toBe(200)
+              const headers = { authorization: `Bearer ${signedIn.body.data!.accessToken}` }
+              if (ownLines !== undefined) {
+                await customerCart(
+                  customer.id,
+                  pool
+                    .map((seeded, v): [Seeded, number] => [seeded, ownLines[v]!])
+                    .filter(([, qty]) => qty > 0),
+                )
+              }
+              const guest = await primedShopper(served.baseUrl)
+              for (const [v, seeded] of pool.entries()) {
+                if (guestLines[v]! > 0) {
+                  expect((await add(guest, seeded, guestLines[v]!)).status).toBe(200)
+                }
+              }
+              const cookie = guest.jar.get(CART_COOKIE)!
+              const tabs = await Promise.all(adds.map(() => sameDevice(guest)))
+              const signing = await sameDevice(guest)
+
+              const [answers, login] = await Promise.all([
+                Promise.all(
+                  adds.map(({ variant, qty }, i) =>
+                    tabs[i]!.call<Cart>(
+                      'POST',
+                      '/api/cart/items',
+                      { variantId: pool[variant]!.variantId, qty },
+                      { headers },
+                    ),
+                  ),
+                ),
+                signingIn ? signing.call('POST', '/api/auth/login', credentials) : undefined,
+              ])
+
+              const label = JSON.stringify({
+                guestLines,
+                ownLines,
+                adds: adds.map((a, i) => ({ ...a, status: answers[i]!.status })),
+              })
+              if (login !== undefined) expect(login.status, label).toBe(200)
+              const carts = await cartsOfCustomer(customer.id)
+              expect(carts.length, `carts the customer owns: ${label}`).toBe(1)
+              for (const [v, seeded] of pool.entries()) {
+                const added = adds
+                  .filter((a, i) => a.variant === v && answers[i]!.status === 200)
+                  .reduce((sum, a) => sum + a.qty, 0)
+                expect(qtyIn(carts[0]!.items, seeded), `variant ${v}: ${label}`).toBe(
+                  guestLines[v]! + (ownLines?.[v] ?? 0) + added,
+                )
+              }
+              expect(
+                await raw.count('carts', 'token = ? AND customer_id IS NULL', [cookie]),
+                `the cart with no owner, left beside theirs: ${label}`,
+              ).toBe(0)
+              for (const { status } of answers.filter((a) => a.status !== 200)) {
+                expect(status, label).toBeGreaterThanOrEqual(400)
+                expect(status, label).toBeLessThan(500)
+              }
+            },
+          ),
+          { numRuns: opts.propertyRuns },
+        )
+      })
+    }
   })
 }

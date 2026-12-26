@@ -126,6 +126,9 @@ function makeAuthService(overrides?: Partial<AuthService>): AuthService {
     listSessions: vi.fn().mockResolvedValue([]),
     endSession: vi.fn().mockResolvedValue(false),
     endAllSessions: vi.fn().mockResolvedValue(undefined),
+    listAdmins: vi.fn().mockResolvedValue([]),
+    addAdmin: vi.fn().mockResolvedValue(testCustomer),
+    removeAdmin: vi.fn().mockResolvedValue(testCustomer),
     ...overrides,
   }
 }

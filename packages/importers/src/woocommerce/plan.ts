@@ -22,7 +22,7 @@ import {
 import { mapCustomer } from './mappers/customer.js'
 import { mapOrder } from './mappers/order.js'
 import { mapReview } from './mappers/review.js'
-import { categoryRefs, orderRefs, productRefs, reviewRefs } from './refs.js'
+import { categoryRefs, joinsAccount, orderRefs, productRefs, reviewRefs } from './refs.js'
 
 /** The time one record's write is assumed to take, until a measured figure replaces it. */
 export const WRITE_MS = 20
@@ -157,7 +157,7 @@ class FieldLog {
 /**
  * The import, simulated: what it would create, refuse and skip, what it never reads, and what it would cost, without
  * writing anything. Records go through the import's own reads and mappers in id order, the import's order at
- * concurrency 1; the target store is only asked whether it already holds a value.
+ * concurrency 1; the target store is only asked whether it already holds a value, and for an address, whose account it is.
  */
 export async function planWooCommerceImport(
   opts: WooCommercePlanOptions,
@@ -180,33 +180,43 @@ export async function planWooCommerceImport(
   let lookup = deps.existing
   let existingStore: ImportPlan['existingStore'] =
     lookup === null ? { notChecked: 'no store to check' } : 'checked'
-  const held = new Map<string, boolean>()
-  const ask = (store: ExistingStoreLookup, kind: CollisionKind, value: string) => {
+  type Outcome = PlanCollision['outcome']
+  const held = new Map<string, Outcome | null>()
+  const refusedIf = (exists: boolean): Outcome | null => (exists ? 'refused' : null)
+  /** What a clash with the store comes to, or null when the store does not hold the value. */
+  const ask = async (
+    store: ExistingStoreLookup,
+    kind: CollisionKind,
+    value: string,
+  ): Promise<Outcome | null> => {
     switch (kind) {
       case 'product-slug':
-        return store.productSlugExists(value)
+        return refusedIf(await store.productSlugExists(value))
       case 'sku':
-        return store.skuExists(value)
+        return refusedIf(await store.skuExists(value))
       case 'category-slug':
-        return store.categorySlugExists(value)
-      case 'customer-email':
-        return store.customerEmailExists(value)
+        return refusedIf(await store.categorySlugExists(value))
+      case 'customer-email': {
+        const account = await store.customerAt(value)
+        if (account === null) return null
+        return joinsAccount(account) ? 'links-existing' : 'left-alone'
+      }
       case 'order-number':
-        return store.orderNumberExists(value)
+        return refusedIf(await store.orderNumberExists(value))
     }
   }
   /** A lookup that throws stops the store check; the plan says so and carries on with the source alone. */
-  async function storeHolds(kind: CollisionKind, key: string): Promise<boolean> {
-    if (lookup === null) return false
+  async function storeHolds(kind: CollisionKind, key: string): Promise<Outcome | null> {
+    if (lookup === null) return null
     const cached = held.get(`${kind}\0${key}`)
     if (cached !== undefined) return cached
-    let answer: boolean
+    let answer: Outcome | null
     try {
       answer = await ask(lookup, kind, key)
     } catch (err) {
       lookup = null
       existingStore = { notChecked: `the store lookup failed: ${String(err)}` }
-      return false
+      return null
     }
     held.set(`${kind}\0${key}`, answer)
     return answer
@@ -214,35 +224,40 @@ export async function planWooCommerceImport(
 
   const claimed = new Map<string, string>()
   const collisions = new Map<string, PlanCollision>()
-  const outcomeOf = (kind: CollisionKind) =>
-    kind === 'customer-email' ? ('links-existing' as const) : ('refused' as const)
+  // A second source customer at an address joins the customer the import makes for the first.
+  const sourceOutcome = (kind: CollisionKind): Outcome =>
+    kind === 'customer-email' ? 'links-existing' : 'refused'
   function clash(
     kind: CollisionKind,
     at: 'source' | 'store',
     key: string,
     value: string,
     ids: string[],
+    outcome: Outcome = sourceOutcome(kind),
   ) {
     const id = `${kind}\0${at}\0${key}`
     const c = collisions.get(id)
     if (c === undefined) {
-      collisions.set(id, { kind, with: at, value, sourceIds: [...ids], outcome: outcomeOf(kind) })
+      collisions.set(id, { kind, with: at, value, sourceIds: [...ids], outcome })
       return
     }
     for (const sourceId of ids) if (!c.sourceIds.includes(sourceId)) c.sourceIds.push(sourceId)
   }
-  /** Where `key` is already taken, recorded as a collision; null when the record may take it. */
-  async function taken(kind: CollisionKind, key: string, value: string, sourceId: string) {
+  /** The outcome where `key` is already taken, recorded as a collision; null when the record may take it. */
+  async function taken(
+    kind: CollisionKind,
+    key: string,
+    value: string,
+    sourceId: string,
+  ): Promise<Outcome | null> {
     const winner = claimed.get(`${kind}\0${key}`)
     if (winner !== undefined) {
       clash(kind, 'source', key, value, [winner, sourceId])
-      return 'source' as const
+      return sourceOutcome(kind)
     }
-    if (await storeHolds(kind, key)) {
-      clash(kind, 'store', key, value, [sourceId])
-      return 'store' as const
-    }
-    return null
+    const outcome = await storeHolds(kind, key)
+    if (outcome !== null) clash(kind, 'store', key, value, [sourceId], outcome)
+    return outcome
   }
   const claim = (kind: CollisionKind, key: string, sourceId: string) =>
     claimed.set(`${kind}\0${key}`, sourceId)
@@ -372,14 +387,18 @@ export async function planWooCommerceImport(
   if (selected('customers')) {
     for await (const wc of records<WcCustomer>('customers')) {
       const sourceId = String(wc.id)
-      // An email already held links to that customer: imported, not refused. The value is never reported.
+      // An email already held links to that customer when the import may join it, and leaves the customer out
+      // otherwise: neither is refused. The value is never reported.
       const email = readable('customers', sourceId, () =>
         mapCustomer(wc, opts.gdpr).email.toLowerCase(),
       )
       if (email === undefined) continue
-      if ((await taken('customer-email', email, '', sourceId)) === null) {
-        claim('customer-email', email, sourceId)
+      const outcome = await taken('customer-email', email, '', sourceId)
+      if (outcome === 'left-alone') {
+        counts.customers.skipped++
+        continue
       }
+      if (outcome === null) claim('customer-email', email, sourceId)
       customerIds.set(wc.id, `customer:${sourceId}`)
       counts.customers.import++
     }

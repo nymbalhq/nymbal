@@ -219,7 +219,13 @@ export {
   type DiagnosisReport,
   type DiagnosisStatus,
 } from './diagnose.js'
-export { runSeed, type SeedDeps, type SeedResult } from './seed/run.js'
+export {
+  ADMIN_PASSWORD_ENV,
+  adminPasswordAllowed,
+  runSeed,
+  type SeedDeps,
+  type SeedResult,
+} from './seed/run.js'
 export { resolveStorePayments, type ResolveStorePaymentsOptions } from './heartbeat-payments.js'
 export {
   openHeartbeatRecorder,

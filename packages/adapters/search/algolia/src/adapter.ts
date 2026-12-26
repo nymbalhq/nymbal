@@ -89,28 +89,46 @@ interface QueryAnswer {
   facets?: Record<string, Record<string, number>>
 }
 
-/** Unreachable, a 5xx, a 429 or a task Algolia did not publish in time: Algolia is down or busy, not refusing. */
-function isOutage(error: unknown): boolean {
+const statusOf = (error: unknown): number | undefined => {
   const { code, context } = error as { code?: unknown; context?: { status?: unknown } }
-  if (code === UNREACHABLE || code === TASK_TIMEOUT) return true
   const status = context?.status
-  return code === API_ERROR && typeof status === 'number' && (status >= 500 || status === 429)
+  return code === API_ERROR && typeof status === 'number' ? status : undefined
+}
+
+/** Unreachable, a 5xx, a 408, a 429 or a task Algolia did not publish in time: Algolia is down or busy, not refusing. */
+function isOutage(error: unknown): boolean {
+  const { code } = error as { code?: unknown }
+  if (code === UNREACHABLE || code === TASK_TIMEOUT) return true
+  const status = statusOf(error)
+  return status !== undefined && (status >= 500 || status === 408 || status === 429)
+}
+
+/**
+ * Why search is off after Algolia answered `status` about the credentials, with Algolia's message, which the client
+ * has already stripped of the key; the application ID is taken out too, as the field may hold a pasted key.
+ */
+function refusedKeyDetail(error: unknown, status: number, appId: string): string {
+  const message = (error as Error).message
+  const marker = `with ${status}: `
+  const said = message.slice(message.indexOf(marker) + marker.length)
+  return `algolia is not configured: Algolia refused the application ID or the API key (${status}: ${said.split(appId).join('***')}). Correct search.appId or search.apiKey (in the config, ALGOLIA_APP_ID and ALGOLIA_API_KEY, or the admin's Settings), restart the store, then run "nymbal replay --to search": products changed while search was off are not in the index.`
 }
 
 // The kernel's own mark, a registered symbol, for a slot that is down until a restart: without it the relay would take
 // the slot for an outage and retry every failing event for ever.
 const NOT_CONFIGURED = Symbol.for('nymbal.adapter.notConfigured')
 
+const notConfigured = (detail: string) =>
+  new AdapterError('not_configured', detail, { context: { slot: 'search' } })
+
 /**
- * The adapter for an application ID that is unset or is not one: it makes no request and says why it is down. It does not throw,
- * since a store that could not start would leave the admin no way to correct the saved value. The value is not
- * repeated: it may be a key pasted into the wrong field.
+ * The adapter for credentials that cannot be used: it makes no request and says why it is down. It does not throw,
+ * since a store that could not start would leave the admin no way to correct the saved value. The detail repeats
+ * neither value: the ID field may hold a key pasted into the wrong field.
  */
-function refusedAppIdAdapter(): SearchAdapter {
-  const detail =
-    "algolia is not configured: search.appId is not set or is not an Algolia application ID, which is letters and digits only (check the config, ALGOLIA_APP_ID or the admin's Settings)"
+export function refusedAdapter(detail: string): SearchAdapter {
   const refuse = async (): Promise<never> => {
-    throw new AdapterError('not_configured', detail, { context: { slot: 'search' } })
+    throw notConfigured(detail)
   }
   const adapter: SearchAdapter & { [NOT_CONFIGURED]: true } = {
     [NOT_CONFIGURED]: true,
@@ -139,12 +157,16 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
   const { connection, logger } = deps
   // The ID is part of the host every request takes the key to: `evil.example/` would send it there.
   if (typeof connection.appId !== 'string' || !/^[A-Za-z0-9]+$/.test(connection.appId)) {
-    return refusedAppIdAdapter()
+    return refusedAdapter(
+      "algolia is not configured: search.appId is not set or is not an Algolia application ID, which is letters and digits only (check the config, ALGOLIA_APP_ID or the admin's Settings)",
+    )
   }
   const indexName = connection.indexName || DEFAULT_INDEX
   const client: AlgoliaClient = createAlgoliaClient(connection)
   // Set when initialize could not reach Algolia: the settings are written before the next call instead.
   let settingsPending = false
+  // Set when Algolia refused the credentials at start: search stays off until a restart.
+  let refused: string | null = null
 
   async function applySettings(): Promise<void> {
     const { taskID } = await client.request<{ taskID: number }>(
@@ -157,6 +179,7 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
   }
 
   async function ready(): Promise<void> {
+    if (refused !== null) throw notConfigured(refused)
     if (!settingsPending) return
     await applySettings()
     settingsPending = false
@@ -208,10 +231,10 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
     return client.request<QueryAnswer>('read', 'POST', `${indexPath(indexName)}/query`, body)
   }
 
-  return {
+  const adapter: SearchAdapter & { [NOT_CONFIGURED]?: true } = {
     kind: 'search',
     providerName: 'algolia',
-    capabilities: () => ['index', 'search', 'facet'],
+    capabilities: () => (refused === null ? ['index', 'search', 'facet'] : []),
     producesEvents: [],
     consumesEvents: [EVT_PRODUCT_CREATED, EVT_PRODUCT_UPDATED, EVT_PRODUCT_DELETED],
 
@@ -220,7 +243,15 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
         await applySettings()
         settingsPending = false
       } catch (error) {
-        // An Algolia outage at boot leaves search down, not the store; a 4xx refusal is a configuration fault.
+        // Refused credentials leave search off, not the store, so the admin can correct them; any other 4xx is
+        // Nymbal's own settings, the index or the plan, and stops the start. An outage leaves search down for now.
+        const status = statusOf(error)
+        if (status === 401 || status === 403) {
+          refused = refusedKeyDetail(error, status, connection.appId)
+          adapter[NOT_CONFIGURED] = true
+          logger.warn({ index: indexName }, refused)
+          return
+        }
         if (!isOutage(error)) throw error
         settingsPending = true
         logger.warn(
@@ -231,6 +262,7 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
     },
 
     healthCheck(): Promise<HealthReport> {
+      if (refused !== null) return Promise.resolve({ status: 'down', detail: refused })
       return boundedHealthCheck(
         async (signal) => {
           const response = await fetch(`${client.readBase}/1/isalive`, { signal })
@@ -294,6 +326,7 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
     },
 
     async search(text, params): Promise<SearchResult> {
+      if (refused !== null) throw notConfigured(refused)
       const offset = params?.cursor === undefined ? 0 : decodeSearchCursor(params.cursor)
       const requested = params?.limit ?? DEFAULT_LIMIT
       const limit = Number.isFinite(requested)
@@ -329,6 +362,7 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
     },
 
     async facet(field, params): Promise<Facet> {
+      if (refused !== null) throw notConfigured(refused)
       const label = field === 'categoryIds' ? 'Category' : field
       const empty = { field, label, values: [] }
       if (field !== 'categoryIds') return empty
@@ -355,4 +389,5 @@ export function createAlgoliaSearchAdapter(deps: AlgoliaSearchAdapterDeps): Sear
       }
     },
   }
+  return adapter
 }

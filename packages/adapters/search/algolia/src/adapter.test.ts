@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { AdapterError, ConfigError, type SearchDocument, type SearchResult } from '@nymbalhq/types'
+import { AdapterError, type SearchDocument, type SearchResult } from '@nymbalhq/types'
 import { fakeTimeBounds, until } from '../../../../../tests/support/fake-clock'
 import { isNotConfigured } from '../../../../platform/src/adapters/not-configured.js'
 import { createAdapter, createAlgoliaSearchAdapter } from './index.js'
@@ -267,8 +267,7 @@ describe('AC-4: a slow or failing Algolia', () => {
           const refusedWrite = await outcome(() =>
             adapter.index([productDoc('k-1', { name: 'K' })]),
           )
-          const refusedInit = await outcome(() => adapter.initialize({ ...config }))
-          for (const { error } of [refused, refusedWrite, refusedInit]) {
+          for (const { error } of [refused, refusedWrite]) {
             expect(error).toBeInstanceOf(AdapterError)
             const e = error as AdapterError & { context?: unknown; cause?: unknown }
             expect(e.message).toContain('403')
@@ -304,10 +303,8 @@ describe('AC-4: a slow or failing Algolia', () => {
           async (head, brk, tail) => {
             const badKey = `${head}${brk}${tail}`
             const config = algoliaConfig(guarded.host, { apiKey: badKey })
-            const created = await outcome(() => adapterOn(config, { initialize: false }))
-            expect(created.error).toBeInstanceOf(ConfigError)
             const captured = capturingLogger()
-            // Past createAdapter's check, the transport path itself keeps the key out.
+            // Past createAdapter, which refuses such a key, the transport path itself keeps it out.
             const direct = createAlgoliaSearchAdapter({
               connection: config,
               logger: captured.logger,
@@ -317,8 +314,8 @@ describe('AC-4: a slow or failing Algolia', () => {
             const retried = await outcome(() => direct.search('anything'))
             expect(init.error).toBeNull()
             expect(captured.warnings.length).toBeGreaterThanOrEqual(1)
-            const errors = [created.error, searched.error, retried.error]
-            for (const error of [searched.error, retried.error]) {
+            const errors = [searched.error, retried.error]
+            for (const error of errors) {
               expect(error).toBeInstanceOf(AdapterError)
               expect((error as AdapterError).code).toBe('adapter.algolia_unreachable')
             }
@@ -368,7 +365,7 @@ describe('AC-4: a slow or failing Algolia', () => {
     }
   }
 
-  it('AC-4: initialize against an Algolia answering 5xx or 429 resolves with a warning and the next call writes the settings; a 4xx refusal still rejects', async () => {
+  it('AC-4: initialize against an Algolia answering 5xx or 429 resolves with a warning and the next call writes the settings; a 4xx that is not about the key rejects', async () => {
     for (const status of [500, 502, 503, 429]) {
       const down = await answering(status)
       try {
@@ -382,7 +379,7 @@ describe('AC-4: a slow or failing Algolia', () => {
         await down.close()
       }
     }
-    for (const status of [400, 401, 403, 404]) {
+    for (const status of [400, 402, 404, 422]) {
       const refusing = await answering(status)
       try {
         const config = algoliaConfig(refusing.host)

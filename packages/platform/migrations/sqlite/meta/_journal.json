@@ -281,6 +281,13 @@
       "when": 1798060150065,
       "tag": "0040_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798194478707,
+      "tag": "0041_newsletter_subscriptions",
+      "breakpoints": true
     }
   ]
 }

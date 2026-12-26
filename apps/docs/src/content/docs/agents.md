@@ -53,6 +53,13 @@ withheld email from a missing one. Emails and phones typed into text, such as an
 replaced with `[email withheld]` and `[phone withheld]`. A street line or postcode typed into a note is replaced only
 where it repeats a value the same result withheld; other addresses typed into notes are not detected.
 
+Search matches a withheld email or name only whole, so part of one cannot spell it out: `admin_customers_list q`,
+`admin_search q` and `admin_orders_list q` and `customer` find by an email only when the term, trimmed and in any case,
+is the whole address, and by a withheld name only when it is the whole first name, last name or both. An answer
+narrowed so says `wholeMatchOnly: ['email']`. An agent given an address can still find its customer, and so can confirm
+that an address is a customer's. The `postcode` filter still matches the start, so an agent can list an area's orders
+and, with enough calls, work out an order's whole postcode. A `withhold` without a field restores part matches for it.
+
 ```ts
 agents: {
   mcp: { withhold: [] },
@@ -83,6 +90,13 @@ agents: {
 their source, and the admin's Agents tile counts them.
 An `idempotencyKey` used again on the same tool with other arguments is refused, and nothing is changed. A write
 waiting in the Inbox is never run by a policy, even when an agent asks for it again under its key.
+
+Each card in the Inbox says what the write does ("Delete product and its variants") and names its record as the store
+holds it when the Inbox is read: a product's name and status, an order's number, payment and total, a customer's name
+and email, or that the record is no longer in the store. A proposal keeps only the arguments its tool takes; the agent's
+answer lists any others under `ignored`. A client's name is kept to 64 characters of visible letters, digits, spaces and
+`. _ - / + @ : ( )`, and its version to 32. `admin_proposals_list` and `admin_proposals_get` carry the same `action`
+and `target`, with a customer's details withheld as in any other answer.
 
 The admin's own assistant (**Ask**) proposes its writes the same way. A write it asks for after reading any tool
 result, or in a follow-up message, always waits in the Inbox, whatever `autoApprove` lists, so text a shopper wrote (a

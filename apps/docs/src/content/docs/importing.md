@@ -24,6 +24,12 @@ cannot read, the fields it cannot map and an estimate. `WOOCOMMERCE_KEY` and `WO
 - Maps products, categories, customers and orders onto Nymbal's, and reviews too with
   `--entities categories,products,customers,orders,reviews`.
 - Anonymises customers' personal data by default; `--no-gdpr` keeps it.
+- Gives a customer's orders to an account your store already has at their address only when an import made that
+  account, its owner confirmed the address by the mailed link, or support marked it as confirmed. Any other account
+  there is left alone: that customer is not imported, their orders come in with no account, and the report names each
+  one. The shopper opens such an order from the link the order page mails to the address it was placed with, unless
+  the order is pending or cancelled. A store imported before this rule keeps the accounts its earlier imports joined;
+  `--fresh` asks about every customer again.
 - Writes product copy (description, short description, SEO title and description) through your AI provider when one is
   configured, for products whose description is under 50 words; `--no-ai` turns it off. The model is sent the product's
   name, description, short description, variant options, the attributes shown on the product page or used for
@@ -51,7 +57,8 @@ npx nymbal import --rollback
 `--since last` (or a date, such as `--since 2026-10-01`) brings over only what changed since the last finished import:
 new records are created, and imported products take their new names, copy, images and prices; a product whose AI copy
 you approved keeps it and takes the rest. `--rollback` removes every record the imports in this project created, and
-rejects the copy still waiting for the products it removes; it asks first, unless you add `--yes`.
+rejects the copy still waiting for the products it removes; it asks first, unless you add `--yes`. An imported customer
+you have since made an admin keeps their account, and the command says how many it kept.
 
 ## Sign-ins checked against the old platform
 

@@ -55,6 +55,7 @@ export class NymbalCategoryNav extends NymbalElement {
         min-height: 140px;
         padding: var(--nymbal-spacing-lg, 1.5rem) var(--nymbal-spacing-md, 1rem);
         text-align: center;
+        overflow-wrap: anywhere;
         text-decoration: none;
         background-color: var(--nymbal-color-surface, #ffffff);
         border: 1px solid var(--nymbal-color-border, #e4e4e7);

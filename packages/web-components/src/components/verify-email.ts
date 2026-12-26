@@ -94,7 +94,7 @@ export class NymbalVerifyEmail extends NymbalFormElement {
     if (this.readsStores && this.token !== '' && !this.refused) {
       return html`
         ${this.renderError()}
-        <form part="form" data-testid="verify-form" @submit=${this.onVerify}>
+        <form part="form" method="dialog" data-testid="verify-form" @submit=${this.onVerify}>
           <p part="message">Confirm your email address to finish signing up.</p>
           <button
             type="submit"
@@ -115,7 +115,7 @@ export class NymbalVerifyEmail extends NymbalFormElement {
             one.
           </p>`
         : nothing}
-      <form part="form" data-testid="resend-form" @submit=${this.onResend}>
+      <form part="form" method="dialog" data-testid="resend-form" @submit=${this.onResend}>
         ${renderField({
           id: 'resend-email',
           name: 'email',

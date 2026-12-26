@@ -8,6 +8,9 @@ run-name: Nightly on ${{ github.ref_name }}
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   perf-budgets:
     name: Performance budgets — both templates, five pages

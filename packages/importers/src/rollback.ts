@@ -95,8 +95,9 @@ async function removal(remove: () => Promise<unknown>): Promise<RemovalOutcome> 
 }
 
 /**
- * Removes every record the imports in this project created, and nothing else, then the state file and its journal.
- * Each removal is journaled as it commits, so a rollback stopped part way resumes where it stopped.
+ * Removes every record the imports in this project created, except a customer who is an admin by then, and nothing
+ * else; then the state file and its journal. Each removal is journaled as it commits, so a rollback stopped part way
+ * resumes where it stopped.
  */
 export async function rollbackImport(
   opts: RollbackOptions,
@@ -137,7 +138,7 @@ export async function rollbackImport(
 
   await compactState(opts.statePath, state)
   const copyRows = await importCopyRows(repos.proposal)
-  const remove: Record<ImportEntity, (id: string) => Promise<RemovalOutcome>> = {
+  const remove: Record<ImportEntity, (id: string) => Promise<RemovalOutcome | 'kept-admin'>> = {
     reviews: (id) => services.importRemoval.removeReview(id),
     orders: (id) => services.importRemoval.removeOrder(id),
     customers: (id) => services.importRemoval.removeCustomer(id),
@@ -153,6 +154,7 @@ export async function rollbackImport(
   }
   const removed = zero()
   const absent = zero()
+  let adminsKept = 0
   for (const entity of ORDER) {
     const ids = [...state.importedIds[entity]]
     if (entity === 'categories') ids.reverse()
@@ -160,7 +162,8 @@ export async function rollbackImport(
     for (const [i, id] of ids.entries()) {
       const outcome = await remove[entity](id)
       if (outcome === 'removed') removed[entity] += 1
-      else absent[entity] += 1
+      else if (outcome === 'absent') absent[entity] += 1
+      else adminsKept += 1
       await appendRemoval(opts.statePath, entity, id)
       emit({ kind: 'progress', entity, done: i + 1, total: ids.length })
     }
@@ -172,5 +175,5 @@ export async function rollbackImport(
   }
   await deleteState(opts.statePath)
 
-  return { ...plan, removed, absent, durationMs: Date.now() - startMs }
+  return { ...plan, removed, absent, adminsKept, durationMs: Date.now() - startMs }
 }

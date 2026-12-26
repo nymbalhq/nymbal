@@ -1,7 +1,13 @@
 import { confirm, isCancel, outro } from '@clack/prompts'
 import p from 'picocolors'
 import type { NymbalConfig } from '@nymbalhq/config'
-import { createApp, newCorrelationId, runAsActor, runWithCorrelation } from '@nymbalhq/platform'
+import {
+  createApp,
+  createLogger,
+  newCorrelationId,
+  runAsActor,
+  runWithCorrelation,
+} from '@nymbalhq/platform'
 import {
   ImportStateError,
   loadState,
@@ -44,6 +50,7 @@ async function confirmed(plan: RollbackPlan, run: ImportRollbackRun): Promise<bo
     [
       'The rollback will remove:',
       ...ENTITIES.map((e) => `  ${label(e)}: ${plan.remove[e]}`),
+      '  A customer who is now an admin of this store is kept.',
       ...kept(plan),
     ].join('\n'),
   )
@@ -55,7 +62,7 @@ async function confirmed(plan: RollbackPlan, run: ImportRollbackRun): Promise<bo
   return !isCancel(answer) && answer
 }
 
-/** Removes every record the imports in this project created, from the state file and its journal alone. */
+/** Removes the records the imports in this project created, from the state file and its journal alone. */
 export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
   // An unreadable or missing state stops the rollback before the store is opened.
   try {
@@ -71,7 +78,12 @@ export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
     process.exit(1)
   }
 
-  const app = await createApp(run.config, { version: getCliVersion() })
+  // The outro is the rollback's output: the store's own logs only when something goes wrong.
+  const logger = createLogger({
+    level: process.env['LOG_LEVEL'] ?? 'warn',
+    base: { store: run.config.store.name },
+  })
+  const app = await createApp(run.config, { version: getCliVersion(), logger })
   let refused = false
   try {
     // One operation under one id, attributed to the import, so each removal's audit entry and event say whose it was.
@@ -91,6 +103,9 @@ export async function runImportRollback(run: ImportRollbackRun): Promise<void> {
             `  ${label(e)}: ${report.removed[e]} removed` +
             (report.absent[e] > 0 ? ` (${report.absent[e]} already gone)` : ''),
         ),
+        ...(report.adminsKept > 0
+          ? [`  Customers kept: ${report.adminsKept} (now an admin of this store)`]
+          : []),
         ...kept(report),
       ].join('\n'),
     )

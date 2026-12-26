@@ -12,13 +12,14 @@ const CLIENT_INFO = 'io.modelcontextprotocol/clientInfo'
 
 let rpcId = 0
 
-/** One `tools/call` as the bearer's agent; its structured content and whether it is an error. */
+/** One `tools/call` as the bearer's agent, naming itself `agent`; its structured content and whether it is an error. */
 export async function agentCall(
   request: APIRequestContext,
   token: string,
   name: string,
   args: Record<string, unknown>,
   apiUrl: string = API_URL,
+  agent: { name: string; version: string } = AGENT,
 ): Promise<{ structured: Record<string, unknown>; isError: boolean }> {
   rpcId += 1
   const res = await request.post(`${apiUrl}/api/mcp`, {
@@ -31,7 +32,7 @@ export async function agentCall(
       jsonrpc: '2.0',
       id: rpcId,
       method: 'tools/call',
-      params: { name, arguments: args, _meta: { [CLIENT_INFO]: AGENT } },
+      params: { name, arguments: args, _meta: { [CLIENT_INFO]: agent } },
     },
   })
   const text = await res.text()

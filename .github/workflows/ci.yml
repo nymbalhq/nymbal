@@ -20,6 +20,9 @@ on:
         type: string
         required: true
 
+permissions:
+  contents: read
+
 env:
   # The base every gate.ts call diffs against: on a push the previous tip of the pushed branch, so one merge's own
   # changes; a dispatch carries no `before`, so it names its base.

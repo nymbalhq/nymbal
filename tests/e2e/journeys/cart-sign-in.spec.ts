@@ -1,16 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { adminToken, ownProduct, type OwnProduct } from '../support/checkout'
+import { API_URL } from '../support/csrf'
 import { expect, test } from '../support/fixtures'
-import { newShopper, registerThroughApi } from '../support/passwords'
+import { newShopper, registerThroughApi, type Shopper } from '../support/passwords'
 import { formReady, signIn, submitSignInForm } from '../support/sign-in'
 import { cartLines, cartQty } from '../support/variants'
 
 // On both templates: a guest who signs in keeps their guest lines and gets the lines their account already held, in
 // one cart, on /cart and in the mini-cart badge; the badge and the drawer follow a sign-in and a sign-out with nothing
-// reloaded by the shopper; and a /cart line's name leads to its product page.
+// reloaded by the shopper; a cart filled while signed in is there at the shopper's next sign-in and never the next
+// person's at that browser; and a /cart line's name leads to its product page.
 
 const PASSWORD = 'TestPassword123!'
+const CART_COOKIE = 'nymbal.cart'
+const REFRESH_COOKIE = 'nymbal.refresh'
+/** The key in `localStorage` that tells a page load the browser has a session to restore. */
+const SESSION_HINT = 'nymbal.auth.session'
 
 const onAccountHome = (url: URL): boolean => url.pathname.replace(/\/$/, '') === '/account'
 const onLogin = (url: URL): boolean => url.pathname.replace(/\/$/, '') === '/account/login'
@@ -236,6 +242,98 @@ test.describe('The cart badge follows the session', () => {
     await expect(page, 'Back after the sign-out').toHaveURL((url) => url.pathname === '/cart', {
       timeout: 15_000,
     })
+  })
+})
+
+test.describe('The cart on a shared computer', () => {
+  /** Signs in through the page and waits for the account page. */
+  async function signInAs(page: Page, shopper: Shopper): Promise<void> {
+    await signIn(page, shopper.email, shopper.password)
+    await page.waitForURL(onAccountHome, { timeout: 15_000 })
+  }
+
+  /** Signs `shopper` in, takes the browser's cart cookie away, as thirty days do, then adds from the product page. */
+  async function fillWhileSignedIn(
+    page: Page,
+    shopper: Shopper,
+    product: OwnProduct,
+    qty: number,
+  ): Promise<void> {
+    await signInAs(page, shopper)
+    await page.waitForLoadState('networkidle')
+    await page.context().clearCookies({ name: CART_COOKIE })
+    await addFromPdp(page, product, qty)
+  }
+
+  /** Opens /cart: its line for the product, the badge and `GET /api/cart` all say `qty`, and hold nothing else. */
+  async function expectCartPage(
+    page: Page,
+    product: OwnProduct,
+    qty: number,
+    when: string,
+  ): Promise<void> {
+    await page.goto('/cart')
+    await expectBadgeIsCart(page, qty, when)
+    const main = page.locator('main')
+    if (qty > 0) {
+      await expect(
+        main.getByTestId(`cart-item-${product.variantId}`).getByTestId('qty-input'),
+        `${when}: the /cart line`,
+      ).toHaveValue(String(qty), { timeout: 15_000 })
+    } else {
+      await expect(main.getByTestId('continue-shopping')).toBeVisible({ timeout: 15_000 })
+    }
+    await expect(main.locator('[data-testid^="cart-item-"]'), `${when}: /cart lines`).toHaveCount(
+      qty > 0 ? 1 : 0,
+    )
+  }
+
+  // Kills: a cart made for a signed-in shopper with no owner: the sign-out drops the browser's only pointer to it, and
+  // their return shows nothing.
+  test('AC-9: a shopper whose cart cookie ran out while signed in adds X and signs out: /cart is empty; they sign in again: /cart and the badge show X', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    const X = await ownProduct(request, await adminToken(request), 10)
+    const shopper = newShopper('shared-return')
+    await registerThroughApi(shopper)
+    await fillWhileSignedIn(page, shopper, X, 2)
+
+    await page.goto('/account')
+    await page
+      .getByRole('navigation', { name: 'Account navigation' })
+      .getByRole('button', { name: /sign out|log ?out/i })
+      .click()
+    await page.waitForURL(onLogin, { timeout: 15_000 })
+    await expectCartPage(page, X, 0, 'signed out')
+
+    await signInAs(page, shopper)
+    await expectCartPage(page, X, 2, 'signed in again')
+  })
+
+  // Kills: a cart made for a signed-in shopper with no owner: the next person to sign in at that browser takes it.
+  test('AC-9: a shopper whose cart cookie ran out while signed in adds X, and their session ends with no sign-out; another shopper signs in at that browser: /cart, the badge and GET /api/cart hold no X', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000)
+    const X = await ownProduct(request, await adminToken(request), 10)
+    const [first, next] = [newShopper('shared-first'), newShopper('shared-next')]
+    await registerThroughApi(first)
+    await registerThroughApi(next)
+    await fillWhileSignedIn(page, first, X, 2)
+    const left = (await page.context().cookies(API_URL)).find((c) => c.name === CART_COOKIE)?.value
+
+    await page.context().clearCookies({ name: REFRESH_COOKIE })
+    await page.evaluate((key) => localStorage.removeItem(key), SESSION_HINT)
+    // The cart is still this browser's to show: only its owner's session has ended.
+    await expectCartPage(page, X, 2, 'the session ended')
+
+    await signInAs(page, next)
+    await expectCartPage(page, X, 0, 'another shopper signed in')
+    const now = (await page.context().cookies(API_URL)).find((c) => c.name === CART_COOKIE)?.value
+    expect(now, 'the browser’s cart').not.toBe(left)
   })
 })
 

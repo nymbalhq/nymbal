@@ -196,46 +196,6 @@ describe('AC-1: import then rollback leaves the store as it was', () => {
   }, 600_000)
 })
 
-describe('AC-3: a customer the import only linked', () => {
-  it('AC-3: a store customer with a source customer’s email (gdpr off) carries that customer’s imported orders, is not in importedIds.customers, and after the rollback keeps its row while the orders are gone', async () => {
-    const env = await openStoreApp()
-    try {
-      const { customer } = await env.app.services.auth.register({
-        email: 'alice@example.com',
-        password: 'a long enough store password 42',
-        firstName: 'Alice',
-        lastName: 'Store',
-      })
-      const base = fixtureStore()
-      const second = { ...base.orders[0]!, id: 1001, number: '1001' }
-      const source = fixtureStore({ orders: [...base.orders, second] })
-      const sourceOrdersOfAlice = source.orders.filter((o) => o['customer_id'] === 1).length
-      const rowOf = () =>
-        env.rows<Record<string, unknown>>('SELECT * FROM customers WHERE id = ?', customer.id)
-      const before = rowOf()
-
-      await importStore(env, {
-        store: source,
-        gdpr: false,
-        entities: ['categories', 'products', 'customers', 'orders'],
-      })
-
-      const ordersOfAlice = () =>
-        env.rows<{ id: string }>('SELECT id FROM orders WHERE customer_id = ?', customer.id)
-      expect(ordersOfAlice().length).toBe(sourceOrdersOfAlice)
-      const state = await loadState(env.statePath)
-      expect(state!.importedIds.customers).not.toContain(customer.id)
-
-      await rollback(env)
-
-      expect(rowOf()).toEqual(before)
-      expect(ordersOfAlice()).toEqual([])
-    } finally {
-      await env.close()
-    }
-  }, 120_000)
-})
-
 describe('AC-4: an import stopped before a create', () => {
   it('AC-4: stopped before its (k+1)-th create at concurrency 1, for any k and so any entity, a rollback in a fresh call reading only the files on disk leaves every covered table as before the import', async () => {
     await fc.assert(
@@ -490,6 +450,60 @@ describe('AC-6: a store with activity of its own refuses the rollback', () => {
       expect('rejected' in outcome && outcome.rejected).toBeInstanceOf(RollbackRefusedError)
       expectTablesAsBefore(placed!, env.everyTable())
       expect(await heldIds(env)).toEqual(held)
+    } finally {
+      await env.close()
+    }
+  }, 120_000)
+})
+
+describe('an imported customer who has since been made an admin', () => {
+  // Defects: the rollback deletes the admin; it counts them as removed; it stops at them, leaving the rest or its state
+  // file behind; the next import refuses the customer or makes them a second account, or its rollback deletes them.
+  it('is kept with the role and the password, every other record goes, and the next import and its rollback run as on any store', async () => {
+    const env = await openStoreApp()
+    try {
+      await seedStore(env)
+      const before = env.covered()
+      const [customer] = fixtureStore().customers
+      const customers = [1, 2, 3].map((id) => ({ ...customer!, id }))
+      const store = withoutClashes(fixtureStore({ customers }))
+      await importStore(env, { store })
+      const imported = (await loadState(env.statePath))!.importedIds.customers
+      const adminId = imported[0]!
+      const [{ email }] = env.rows<{ email: string }>(
+        'SELECT email FROM customers WHERE id = ?',
+        adminId,
+      ) as [{ email: string }]
+      const password = 'an admin’s own password 42'
+      await env.app.services.auth.addAdmin(email, { password })
+      const customersNow = () => env.rows<{ id: string }>('SELECT id FROM customers')
+
+      const first = await rollback(env)
+
+      expect(imported.length).toBe(customers.length)
+      expect([first.adminsKept, first.removed.customers]).toEqual([1, imported.length - 1])
+      const left = customersNow().map((c) => c.id)
+      expect(left.filter((id) => imported.includes(id))).toEqual([adminId])
+      const after = env.covered()
+      for (const table of ['categories', 'products', 'orders', 'reviews']) {
+        expect(after[table], table).toEqual(before[table])
+      }
+      const signedIn = await env.app.services.auth.login(email, password)
+      expect(signedIn.customer).toMatchObject({ id: adminId, roles: ['customer', 'admin'] })
+      expect(await env.readModelDifferences()).toEqual([])
+      await expect(rollback(env)).rejects.toMatchObject({ reason: 'no-state' })
+
+      const again = await importStore(env, { store })
+
+      expect(again.errors).toEqual([])
+      const held = (await loadState(env.statePath))!.importedIds.customers
+      expect(held.length).toBe(imported.length)
+      expect(held).toContain(adminId)
+
+      const second = await rollback(env)
+
+      expect([second.adminsKept, second.removed.customers]).toEqual([1, imported.length - 1])
+      expect(customersNow().map((c) => c.id)).toEqual(left)
     } finally {
       await env.close()
     }

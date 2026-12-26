@@ -82,6 +82,8 @@ export interface OrderListFilter {
   customer?: string
   /** The orderNumber or the email holds it, case-insensitive, every character literal. */
   q?: string
+  /** `customer` and `q` match the email only when it equals the term, trimmed, case-insensitive. */
+  wholeEmail?: boolean
   /** The orderNumber equals it, case-insensitive. */
   number?: string
   /**
@@ -135,6 +137,8 @@ function listWhere(
       ? sql`json_extract(${t.shippingAddress}, ${sql.raw(`'$.${key}'`)})`
       : sql`(${t.shippingAddress} ->> ${sql.raw(`'${key}'`)})`
   const email = sql`${t.email}`
+  const matchesEmail = (term: string) =>
+    f.wholeEmail === true ? sql`${fold(email)} = ${fold(text(term.trim()))}` : holds(email, term)
   const conditions: Array<SQL | undefined> = [
     f.status === undefined ? undefined : eq(t.status, f.status),
     f.payment === undefined ? undefined : paymentCondition(t, f.payment),
@@ -142,8 +146,8 @@ function listWhere(
     f.to === undefined ? undefined : lte(t.createdAt, at(f.to)),
     f.customer === undefined
       ? undefined
-      : or(holds(sql`coalesce(${t.customerId}, '')`, f.customer), holds(email, f.customer)),
-    f.q === undefined ? undefined : or(holds(sql`${t.orderNumber}`, f.q), holds(email, f.q)),
+      : or(holds(sql`coalesce(${t.customerId}, '')`, f.customer), matchesEmail(f.customer)),
+    f.q === undefined ? undefined : or(holds(sql`${t.orderNumber}`, f.q), matchesEmail(f.q)),
     f.number === undefined
       ? undefined
       : sql`${fold(sql`${t.orderNumber}`)} = ${fold(text(f.number))}`,

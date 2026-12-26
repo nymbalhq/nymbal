@@ -72,7 +72,7 @@ export class NymbalProfileForm extends NymbalFormElement {
       (this.readsStores ? this.client.auth.getState().customer : null)
     return html`
       ${this.renderError()}
-      <form part="form" data-testid="profile-form" @submit=${this.onSubmit}>
+      <form part="form" method="dialog" data-testid="profile-form" @submit=${this.onSubmit}>
         <div part="row">
           ${renderField({
             id: 'profile-firstName',
@@ -117,9 +117,7 @@ export class NymbalProfileForm extends NymbalFormElement {
             ${this.pending ? 'Saving...' : html`<slot name="submit-label">Save Changes</slot>`}
           </button>
         </div>
-        ${this.notice === null
-          ? nothing
-          : html`<p part="message" role="status">${this.notice}</p>`}
+        ${this.notice === null ? nothing : html`<p part="message" role="status">${this.notice}</p>`}
       </form>
     `
   }

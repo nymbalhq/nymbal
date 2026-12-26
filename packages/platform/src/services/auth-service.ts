@@ -2,7 +2,8 @@ import { v7 as uuidv7 } from 'uuid'
 import bcrypt from 'bcryptjs'
 const { hash: bcryptHash, compare: bcryptCompare } = bcrypt
 import { SignJWT, jwtVerify, type JWTPayload } from 'jose'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { z } from 'zod'
 import {
   AuthError,
   EVT_CUSTOMER_CREATED,
@@ -150,6 +151,18 @@ export interface AuthService {
    * their own yet (none, or an earlier imported hash); `dryRun` answers the same and writes nothing.
    */
   importLegacyPassword(input: ImportLegacyPasswordInput): Promise<ImportLegacyPasswordAnswer>
+  /** The store's admins: the accounts whose roles include `admin`, oldest first. */
+  listAdmins(): Promise<Customer[]>
+  /**
+   * Makes the address an admin, with an account made for it when it has none; its password is replaced and its
+   * sessions and reset links end. Without `password` the new one is random and a reset link is mailed, so only a
+   * reader of that mailbox signs in, and an address that is already an admin is refused. With `password` (the
+   * operator's), that password is set, an unconfirmed address counts as confirmed, and nothing is mailed. Given
+   * `actorId`, that account must still be an admin.
+   */
+  addAdmin(email: string, opts?: { actorId?: string; password?: string }): Promise<Customer>
+  /** Takes the admin role from another admin and ends their sessions; `actorId` must still be an admin. */
+  removeAdmin(actorId: string, customerId: string): Promise<Customer>
 }
 
 export interface ImportLegacyPasswordInput {
@@ -263,6 +276,13 @@ function customerNotFound(customerId: string): HttpError {
   return new HttpError(404, `Customer not found: ${customerId}`, { code: 'customers.not_found' })
 }
 
+/** An admin's address as Add takes it, shared by the route's body and the command so both refuse the same. */
+export const ADMIN_EMAIL = z
+  .string()
+  .trim()
+  .max(254)
+  .email('Enter a full email address, such as name@example.com')
+
 /** The refusals a register makes before it looks the address up, so they never depend on the account. */
 function checkRegisterInput(input: RegisterInput): void {
   if (!input.email.includes('@')) throw new ValidationError('invalid email')
@@ -282,6 +302,10 @@ function hasPassword(customer: CustomerWithHash | null): customer is CustomerWit
     customer.passwordHash !== IMPORTED_NO_PASSWORD &&
     !isLegacyPasswordHash(customer.passwordHash)
   )
+}
+
+function accountExists(): AuthError {
+  return new AuthError('invalid_credentials', 'An account with this email already exists')
 }
 
 function invalidCredentials(): AuthError {
@@ -341,17 +365,25 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
       .sign(secretKey)
   }
 
-  /** Starts a session: its first refresh token's row names it, when it began and the device it began on. */
+  /**
+   * Starts a session: its first refresh token's row names it, when it began and the device it began on. `customer` is
+   * the row as the caller checked or wrote it; once a write since (a reset, or an Add as admin) replaced its hash, no
+   * session starts and the caller's `refused` is thrown.
+   */
   async function issueTokens(
     customer: CustomerWithHash,
     client: ClientInfo | undefined,
+    refused: () => Error,
   ): Promise<AuthTokens> {
     const jti = uuidv7()
     const sessionId = uuidv7()
     const refreshToken = await mintRefresh(customer, jti, sessionId)
     const now = new Date()
-    await store.transaction((tx) =>
-      repos.refreshToken.insert(tx, {
+    await store.transaction(async (tx) => {
+      if (!(await repos.customer.holdsPasswordHash(tx, customer.id, customer.passwordHash))) {
+        throw refused()
+      }
+      await repos.refreshToken.insert(tx, {
         id: jti,
         customerId: customer.id,
         tokenHash: hashRefresh(refreshToken),
@@ -360,8 +392,8 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         sessionId,
         sessionStartedAt: now,
         device: describeDevice(client?.userAgent),
-      }),
-    )
+      })
+    })
     const accessToken = await mintAccess(customer, sessionId)
     return {
       accessToken,
@@ -378,13 +410,14 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     tx: Tx,
     customerId: string,
     passwordHash: string,
+    mailboxProven: boolean,
   ): Promise<CustomerWithHash> {
     const current = await repos.customer.findById(tx, customerId)
     // Removing a customer deletes their reset links in its transaction, so only a change racing a removal gets here.
     /* c8 ignore next */
     if (current === null) throw new AuthError('unauthorized', 'customer missing')
-    // A reset link proves the mailbox as a confirmation link does.
-    const confirms = current.emailVerification === 'pending'
+    // A reset link proves the mailbox as a confirmation link does; the current password does not.
+    const confirms = mailboxProven && current.emailVerification === 'pending'
     await repos.customer.update(tx, customerId, {
       passwordHash,
       requiresPasswordReset: false,
@@ -417,6 +450,14 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     return fresh
   }
 
+  /** Read inside the write's transaction, so an admin removed since their token was minted changes no admins. */
+  async function checkStillAdmin(tx: Tx, actorId: string): Promise<void> {
+    const actor = await repos.customer.findById(tx, actorId)
+    if (actor?.roles.includes('admin') !== true) {
+      throw new AuthError('forbidden', 'Role required: admin')
+    }
+  }
+
   async function existingCustomer(tx: Tx, customerId: string): Promise<CustomerWithHash> {
     const customer = await repos.customer.findById(tx, customerId)
     if (customer === null) throw customerNotFound(customerId)
@@ -427,7 +468,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     customer: CustomerWithHash,
     client: ClientInfo | undefined,
   ): Promise<{ customer: Customer; tokens: AuthTokens }> {
-    const tokens = await issueTokens(customer, client)
+    const tokens = await issueTokens(customer, client, invalidCredentials)
     logger.info({ customerId: customer.id }, 'customer login')
     return { customer: stripPassword(customer), tokens }
   }
@@ -584,9 +625,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
       checkRegisterInput(input)
       const email = input.email.toLowerCase()
       const existing = await store.read((tx) => repos.customer.findByEmail(tx, email))
-      if (existing) {
-        throw new AuthError('invalid_credentials', 'An account with this email already exists')
-      }
+      if (existing) throw accountExists()
       const id = uuidv7()
       const passwordHash = await bcryptHash(input.password, PASSWORD_HASH_ROUNDS)
       const now = new Date()
@@ -612,7 +651,8 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         })
         return inserted
       })
-      const tokens = await issueTokens(customer, client)
+      // An Add as admin of the address since the commit leaves it an account this password does not open.
+      const tokens = await issueTokens(customer, client, accountExists)
       logger.info({ customerId: id }, 'customer registered')
       return { customer: stripPassword(customer), tokens }
     },
@@ -657,8 +697,9 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
           return
         }
         audit.note('customer.register', [{ type: 'customer', id: existing.id }])
-        if (existing.emailVerification !== 'pending') {
-          // A confirmed, never-asked or imported account is never written: its owner is told instead.
+        // A confirmed, never-asked or imported account is never written: its owner is told instead. So is a pending
+        // admin, whose password comes only from a link mailed to them or from the operator.
+        if (existing.emailVerification !== 'pending' || existing.roles.includes('admin')) {
           await publisher.publish(EVT_CUSTOMER_REGISTERED_AGAIN, { customerId: existing.id })
           return
         }
@@ -693,7 +734,7 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         audit.note('customer.verifyEmail', [{ type: 'customer', id: customerId }])
         return confirm(tx, customerId)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, verifyLinkInvalid)
       logger.info({ customerId: customer.id }, 'customer email verified')
       return { customer: stripPassword(customer), tokens }
     },
@@ -1003,9 +1044,9 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
         const customerId = await repos.passwordResetToken.consume(tx, tokenHash, new Date())
         if (customerId === null) throw resetLinkInvalid()
         audit.note('customer.resetPassword', [{ type: 'customer', id: customerId }])
-        return setPassword(tx, customerId, passwordHash)
+        return setPassword(tx, customerId, passwordHash, true)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, resetLinkInvalid)
       logger.info({ customerId: customer.id }, 'customer password reset')
       return { customer: stripPassword(customer), tokens }
     },
@@ -1013,16 +1054,117 @@ export function createAuthService(deps: CreateAuthServiceDeps): AuthService {
     async changePassword(customerId, currentPassword, newPassword, client) {
       checkPasswordLength(newPassword)
       const current = await store.read((tx) => repos.customer.findById(tx, customerId))
-      const ok = current !== null && (await bcryptCompare(currentPassword, current.passwordHash))
-      if (!ok) throw currentPasswordInvalid()
+      if (current === null || !(await bcryptCompare(currentPassword, current.passwordHash))) {
+        throw currentPasswordInvalid()
+      }
       const passwordHash = await bcryptHash(newPassword, PASSWORD_HASH_ROUNDS)
       const customer = await store.transaction(async (tx) => {
+        // Only over the hash that was checked: a write since (an Add as admin) wins over a password it replaced.
+        if (!(await repos.customer.holdsPasswordHash(tx, customerId, current.passwordHash))) {
+          throw currentPasswordInvalid()
+        }
         audit.note('customer.changePassword', [{ type: 'customer', id: customerId }])
-        return setPassword(tx, customerId, passwordHash)
+        return setPassword(tx, customerId, passwordHash, false)
       })
-      const tokens = await issueTokens(customer, client)
+      const tokens = await issueTokens(customer, client, currentPasswordInvalid)
       logger.info({ customerId }, 'customer password changed')
       return { customer: stripPassword(customer), tokens }
+    },
+
+    async listAdmins() {
+      const rows = await store.read((tx) => repos.customer.listAdmins(tx))
+      return rows.map(stripPassword)
+    },
+
+    async addAdmin(email, opts = {}) {
+      const parsed = ADMIN_EMAIL.safeParse(email)
+      if (!parsed.success) throw new ValidationError(parsed.error.issues[0]!.message)
+      const address = parsed.data.toLowerCase()
+      const { actorId, password } = opts
+      if (password !== undefined) checkPasswordLength(password)
+      // Outside the transaction, which on SQLite holds every other write while it is open.
+      const passwordHash = await bcryptHash(
+        password ?? randomBytes(32).toString('base64url'),
+        PASSWORD_HASH_ROUNDS,
+      )
+      const customer = await store.transaction(async (tx) => {
+        if (actorId !== undefined) await checkStillAdmin(tx, actorId)
+        const existing = await repos.customer.findByEmail(tx, address)
+        // Adding again would replace a colleague's password; the operator's password is the way back into a store.
+        if (existing?.roles.includes('admin') === true && password === undefined) {
+          throw new HttpError(409, 'This address is already an admin.', {
+            code: 'admins.already_admin',
+          })
+        }
+        const id = existing?.id ?? uuidv7()
+        audit.note('admin.add', [{ type: 'customer', id }])
+        if (existing === null) {
+          const now = new Date()
+          // Unconfirmed until a link it was mailed is used, so no welcome is mailed for it.
+          await repos.customer.insert(tx, {
+            id,
+            email: address,
+            passwordHash,
+            roles: ['admin'],
+            emailVerification: 'pending',
+            createdAt: now,
+            updatedAt: now,
+          })
+          const inserted = (await repos.customer.findById(tx, id))!
+          await publisher.publish(EVT_CUSTOMER_CREATED, {
+            customerId: id,
+            email: address,
+            customer: toCustomerSnapshot(inserted),
+            verification: 'pending',
+          })
+        } else if (!existing.roles.includes('admin')) {
+          await repos.customer.update(tx, id, {
+            roles: [...existing.roles, 'admin'],
+            updatedAt: new Date(),
+          })
+        }
+        // The operator vouches for the address they give a password to; a mailed link proves it when it is used.
+        const fresh = await setPassword(tx, id, passwordHash, password !== undefined)
+        if (password === undefined) {
+          await publisher.publish(EVT_CUSTOMER_PASSWORD_RESET_REQUESTED, { customerId: id })
+        }
+        return fresh
+      })
+      logger.info({ customerId: customer.id }, 'admin added')
+      return stripPassword(customer)
+    },
+
+    async removeAdmin(actorId, customerId) {
+      const customer = await store.transaction(async (tx) => {
+        await checkStillAdmin(tx, actorId)
+        // Whoever removes stays an admin, so the store always keeps one.
+        if (customerId === actorId) {
+          throw new HttpError(409, 'You cannot remove yourself as an admin.', {
+            code: 'admins.cannot_remove_self',
+          })
+        }
+        const target = await repos.customer.findById(tx, customerId)
+        if (target === null || !target.roles.includes('admin')) {
+          throw new HttpError(404, `No admin with the id ${customerId}.`, {
+            code: 'admins.not_found',
+          })
+        }
+        audit.note('admin.remove', [{ type: 'customer', id: customerId }])
+        const left = target.roles.filter((role) => role !== 'admin')
+        await repos.customer.update(tx, customerId, {
+          roles: left.length > 0 ? left : ['customer'],
+          updatedAt: new Date(),
+        })
+        await repos.refreshToken.revokeAllForCustomer(tx, customerId)
+        const fresh = (await repos.customer.findById(tx, customerId))!
+        await publisher.publish(EVT_CUSTOMER_UPDATED, {
+          customerId,
+          customer: toCustomerSnapshot(fresh),
+        })
+        return fresh
+      })
+      logger.info({ customerId }, 'admin removed')
+      return stripPassword(customer)
     },
   }
 }

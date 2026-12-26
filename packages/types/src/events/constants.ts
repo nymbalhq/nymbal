@@ -75,6 +75,12 @@ export const EVT_ALERT_SENT = 'alert.sent.v1'
 /** A pending subscription's confirmation was sent; another goes only once the confirmation interval has passed. */
 export const EVT_ALERT_CONFIRMATION_SENT = 'alert.confirmation_sent.v1'
 
+// Newsletter
+/** A newsletter subscription is due its confirmation mail: published only when one goes. */
+export const EVT_NEWSLETTER_REQUESTED = 'newsletter.requested.v1'
+export const EVT_NEWSLETTER_CONFIRMED = 'newsletter.confirmed.v1'
+export const EVT_NEWSLETTER_UNSUBSCRIBED = 'newsletter.unsubscribed.v1'
+
 // Reviews
 /** A review the reviews adapter took for the store; the kernel resolved its reviewer and the order it is verified by. */
 export const EVT_REVIEW_SUBMITTED = 'review.submitted.v1'
@@ -152,6 +158,9 @@ export const STANDARD_EVENT_TYPES = [
   EVT_ALERT_UNSUBSCRIBED,
   EVT_ALERT_SENT,
   EVT_ALERT_CONFIRMATION_SENT,
+  EVT_NEWSLETTER_REQUESTED,
+  EVT_NEWSLETTER_CONFIRMED,
+  EVT_NEWSLETTER_UNSUBSCRIBED,
   EVT_REVIEW_SUBMITTED,
   EVT_PROPOSAL_CREATED,
   EVT_PROPOSAL_APPROVED,

@@ -85,6 +85,13 @@ export interface RegisterCartRoutesDeps {
   secureCookies?: SecureCookies
   /** The store's prices hold their tax; false when not given. */
   pricesIncludeTax?: boolean
+  /** Whether this session of the customer is still signed in. Not given: no session is, so every bearer is a guest. */
+  sessionLive?: (customerId: string, sessionId: string) => Promise<boolean>
+}
+
+/** The signed-in shopper a request is from: none for a guest, a lapsed bearer or an agent's call. */
+export function shopperOf(ctx: RequestContext): string | undefined {
+  return ctx.agent === undefined ? ctx.auth?.userId : undefined
 }
 
 /** Who a cart this request opens is for: only the tool invoker sets `ctx.agent`, so no header makes it an agent's. */
@@ -96,12 +103,62 @@ export function registerCartRoutes(adapter: HttpAdapter, deps: RegisterCartRoute
   const { cart, productRepo, variantRepo } = deps
   const priced = (c: Cart) => pricedAt(c, deps.pricesIncludeTax ?? false)
 
+  /**
+   * The cart a request acts on, and whom a cart made for it belongs to. The cookie's cart, as a guest's, unless a
+   * signed-in shopper whose session is still live changes a store cart nobody owns or names no live cart: then their
+   * account's, found as a sign-in finds it. A cart the shopper or another account owns, an agent's handed-off cart and
+   * a read of a cart nobody owns are the cookie's, which the cookie alone opens anyway, so they read no session.
+   */
+  async function cartFor(
+    ctx: RequestContext,
+    change: boolean,
+  ): Promise<{ token: string | undefined; owner: string | null }> {
+    const named = ctx.cookies[CART_COOKIE]
+    const asGuest = { token: named, owner: null }
+    const shopper = shopperOf(ctx)
+    if (shopper === undefined) return asGuest
+    const stored = named ? await cart.get(named, { evaluate: false }) : null
+    if (stored && (stored.customerId !== null || !change || stored.source !== 'storefront')) {
+      return asGuest
+    }
+    const session = ctx.auth?.sessionId
+    if (session === undefined || !(await deps.sessionLive?.(shopper, session))) return asGuest
+    const own = await cart.signIn(named, shopper)
+    return { token: own?.token, owner: shopper }
+  }
+
+  /** Sets the cookie to `token` on `env` when it is not the cart the cookie named. */
+  function pointed(ctx: RequestContext, token: string, env: ResponseEnvelope): ResponseEnvelope {
+    if (token !== ctx.cookies[CART_COOKIE]) env.cookies = cookie(token, deps.secureCookies?.())
+    return env
+  }
+
+  /**
+   * A change to the cart the request acts on; `cart.missing` when there is none, since only a read and an add make one.
+   * A refusal points the cookie too: a join it followed has already happened.
+   */
+  async function changing(
+    ctx: RequestContext,
+    act: (token: string) => Promise<ResponseEnvelope>,
+    refused: typeof renderError = renderError,
+  ): Promise<ResponseEnvelope> {
+    let token: string | undefined
+    try {
+      token = (await cartFor(ctx, true)).token
+      if (!token) return fail('cart.missing', 'no active cart', 404)
+      return pointed(ctx, token, await act(token))
+    } catch (err) {
+      const env = refused(err, ctx.logger)
+      return token === undefined ? env : pointed(ctx, token, env)
+    }
+  }
+
   adapter.registerRoute('GET', '/api/cart', async (ctx) => {
     try {
-      const token = ctx.cookies[CART_COOKIE]
+      const { token, owner } = await cartFor(ctx, false)
       const existing = token ? await cart.get(token) : null
-      if (existing) return ok(priced(existing)) as ResponseEnvelope
-      const fresh = await cart.getOrCreate(undefined, null, sourceOf(ctx))
+      if (existing) return pointed(ctx, existing.token, ok(priced(existing)))
+      const fresh = await cart.getOrCreate(undefined, owner, sourceOf(ctx))
       const env = ok(priced(fresh))
       env.cookies = cookie(fresh.token, deps.secureCookies?.())
       return env as ResponseEnvelope
@@ -111,6 +168,7 @@ export function registerCartRoutes(adapter: HttpAdapter, deps: RegisterCartRoute
   })
 
   adapter.registerRoute('POST', '/api/cart/items', async (ctx) => {
+    let token: string | undefined
     try {
       const body = ctx.body as AddItemBody | undefined
       if (!body?.variantId) return fail('cart.invalid', 'variantId required', 400)
@@ -130,8 +188,8 @@ export function registerCartRoutes(adapter: HttpAdapter, deps: RegisterCartRoute
           available: variant.stock,
         })
       }
-      const token =
-        ctx.cookies[CART_COOKIE] ?? (await cart.getOrCreate(undefined, null, sourceOf(ctx))).token
+      const target = await cartFor(ctx, true)
+      token = target.token ?? (await cart.getOrCreate(undefined, target.owner, sourceOf(ctx))).token
       const updated = await cart.addItem(token, {
         variantId: variant.id,
         productId: product.id,
@@ -146,73 +204,60 @@ export function registerCartRoutes(adapter: HttpAdapter, deps: RegisterCartRoute
       env.cookies = cookie(token, deps.secureCookies?.())
       return env as ResponseEnvelope
     } catch (err) {
-      return renderError(err, ctx.logger)
+      // A join before the refusal has already happened, so the cookie follows the cart acted on.
+      const env = renderError(err, ctx.logger)
+      return token === undefined ? env : pointed(ctx, token, env)
     }
   })
 
-  adapter.registerRoute('PATCH', '/api/cart/items/:variantId', async (ctx) => {
-    try {
-      const token = ctx.cookies[CART_COOKIE]
-      if (!token) return fail('cart.missing', 'no active cart', 404)
+  adapter.registerRoute('PATCH', '/api/cart/items/:variantId', (ctx) =>
+    changing(ctx, async (token) => {
       const variantId = ctx.params.variantId
       if (!variantId) return fail('cart.variant_required', 'variantId param required', 400)
       const qty = (ctx.body as UpdateBody | undefined)?.qty ?? 0
       const updated = await cart.updateItemQuantity(token, variantId, qty)
       return ok(priced(updated))
-    } catch (err) {
-      return renderError(err, ctx.logger)
-    }
-  })
+    }),
+  )
 
-  adapter.registerRoute('DELETE', '/api/cart/items/:variantId', async (ctx) => {
-    try {
-      const token = ctx.cookies[CART_COOKIE]
-      if (!token) return fail('cart.missing', 'no active cart', 404)
+  adapter.registerRoute('DELETE', '/api/cart/items/:variantId', (ctx) =>
+    changing(ctx, async (token) => {
       const variantId = ctx.params.variantId
       if (!variantId) return fail('cart.variant_required', 'variantId param required', 400)
       const updated = await cart.removeItem(token, variantId)
       return ok(priced(updated))
-    } catch (err) {
-      return renderError(err, ctx.logger)
-    }
-  })
+    }),
+  )
 
-  adapter.registerRoute('DELETE', '/api/cart', async (ctx) => {
-    try {
-      const token = ctx.cookies[CART_COOKIE]
-      if (!token) return fail('cart.missing', 'no active cart', 404)
-      const cleared = await cart.clear(token)
-      return ok(priced(cleared))
-    } catch (err) {
-      return renderError(err, ctx.logger)
-    }
-  })
+  adapter.registerRoute('DELETE', '/api/cart', (ctx) =>
+    changing(ctx, async (token) => ok(priced(await cart.clear(token)))),
+  )
 
-  adapter.registerRoute('POST', '/api/cart/codes', async (ctx) => {
-    try {
-      const token = ctx.cookies[CART_COOKIE]
-      if (!token) return fail('cart.missing', 'no active cart', 404)
-      const code = (ctx.body as { code: string }).code.trim()
-      if (!isCartCode(code)) {
-        return fail('cart.code_invalid', `a code is 1 to ${CODE_MAX_LENGTH} characters`, 400)
-      }
-      return ok(priced(await cart.addCode(token, code)))
-    } catch (err) {
-      return codeError(err, ctx.logger)
-    }
-  })
+  adapter.registerRoute('POST', '/api/cart/codes', (ctx) =>
+    changing(
+      ctx,
+      async (token) => {
+        const code = (ctx.body as { code: string }).code.trim()
+        if (!isCartCode(code)) {
+          return fail('cart.code_invalid', `a code is 1 to ${CODE_MAX_LENGTH} characters`, 400)
+        }
+        return ok(priced(await cart.addCode(token, code)))
+      },
+      codeError,
+    ),
+  )
 
-  adapter.registerRoute('DELETE', '/api/cart/codes/:code', async (ctx) => {
-    try {
-      const token = ctx.cookies[CART_COOKIE]
-      if (!token) return fail('cart.missing', 'no active cart', 404)
-      const code = ctx.params.code
-      if (!code) return fail('cart.code_invalid', 'code param required', 400)
-      return ok(priced(await cart.removeCode(token, code)))
-    } catch (err) {
-      return codeError(err, ctx.logger)
-    }
-  })
+  adapter.registerRoute('DELETE', '/api/cart/codes/:code', (ctx) =>
+    changing(
+      ctx,
+      async (token) => {
+        const code = ctx.params.code
+        if (!code) return fail('cart.code_invalid', 'code param required', 400)
+        return ok(priced(await cart.removeCode(token, code)))
+      },
+      codeError,
+    ),
+  )
 }
 
 /** A stale cookie, whose cart has gone, is `cart.missing` here as on the routes that check for one up front. */

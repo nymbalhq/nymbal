@@ -104,7 +104,7 @@ describe('AC-14: a run reads nothing until it ends, and stops with the page', ()
     await openImportTab()
     await openApproveAll()
     confirmBulk()
-    await screen.findByText(/Waiting 60 s/, undefined, { timeout: 5000 })
+    await screen.findAllByText(/Waiting 60 s/, undefined, { timeout: 5000 })
 
     rerender(<></>)
     await settle()
@@ -129,7 +129,7 @@ describe('AC-14: a run reads nothing until it ends, and stops with the page', ()
     await openImportTab()
     await openApproveAll()
     confirmBulk()
-    await screen.findByText(/Waiting 90 s: the store is limiting requests/, undefined, {
+    await screen.findAllByText(/Waiting 90 s: the store is limiting requests/, undefined, {
       timeout: 5000,
     })
 

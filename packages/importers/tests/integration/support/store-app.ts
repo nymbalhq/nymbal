@@ -59,6 +59,8 @@ export interface StoreApp {
 export interface StoreAppOptions {
   /** The store's email adapter, as the `custom` email provider (a recording one, say); the console one otherwise. */
   email?: EmailAdapter
+  /** Whether a sign-up must confirm its address before it signs in; the email adapter decides otherwise. */
+  verification?: 'required' | 'off'
 }
 
 export async function openStoreApp(opts: StoreAppOptions = {}): Promise<StoreApp> {
@@ -72,7 +74,11 @@ export async function openStoreApp(opts: StoreAppOptions = {}): Promise<StoreApp
       documentStore: { provider: 'in-memory' },
       eventBus: { provider: 'in-process' },
     },
-    security: { adapter: 'middleware', botProtection: { mode: 'off' } },
+    security: {
+      adapter: 'middleware',
+      botProtection: { mode: 'off' },
+      ...(opts.verification !== undefined && { auth: { verification: opts.verification } }),
+    },
     commerce: {
       payments: { provider: 'native' },
       email:

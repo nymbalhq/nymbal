@@ -7,6 +7,7 @@ import {
   customerRowOf,
   jtiOf,
   liveRefreshOf,
+  login,
   neverIssued,
   openPasswordStore,
   registered,
@@ -142,5 +143,30 @@ describe('AC-20: a rotation held open is swept by the change once it commits', (
     )
 
     expect(await liveRefreshOf(s, owner.customerId)).toEqual([jtiOf(answer.tokens.refreshToken)])
+  }, 30_000)
+})
+
+describe('a password replaced while a sign-in checks it starts no session once the write commits', () => {
+  // Defect: the sign-in reads the hash it checked without the row lock, so a write that replaced it (an Add as admin)
+  // and committed meanwhile is not seen and a live session is written over it.
+  it('with a hash change and the end of every session uncommitted, a sign-in with the old password waits; after COMMIT it answers 401 auth.invalid_credentials and the account has no live session', async () => {
+    const owner = await registered(s, 'replaced-lock')
+
+    const { answer } = await behindHolder(
+      async (holder) => {
+        await holder.query('UPDATE customers SET password_hash = $1 WHERE id = $2', [
+          `replaced-${randomUUID()}`,
+          owner.customerId,
+        ])
+        await holder.query(
+          'UPDATE refresh_tokens SET revoked_at = now() WHERE customer_id = $1 AND revoked_at IS NULL',
+          [owner.customerId],
+        )
+      },
+      () => login(s, owner.email, owner.password),
+    )
+
+    expect(said(answer)).toEqual([401, 'auth.invalid_credentials'])
+    expect(await liveRefreshOf(s, owner.customerId)).toEqual([])
   }, 30_000)
 })

@@ -1,6 +1,10 @@
+import { inspect } from 'node:util'
 import { SECRET_MIN_LENGTH, type Logger } from '@nymbalhq/types'
+import { DrizzleQueryError } from 'drizzle-orm'
 import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
+import { createLogger } from '../logger.js'
+import type * as SecretSet from './secret-set.js'
 import { addSecret, scrub, scrubDeep, scrubbingLogger } from './secret-set.js'
 
 // The set is process-wide and only grows, so every secret this file adds stays for the tests after it. Secrets are
@@ -508,5 +512,257 @@ describe('scrubbingLogger', () => {
         ])
       }),
     )
+  })
+})
+
+// What follows reads the line pino writes: its serializer prints an error's message with its causes', its stack and its
+// own properties, none of which a record handed to a mock shows.
+
+const KNOWN_SECRET = 'Tok3nValue99'
+
+/** Two fresh copies of the module, one that knows no secret and one that knows `KNOWN_SECRET`. */
+async function freshModules(): Promise<(typeof SecretSet)[]> {
+  vi.resetModules()
+  const none = await import('./secret-set.js')
+  vi.resetModules()
+  const one = await import('./secret-set.js')
+  one.addSecret(KNOWN_SECRET)
+  return [none, one]
+}
+
+type Line = Record<string, unknown>
+
+/** The one line `write` makes pino write, without its time. */
+function lineOf(wrap: (logger: Logger) => Logger, write: (logger: Logger) => void): Line {
+  const lines: string[] = []
+  const destination = { write: (line: string) => void lines.push(line) }
+  write(wrap(createLogger({ level: 'trace', destination })))
+  expect(lines.length, 'lines written').toBe(1)
+  const { time: _time, ...line } = JSON.parse(lines[0]!) as Line
+  return line
+}
+
+const unwrapped = (logger: Logger): Logger => logger
+
+/** `value`, parsed JSON, with `change` made to every string and key. */
+function mapStrings(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === 'string') return change(value)
+  if (Array.isArray(value)) return value.map((item) => mapStrings(item, change))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(
+    Object.entries(value).map(([key, inner]) => [change(key), mapStrings(inner, change)]),
+  )
+}
+
+class SmtpError extends Error {}
+
+const addressArb = fc
+  .tuple(
+    fc.stringMatching(/^[A-Za-z0-9]{1,8}([._%+-][A-Za-z0-9]{1,6}){0,2}$/),
+    fc.stringMatching(/^[a-z0-9]{1,8}(-[a-z0-9]{1,5})?(\.[a-z0-9]{1,6}){0,2}\.[A-Za-z]{2,6}$/),
+  )
+  .map(([local, domain]) => `${local}@${domain}`)
+
+// Two of these hold an `@` and are no address: a package's version, as stack paths have it, and a local account.
+const WORDS = ['Refused', '451 4.3.0', 'x@0.45.4', 'root@localhost', '$1 of $&', KNOWN_SECRET]
+const GAPS = [' ', ' <', '> ', '": "', ',', '\n', ' (to=', ') ', "'"]
+
+/** Prose holding some of `addresses`, each set off by a character no address has. */
+const proseArb = (addresses: string[]): fc.Arbitrary<string> =>
+  fc
+    .array(fc.tuple(fc.constantFrom(...addresses, ...WORDS), fc.constantFrom(...GAPS)), {
+      minLength: 1,
+      maxLength: 4,
+    })
+    .map((parts) => parts.flat().join(''))
+
+/** An error as nodemailer makes them, addresses in its text, its arrays and its nested errors, and up to `causes` deep. */
+function errorArb(addresses: string[], causes: number): fc.Arbitrary<Error> {
+  const prose = proseArb(addresses)
+  return fc
+    .record({
+      Kind: fc.constantFrom(Error, TypeError, SmtpError),
+      code: fc.constantFrom('EENVELOPE', 'ECONNECTION'),
+      message: prose,
+      response: prose,
+      rejected: fc.array(fc.constantFrom(...addresses), { maxLength: 3 }),
+      cause: causes === 0 ? fc.constant(null) : fc.option(errorArb(addresses, causes - 1)),
+    })
+    .map(({ Kind, code, message, response, rejected, cause }) =>
+      Object.assign(new Kind(message, cause === null ? undefined : { cause }), {
+        code,
+        response,
+        rejected,
+        rejectedErrors: rejected.map((recipient) =>
+          Object.assign(new Error(`${response}${recipient}`), { recipient }),
+        ),
+        context: { failed: [{ subscription: 'email-order-paid', message }] },
+        params: ['no query beside them'],
+      }),
+    )
+}
+
+/** Where a record holds its error; the text beside it is cleaned wherever that is. */
+const HOLDERS: Record<string, (error: Error, beside: object) => object> = {
+  itself: (error) => error,
+  err: (err, beside) => ({ ...beside, err }),
+  array: (error, beside) => ({ ...beside, detail: { errors: [error] } }),
+  map: (error, beside) => ({ ...beside, outcomes: new Map([['email', error]]) }),
+  set: (error, beside) => ({ ...beside, outcomes: new Set([error]) }),
+}
+
+const recordArb = fc.array(addressArb, { minLength: 1, maxLength: 3 }).chain((addresses) =>
+  fc.record({
+    addresses: fc.constant(addresses),
+    record: fc
+      .tuple(
+        fc.constantFrom(...Object.values(HOLDERS)),
+        errorArb(addresses, 2),
+        proseArb(addresses),
+        fc.constantFrom(...addresses),
+      )
+      .map(([hold, error, text, to]) =>
+        hold(error, { to, failed: [{ attempts: 2, message: text }], replies: { [to]: text } }),
+      ),
+    msg: fc.option(proseArb(addresses), { nil: undefined }),
+    level: fc.constantFrom(...LEVELS),
+    child: fc.boolean(),
+  }),
+)
+
+describe('scrubbingLogger on a record that holds an error', () => {
+  it('AC-1: a record holding an error is logged with every address in it, its message and the text beside the error replaced and all else kept, with and without a secret known, and is itself unchanged', async () => {
+    const modules = await freshModules()
+    fc.assert(
+      fc.property(recordArb, ({ addresses, record, msg, level, child }) => {
+        const write = (logger: Logger): void =>
+          (child ? logger.child({ component: 'relay' }) : logger)[level](record, msg)
+        const longestFirst = [...addresses].sort((a, b) => b.length - a.length)
+        const anyAddress = new RegExp(
+          longestFirst.map((a) => a.replace(/[.+]/g, '\\$&')).join('|'),
+          'g',
+        )
+        const before = inspect(record, { depth: Infinity, showHidden: true })
+        const plain = lineOf(unwrapped, write)
+
+        for (const [known, { scrubbingLogger: scrubbing }] of modules.entries()) {
+          const line = lineOf(scrubbing, write)
+          const text = JSON.stringify(line)
+          expect(addresses.filter((address) => text.includes(address))).toEqual([])
+          expect(line).toEqual(
+            mapStrings(plain, (s) =>
+              s
+                .replaceAll(KNOWN_SECRET, known === 0 ? KNOWN_SECRET : '***')
+                .replace(anyAddress, '[address removed]'),
+            ),
+          )
+          expect(inspect(record, { depth: Infinity, showHidden: true })).toBe(before)
+        }
+      }),
+    )
+  })
+
+  it('AC-2: a failed query is logged with its statement and every stack frame and none of its values, whatever they hold, in the error, in an error that wraps it and in text copied from it', async () => {
+    const modules = await freshModules()
+    const statementArb = fc.constantFrom(
+      'insert into "alert_subscriptions" ("email", "confirm_token") values ($1, $2)',
+      `select $$it's$$, '$&' from "orders"\n  where "email" = $1`,
+    )
+    const noiseArb = fc.constantFrom(
+      ...['\n', '\r\n', '$&', '$`', '$$', '\n    at ', '\n    at send (/srv/mail.js:3:7)'],
+      ...['\nparams: ', ',', '"', 'ann@shop.test', KNOWN_SECRET],
+    )
+    // A value is marks with noise between them, so any part of it left in the line shows a mark.
+    const partsArb = fc.array(fc.tuple(fc.stringMatching(/^v[0-9a-f]{15}$/), noiseArb), {
+      minLength: 1,
+      maxLength: 4,
+    })
+    // The third member names the other failed queries a record holds.
+    const recordOf: ((failed: DrizzleQueryError) => [object, string, DrizzleQueryError[]?])[] = [
+      (err) => [{ err }, 'a route failed'],
+      (err) => [
+        {
+          failed: [{ subscription: 'email-alert', message: err.message }],
+          detail: `gave up: ${err.message} (3 attempts)`,
+          err,
+        },
+        `delivery: ${err.message}`,
+      ],
+      (cause) => [
+        { detail: cause.message, err: new Error(`rebuild: ${cause.message}!`, { cause }) },
+        'a rebuild failed',
+      ],
+      ({ message }) => [{ failed: [{ message }], err: new Error('1 handler failed') }, message],
+      // A retry with fewer values: its message is the start of its cause's, so cutting it first would leave the rest.
+      (cause) => {
+        const retry = new DrizzleQueryError(cause.query, cause.params.slice(0, -1), cause)
+        return [{ err: retry }, 'a retry failed', [retry]]
+      },
+    ]
+    fc.assert(
+      fc.property(
+        statementArb,
+        fc.array(partsArb, { minLength: 1, maxLength: 3 }),
+        fc.constantFrom(...recordOf),
+        (statement, values, recordFor) => {
+          const reason = Object.assign(new Error('relation does not exist'), { code: '42P01' })
+          const params = values.map((parts) => parts.flat().join(''))
+          const failed = new DrizzleQueryError(statement, params, reason)
+          const [record, msg, others = []] = recordFor(failed)
+          const write = (logger: Logger): void => logger.error(record, msg)
+          const plain = lineOf(unwrapped, write)
+          delete (plain['err'] as { params?: unknown }).params
+          const messages = [failed, ...others]
+            .map(({ message }) => message)
+            .sort((a, b) => b.length - a.length)
+
+          for (const { scrubbingLogger: scrubbing } of modules) {
+            const line = lineOf(scrubbing, write)
+            const text = JSON.stringify(line)
+            const marks = values.flat().map(([mark]) => mark)
+            expect(marks.filter((mark) => text.includes(mark))).toEqual([])
+            // Everything else is as pino writes it, the frames of the stack included.
+            expect(line).toEqual(
+              mapStrings(plain, (s) =>
+                messages.reduce((t, m) => t.split(m).join(`Failed query: ${statement}`), s),
+              ),
+            )
+          }
+        },
+      ),
+    )
+  })
+
+  it("a failed query's message thrown again in a new error, alone or after other text, is logged without its values", async () => {
+    const modules = await freshModules()
+    const statement = 'insert into "newsletter" ("email", "token") values ($1, $2)'
+    const marks = ['v0123456789abcdef', 'vfedcba9876543210']
+    const failed = new DrizzleQueryError(
+      statement,
+      [`${marks[0]}\n    at send (/srv/mail.js:3:7)`, `${marks[1]}$&`],
+      new Error('relation does not exist'),
+    )
+    for (const prefix of ['', 'subscribe: ']) {
+      const err = new Error(`${prefix}${failed.message}`)
+      for (const { scrubbingLogger: scrubbing } of modules) {
+        const line = lineOf(scrubbing, (logger) => logger.error({ err }, 'a handler failed'))
+        expect(marks.filter((mark) => JSON.stringify(line).includes(mark))).toEqual([])
+        const logged = line['err'] as { message: string; stack: string }
+        expect(logged.message).toBe(`${prefix}Failed query: ${statement}`)
+        expect(logged.stack.startsWith(`Error: ${prefix}Failed query: ${statement}`)).toBe(true)
+      }
+    }
+  })
+
+  it('a failed query whose message is no string is logged with its statement and without its values', async () => {
+    const modules = await freshModules()
+    const mark = 'v0123456789abcdef'
+    const failed = new DrizzleQueryError('select "email" from "customers" where "id" = $1', [mark])
+    Object.defineProperty(failed, 'message', { value: 42 })
+    for (const { scrubbingLogger: scrubbing } of modules) {
+      const line = lineOf(scrubbing, (logger) => logger.error({ err: failed }, 'a read failed'))
+      expect(JSON.stringify(line)).not.toContain(mark)
+      expect(line).toMatchObject({ msg: 'a read failed', err: { query: failed.query } })
+    }
   })
 })

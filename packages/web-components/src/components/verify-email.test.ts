@@ -268,6 +268,28 @@ describe('AC-17: the verify element needs a press and keeps the token out of the
   })
 })
 
+describe('the verify form pressed before its handler is attached', () => {
+  // Defect: the form has no method, so the browser's own submit reloads the page, whose token is already gone.
+  it('AC-1: opened with a token, the element shows the verify form in place of the resend form, and a submit of the browser’s own does nothing', async () => {
+    const formsOpenedWith = async (fragment: string): Promise<Array<[string | null, string]>> => {
+      document.body.innerHTML = ''
+      openWithFragment(fragment)
+      setupMockClient()
+      const el = await mounted('nymbal-verify-email')
+      return deepAll(el.shadowRoot!, 'form').map((form) => [
+        form.getAttribute('data-testid'),
+        form.getAttribute('method') ?? 'get',
+      ])
+    }
+
+    const withToken = await formsOpenedWith(`#token=${'a'.repeat(43)}`)
+    const without = await formsOpenedWith('')
+
+    expect(withToken).toEqual([['verify-form', 'dialog']])
+    expect(without.map(([id]) => id)).toEqual(['resend-form'])
+  })
+})
+
 describe('AC-17: the resend form answers one way', () => {
   // Defect: the page's state tells a pending address from an unknown one.
   it('AC-17: property: resend-sent shows the same text whatever address was asked for and whether the call resolved or was refused', async () => {

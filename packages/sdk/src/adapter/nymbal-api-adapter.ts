@@ -262,5 +262,15 @@ export function createNymbalApiAdapter(fetchClient: FetchClient): CommerceAdapte
         return fetchClient.request<{ status: 'pending' }>('POST', '/api/alerts/subscribe', request)
       },
     },
+
+    newsletter: {
+      subscribe(request: { email: string }) {
+        return fetchClient.request<{ status: 'pending' }>(
+          'POST',
+          '/api/newsletter/subscribe',
+          request,
+        )
+      },
+    },
   }
 }

@@ -1,6 +1,11 @@
 import fc from 'fast-check'
 import { describe, it, expect, vi } from 'vitest'
-import { mergeCartOnSignIn, registerCartRoutes, type RegisterCartRoutesDeps } from './cart.js'
+import {
+  mergeCartOnSignIn,
+  registerCartRoutes,
+  shopperOf,
+  type RegisterCartRoutesDeps,
+} from './cart.js'
 import type {
   HttpAdapter,
   RequestContext,
@@ -358,5 +363,16 @@ describe('the cart’s after-sign-in hook', () => {
       ),
       { numRuns: 60 },
     )
+  })
+})
+
+describe('shopperOf', () => {
+  // Kills: dropping the agent check, so an agent's call that one day carries a session acts as that customer.
+  it('an agent’s call carrying a signed-in user and a session has no shopper; the same call without the agent is that user’s', () => {
+    const auth = { userId: 'customer-1', sessionId: 'session-1' }
+    expect(
+      shopperOf({ auth, agent: { name: 'acme-bot' } } as unknown as RequestContext),
+    ).toBeUndefined()
+    expect(shopperOf({ auth } as unknown as RequestContext)).toBe('customer-1')
   })
 })

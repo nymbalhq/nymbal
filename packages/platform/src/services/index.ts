@@ -32,6 +32,7 @@ import {
   type RecentlyViewedService,
 } from './recently-viewed-service.js'
 import { createAlertService, type AlertService } from './alert-service.js'
+import { createNewsletterService, type NewsletterService } from './newsletter-service.js'
 import { createReviewService, type ReviewService } from './review-service.js'
 import {
   createProposalService,
@@ -40,6 +41,7 @@ import {
 } from './proposal-service.js'
 import { createImportRemovalService, type ImportRemovalService } from './import-removal-service.js'
 import { createInsightService, type InsightService } from './insight-service.js'
+import { storePreviewReads } from './proposal-preview.js'
 import { legacyUntilOf } from './legacy-passwords.js'
 import { createOldPlatformCheck } from './legacy-remote.js'
 import { createTaxDocuments, type TaxDocuments } from './tax-documents.js'
@@ -56,6 +58,7 @@ export * from './search-service.js'
 export * from './refund-service.js'
 export * from './recently-viewed-service.js'
 export * from './alert-service.js'
+export * from './newsletter-service.js'
 export * from './review-service.js'
 export * from './proposal-service.js'
 export * from './import-removal-service.js'
@@ -105,6 +108,7 @@ export interface ServiceRegistry {
   search: SearchService
   recentlyViewed: RecentlyViewedService
   alert: AlertService
+  newsletter: NewsletterService
   review: ReviewService
   proposals: ProposalService
   importRemoval: ImportRemovalService
@@ -220,14 +224,15 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
         heartbeatEmail: config.heartbeat.store.email,
       }),
   })
+  const product = createProductService({
+    store,
+    repos,
+    publisher,
+    logger: logger.child({ service: 'product' }),
+    currency: config.store.currency,
+  })
   return {
-    product: createProductService({
-      store,
-      repos,
-      publisher,
-      logger: logger.child({ service: 'product' }),
-      currency: config.store.currency,
-    }),
+    product,
     category: createCategoryService({
       repos,
       publisher,
@@ -291,6 +296,13 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
       allowedOrigins: [...config.http.cors.allowedOrigins, ...config.http.cors.kitOrigins],
       delivers: () => emailDelivers(email),
     }),
+    newsletter: createNewsletterService({
+      store,
+      repos,
+      publisher,
+      allowedOrigins: config.http.cors.allowedOrigins,
+      delivers: () => emailDelivers(email),
+    }),
     review: createReviewService({
       store,
       repos,
@@ -304,6 +316,7 @@ export function buildServices(deps: BuildServicesDeps): ServiceRegistry {
       publisher,
       logger: logger.child({ service: 'proposal' }),
       execute: deps.executeProposal,
+      reads: storePreviewReads({ product, repos, currency: config.store.currency }),
     }),
     importRemoval: createImportRemovalService({
       store,

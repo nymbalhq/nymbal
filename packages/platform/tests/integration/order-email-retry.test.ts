@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { NymbalConfig } from '@nymbalhq/config'
 import { EVT_ORDER_PAID } from '@nymbalhq/types'
 import { fakeSmtpServer, type FakeSmtpServer } from '../../../../tests/support/smtp-server.js'
+import { createLogger } from '../../src/logger.js'
 import { checkoutOf, createKernel, seedVariant, type Kernel } from '../support/kernel.js'
 import { eventRows, maxSeq } from '../support/outbox.js'
 import { openRaw, type RawReader } from '../support/raw.js'
@@ -17,6 +18,8 @@ let smtp: FakeSmtpServer
 let k: Kernel
 let raw: RawReader
 const clock = { offset: 0 }
+/** Every line the store logs, at any level. */
+const logs: string[] = []
 
 beforeAll(async () => {
   smtp = await fakeSmtpServer()
@@ -39,6 +42,10 @@ beforeAll(async () => {
     appOptions: {
       relay: { retryDelayMs: RETRY_DELAY_MS, now: () => new Date(Date.now() + clock.offset) },
     },
+    logger: createLogger({
+      level: 'trace',
+      destination: { write: (line: string) => void logs.push(line) },
+    }),
   })
   raw = openRaw(k.dialect, k.target)
 }, 60_000)
@@ -88,5 +95,42 @@ describe('AC-7: the order-placed email after an SMTP refusal', () => {
     clock.offset += 24 * 60 * 60_000
     await k.app.relay.drain()
     expect(smtp.messages.length, 'a further drain sent more mail').toBe(sentAfterRetry)
+  })
+})
+
+describe('AC-4: the log of a refused mail', () => {
+  it('AC-4: a mail refused by a host that quotes the recipient is logged with the provider’s code, the event and the handler, and no line of the delivery holds the address', async () => {
+    const seeded = await seedVariant(k, 5)
+    const buyer = `refused-${randomUUID()}@retries.test`
+    const refusedBefore = smtp.refused()
+    smtp.refuseRecipients(1)
+    logs.length = 0
+
+    await checkoutOf(k, seeded, 1, buyer)
+    await k.app.relay.drain()
+
+    expect(smtp.refused(), 'refusals of this mail').toBe(refusedBefore + 1)
+    interface Logged {
+      err?: { code?: string }
+      eventType?: string
+      subscription?: string
+      failed?: { subscription: string }[]
+    }
+    const failures = logs
+      .map((line) => JSON.parse(line) as Logged)
+      .filter((line) => line.err !== undefined)
+    const handler = 'email-order-paid'
+    // The bus's line, then the relay's.
+    expect(
+      failures.map((l) => [
+        l.eventType,
+        l.err?.code,
+        l.subscription ?? l.failed?.[0]?.subscription,
+      ]),
+    ).toEqual([
+      [EVT_ORDER_PAID, 'EENVELOPE', handler],
+      [EVT_ORDER_PAID, 'adapter.handler_failed', handler],
+    ])
+    expect(logs.filter((line) => line.includes(buyer))).toEqual([])
   })
 })

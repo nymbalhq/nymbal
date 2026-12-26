@@ -42,6 +42,11 @@ suite on every change:
 | security       | Cloudflare                                              |
 | AI             | Anthropic, OpenAI ([customer data](../assistant-data/)) |
 
+Once an email provider that sends mail is set up, the home page's newsletter form can take about 70 minutes to appear,
+while cached pages refresh. Nymbal collects these addresses but does not send newsletters. Download the list and
+import it into your mail service. The file is a copy: download a fresh one before each import, and remove anyone no
+longer in it.
+
 Cloudflare's API token needs four permissions on the zone: Zone › Zone › Read, Zone › Zone WAF › Edit,
 Zone › Cache Rules › Edit and Zone › Transform Rules › Edit (the origin lock's rule; see
 [Deploying](../deploying/#behind-cloudflare)).

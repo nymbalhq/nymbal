@@ -3,7 +3,8 @@ import { createServer, type Socket } from 'node:net'
 // A minimal SMTP server in the test process, for the email contract on @nymbalhq/email-smtp without Mailpit: it
 // greets, answers EHLO without STARTTLS or AUTH (so nodemailer neither upgrades nor logs in), accepts MAIL, RCPT and
 // DATA, and keeps each message's data and recipients. Enough for nodemailer's verify() and sendMail(), nothing more.
-// `refuseRecipients(n)` answers the next n RCPT commands with 451, a passing refusal, as a mail host under load does.
+// `refuseRecipients(n)` answers the next n RCPT commands with 451, a passing refusal that quotes the recipient, as a mail
+// host under load does.
 
 export interface FakeSmtpServer {
   port: number
@@ -14,7 +15,7 @@ export interface FakeSmtpServer {
   refused(): number
   /** How many connections the server has accepted so far: a client's verify() opens one. */
   connections(): number
-  /** Answers the next `n` RCPT commands with `451 4.3.0`. */
+  /** Answers the next `n` RCPT commands with `451 4.3.0` and the recipient's address. */
   refuseRecipients(n: number): void
   close(): Promise<void>
 }
@@ -61,12 +62,13 @@ export async function fakeSmtpServer(): Promise<FakeSmtpServer> {
           reply('250 8BITMIME')
         } else if (verb === 'HELO') reply('250 contracts hello')
         else if (verb === 'RCPT') {
+          const recipient = /<([^>]*)>/.exec(line)?.[1] ?? ''
           if (toRefuse > 0) {
             toRefuse -= 1
             refusedSoFar += 1
-            reply('451 4.3.0 try again later')
+            reply(`451 4.3.0 <${recipient}>: Recipient address rejected: try again later`)
           } else {
-            to.push(/<([^>]*)>/.exec(line)?.[1] ?? '')
+            to.push(recipient)
             reply('250 2.0.0 ok')
           }
         } else if (verb === 'MAIL' || verb === 'RSET') {

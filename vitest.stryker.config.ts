@@ -37,6 +37,7 @@ export default defineConfig({
       'packages/platform/src/assistant/loop.taint.test.ts',
       'packages/platform/src/assistant/stamp.test.ts',
       'packages/platform/src/assistant/summary.test.ts',
+      'packages/platform/src/mcp/invoke.args.test.ts',
       'packages/platform/src/mcp/invoke.meta.test.ts',
       'packages/platform/src/mcp/invoke.test.ts',
       'packages/platform/src/mcp/registry.test.ts',

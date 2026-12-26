@@ -18,6 +18,7 @@ import { ok, fail, renderError } from './envelope.js'
 import { audit } from '../audit/audit.js'
 import { idempotencyKeyOf } from '../audit/idempotency.js'
 import { requireRole } from './role-middleware.js'
+import { wholeMatchOnly } from './withheld-search.js'
 import { answerAsOf, answerHistory, atOf } from '../history/http.js'
 import type { HistoryReader, HistorySubject } from '../history/read.js'
 import { orderNotes, type NoteEntry } from '../order-notes.js'
@@ -113,6 +114,11 @@ export function registerAdminOrdersRoutes(
           const value = one(key)
           if (value !== undefined) filter[into] = value
         }
+        const narrowed =
+          filter.q !== undefined || filter.customer !== undefined
+            ? wholeMatchOnly(ctx, ['email'])
+            : []
+        if (narrowed.length > 0) filter.wholeEmail = true
         const { page, total } = await store.read(async (tx) => {
           const listed = await repos.order.list(tx, { ...filter, limit, offset })
           return {
@@ -120,7 +126,7 @@ export function registerAdminOrdersRoutes(
             total: await repos.order.count(tx, filter),
           }
         })
-        return ok(page, { total })
+        return ok(page, { total, ...(narrowed.length > 0 && { wholeMatchOnly: narrowed }) })
       } catch (err) {
         return renderError(err, ctx.logger)
       }

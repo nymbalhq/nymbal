@@ -24,6 +24,7 @@
     "packages/platform/src/repositories/email-suppression.ts": 51.43,
     "packages/platform/src/repositories/heartbeat-run.ts": 82.93,
     "packages/platform/src/repositories/insight.ts": 69.8,
+    "packages/platform/src/repositories/newsletter-subscription.ts": 59.05,
     "packages/platform/src/repositories/notification.ts": 54.9,
     "packages/platform/src/repositories/order-access-key.ts": 85.37,
     "packages/platform/src/repositories/order-sequence.ts": 93.33,
@@ -40,6 +41,7 @@
     "packages/platform/src/services/description.ts": 73.33,
     "packages/platform/src/services/import-removal-service.ts": 65.52,
     "packages/platform/src/services/insight-service.ts": 72.41,
+    "packages/platform/src/services/newsletter-service.ts": 68.97,
     "packages/platform/src/services/proposal-service.ts": 85.54,
     "packages/platform/src/services/recently-viewed-service.ts": 68.18,
     "packages/platform/src/services/review-service.ts": 46.34

@@ -110,7 +110,7 @@ function cleanData(data: Notification['data'] = {}): Notification['data'] {
   return Object.fromEntries(
     Object.entries(data).map(([name, value]) => [
       name,
-      typeof value === 'string' ? clean(value) : value,
+      typeof value === 'string' ? outgoingText(value) : value,
     ]),
   )
 }
@@ -292,8 +292,8 @@ export function createNotifier(deps: NotifierDeps): Notifier {
         key: input.key,
         state,
         severity: state === 'resolved' ? ('info' as const) : input.severity,
-        title: clean(input.title, TITLE_MAX),
-        summary: clean(input.summary, SUMMARY_MAX),
+        title: outgoingText(input.title, TITLE_MAX),
+        summary: outgoingText(input.summary, SUMMARY_MAX),
         source: input.source,
         occurredAt: (input.occurredAt ?? at).toISOString(),
         data: cleanData(data),
@@ -333,7 +333,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
       test,
       channels,
       async raise(input) {
-        const own = (input.subjects ?? []).map((subject) => clean(subject))
+        const own = (input.subjects ?? []).map((subject) => outgoingText(subject))
         const { notification } = draft(
           'firing',
           input,
@@ -412,7 +412,7 @@ export function createNotifier(deps: NotifierDeps): Notifier {
     const written = await store!.transaction(async (tx) => {
       const current = await repo.current(tx, input.key)
       const told = subjectsOf(current)
-      const own = (input.subjects ?? []).map((subject) => clean(subject))
+      const own = (input.subjects ?? []).map((subject) => outgoingText(subject))
       if (
         !writes(
           current,
