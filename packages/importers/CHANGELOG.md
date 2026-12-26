@@ -1,5 +1,28 @@
 # @nymbalhq/importers
 
+## 0.7.1
+
+### Patch Changes
+
+- 6715b30: An import gives a customer's orders to an existing account at their address only when an import made it or its address is confirmed; any other account is left alone, the customer is not imported and their orders have no account, and the report and `--dry-run` say so. Accounts an earlier import joined stay joined; `--fresh` asks about every customer again. Breaking type change: `ExistingStoreLookup.customerEmailExists` is replaced by `customerAt(email)`, which answers the account or null, and `PlanCollision.outcome` gains `'left-alone'`.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- e741a19: `nymbal import --rollback` keeps an imported customer who has since been made an admin, and says how many it kept. `ImportRemovalService.removeCustomer` can answer `'kept-admin'`, and `RollbackReport` gains `adminsKept`.
+- Updated dependencies [6715b30]
+- Updated dependencies [6715b30]
+- Updated dependencies [8ea5acf]
+- Updated dependencies [20f7436]
+- Updated dependencies [c149896]
+- Updated dependencies [0b26c08]
+- Updated dependencies [c72d690]
+- Updated dependencies [31cacc1]
+- Updated dependencies [4870b86]
+- Updated dependencies [e741a19]
+- Updated dependencies [87f4b25]
+- Updated dependencies [2fac1dc]
+  - @nymbalhq/platform@1.12.0
+  - @nymbalhq/types@1.12.0
+  - @nymbalhq/config@1.12.0
+
 ## 0.7.0
 
 ### Minor Changes

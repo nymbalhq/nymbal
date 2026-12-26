@@ -1,5 +1,11 @@
 # @nymbalhq/ai-openai
 
+## 0.4.1
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 0.4.0
 
 ### Minor Changes

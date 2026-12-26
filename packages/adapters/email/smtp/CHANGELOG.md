@@ -1,5 +1,11 @@
 # @nymbalhq/email-smtp
 
+## 1.6.1
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 1.6.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @nymbalhq/shipping-easypost
 
+## 1.7.1
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 1.7.0
 
 ### Minor Changes

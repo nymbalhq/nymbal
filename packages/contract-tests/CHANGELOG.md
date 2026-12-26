@@ -1,5 +1,17 @@
 # @nymbalhq/contract-tests
 
+## 1.12.0
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- Updated dependencies [6715b30]
+- Updated dependencies [0b26c08]
+- Updated dependencies [31cacc1]
+- Updated dependencies [4870b86]
+- Updated dependencies [2fac1dc]
+  - @nymbalhq/types@1.12.0
+
 ## 1.11.0
 
 ### Minor Changes

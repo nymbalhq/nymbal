@@ -1,5 +1,18 @@
 # @nymbalhq/types
 
+## 1.12.0
+
+### Minor Changes
+
+- 0b26c08: The home page's newsletter form keeps addresses, confirmed by mail; the admin's Customers page lists and downloads them. An existing store takes `NewsletterSignup`, its home page and both `/newsletter/` pages together, or removes the section: its old form keeps nothing.
+
+### Patch Changes
+
+- 6715b30: A store whose Algolia application ID or API key Algolia refuses (401 or 403), or whose key holds a line break, now starts with search off instead of failing to start; the log, `nymbal doctor` and the admin's Settings page say why. A slot that is off for a missing or refused key says so at the top of its section on Settings.
+- 31cacc1: Every proposal view carries `action` and `target` (what it does and its record, read now), and the Inbox and Ask cards show them; `ProposalPreview.target` is removed, so read `ProposalView.target` instead. A proposal keeps only the arguments its tool takes and answers the others as `ignored`; a client's name is cut to 64 characters on one line.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- 2fac1dc: An admin agent that is not sent emails (or names) finds a customer or an order by one only with the whole value; part of one matches nothing, and the answer says `wholeMatchOnly`. The admin's own search and the assistant still match by part.
+
 ## 1.11.0
 
 ### Minor Changes

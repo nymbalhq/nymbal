@@ -1,5 +1,18 @@
 # create-nymbal-app
 
+## 0.12.0
+
+### Minor Changes
+
+- 0b26c08: The home page's newsletter form keeps addresses, confirmed by mail; the admin's Customers page lists and downloads them. An existing store takes `NewsletterSignup`, its home page and both `/newsletter/` pages together, or removes the section: its old form keeps nothing.
+
+### Patch Changes
+
+- c149896: Pressing Enter in a storefront form before its script has loaded no longer puts what was typed in the address, in Chrome 37, Firefox 98, Safari 15.4 and later; the form waits with the value kept. The templates' newsletter forms do the same: an existing store takes `src/components/NewsletterSignup.astro` (Astro) or `components/client/NewsletterSignup.tsx` (Next.js).
+  Changing a password no longer confirms an unconfirmed email address; only a confirmation or reset link does.
+  Category and product cards wrap a long unbroken name instead of widening the page.
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 0.11.0
 
 ### Minor Changes

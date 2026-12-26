@@ -1,5 +1,13 @@
 # @nymbalhq/email-mailgun
 
+## 1.6.2
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+- Updated dependencies [4870b86]
+  - @nymbalhq/email-smtp@1.6.1
+
 ## 1.6.1
 
 ### Patch Changes

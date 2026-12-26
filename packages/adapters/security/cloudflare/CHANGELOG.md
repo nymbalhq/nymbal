@@ -1,5 +1,11 @@
 # @nymbalhq/security-cloudflare
 
+## 1.5.1
+
+### Patch Changes
+
+- 4870b86: Published again from a protected environment. No change in behaviour.
+
 ## 1.5.0
 
 ### Minor Changes
