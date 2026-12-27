@@ -1327,11 +1327,14 @@ export type PlanInput = {
    * given.
    */
   adminStale?: boolean | undefined
-  /** `--shard <i>/<n>`: the tests step runs Vitest's shard i of n, when it runs every test. */
+  /**
+   * `--shard <i>/<n>`: the steps CI splits over a matrix of jobs each run slice i of n: the tests step when it runs every
+   * test, by Vitest's own `--shard`, and the sentinels by their script's.
+   */
   shard?: Shard | undefined
 }
 
-/** One of n slices of the tests step, as Vitest cuts them (`--shard=<i>/<n>`). */
+/** One of n slices of a step, as its runner cuts them (`--shard=<i>/<n>`). */
 export type Shard = { index: number; count: number }
 
 function shardRefusal(value: string): Error {
@@ -1556,7 +1559,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   // tests and integration-postgres steps run them, as they did before the steps existed.
   const picked = (name: string): boolean => input.only === undefined || input.only.includes(name)
   const perfApart = picked('perf') ? ` --exclude ${PERF_FILE}` : ''
-  // CI splits a run of every test over a matrix of jobs; the changed selection is local and runs whole.
+  // CI splits its longest steps over a matrix of jobs; the plain gate's changed selection is local and runs whole.
   const shardPart = shard === undefined ? '' : ` --shard=${shard.index}/${shard.count}`
   // The harness projects are most of the suite's file time and move only with the harness: unless a harness path
   // changed, the plain gate leaves them out and gate:full leaves out the tooling ones; dev CI asks for all of them with
@@ -1713,7 +1716,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   const chosen = input.sentinels ?? 'all'
   const sentinels: StepSpec =
     chosen === 'all'
-      ? { name: 'sentinels', command: `${postgres} pnpm sentinels` }
+      ? { name: 'sentinels', command: `${postgres} pnpm sentinels${shardPart}` }
       : chosen === 'none' || chosen.size === 0
         ? {
             name: 'sentinels',

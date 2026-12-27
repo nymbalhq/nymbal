@@ -91,7 +91,7 @@ export const HARNESS_JOB = 'Gate — tests, the harness projects included'
 export const LIGHTHOUSE_STEP = 'perf:budgets (tests/perf)'
 export const INTEGRATION_JOBS = [
   'Integration — integration-postgres',
-  'Integration — integration-stores',
+  'Integration — integration-stores, proof-kit-services',
 ]
 const TARGETS = ['astro', 'nextjs', 'admin']
 export const STORE_JOBS = ['postgres-redis', 'postgres-jsonb'].flatMap((stores) =>

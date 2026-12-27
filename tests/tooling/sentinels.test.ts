@@ -372,6 +372,30 @@ describe('AC-18: --only and --json', () => {
     expect(report.summary.injected).toEqual({ caught: 0, total: 1 })
   })
 
+  it('the CLI with --shard i/n runs every nth sentinel from the ith, so the shards together run each once, and refuses 3/2', () => {
+    const repo = twoSentinels()
+    const shard = (value: string): { status: number | null; ids: string[]; stderr: string } => {
+      const res = spawnSync(
+        join(REPO, 'node_modules/.bin/tsx'),
+        [
+          ...['scripts/sentinels.ts', '--root', repo.root, '--dir', repo.dir],
+          ...['--suite', SUITE, '--json', '--shard', value],
+        ],
+        { cwd: REPO, encoding: 'utf8' },
+      )
+      const report = res.stdout === '' ? undefined : (JSON.parse(res.stdout) as Report)
+      return {
+        status: res.status,
+        ids: (report?.sentinels ?? []).map((s) => s.id),
+        stderr: res.stderr,
+      }
+    }
+    expect([shard('1/2'), shard('2/2')].map((r) => r.ids)).toEqual([['I001'], ['I002']])
+    const refused = shard('3/2')
+    expect({ status: refused.status, ids: refused.ids }).toEqual({ status: 1, ids: [] })
+    expect(refused.stderr).toContain('got "3/2"')
+  })
+
   it('AC-18: the CLI with --only <id> --json prints the Report for that one sentinel', () => {
     const repo = twoSentinels()
     const res = spawnSync(

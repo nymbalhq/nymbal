@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { fakeShellApi, renderAdminShell, type Shell } from '@/tests/admin-shell'
 import { polyfillRadix } from '@/tests/order-page'
 import { renderWithProviders } from '@/tests/render'
@@ -40,7 +40,10 @@ const products = SLUGS.map((slug, i) => ({
 }))
 
 beforeAll(polyfillRadix)
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 /** The name in the product form that opened, and the slug its URL holds. */
 async function opened(shell: Shell) {
@@ -50,28 +53,26 @@ async function opened(shell: Shell) {
     slug: decodeURIComponent(shell.path().replace('/products/', '')),
   }
 }
-const expected = products.map(({ name, slug }) => ({ name, slug }))
+
+const addressOf = (slug: string): string => `/products/${encodeURIComponent(slug)}`
+
+// Each page load is a case of its own, so none waits for the others inside one time limit.
 
 // Kills: a detail request that puts the slug in as it is: `%` is malformed, `/` another route.
-it('a direct load of each product’s URL opens that product', async () => {
-  const seen = []
-  for (const { slug } of products) {
+it.each(products)(
+  'a direct load of the URL of $slug opens that product',
+  async ({ name, slug }) => {
     fakeShellApi({ products })
-    seen.push(
-      await opened(
-        renderAdminShell(`/products/${encodeURIComponent(slug)}`, { productPage: true }),
-      ),
-    )
-    cleanup()
-  }
-  expect(seen).toEqual(expected)
-})
+    const shell = renderAdminShell(addressOf(slug), { productPage: true })
+    expect(await opened(shell)).toEqual({ name, slug })
+  },
+)
 
 // Kills: a list link, a row click or a palette entry that builds the path from the bare slug.
 // The palette waits out its search debounce for each slug, so it takes two: one holding `%`, one holding `/`.
 const IN_PALETTE = products.filter(({ slug }) => slug === '50%-off' || slug === 'shirts/linen')
 
-it.each([
+describe.each([
   [
     'its name in the product list',
     async (user: ReturnType<typeof userEvent.setup>, name: string) =>
@@ -101,16 +102,14 @@ it.each([
     },
     IN_PALETTE,
   ],
-])('%s opens each product', async (_from, open, opens) => {
-  const seen = []
-  for (const { name } of opens) {
+])('%s', (_from, open, opens) => {
+  it.each(opens)('opens $slug', async ({ name, slug }) => {
     fakeShellApi({ products })
     const shell = renderAdminShell('/products', { productPage: true })
     await open(userEvent.setup(), name)
-    seen.push(await opened(shell))
-    cleanup()
-  }
-  expect(seen).toEqual(opens.map(({ name, slug }) => ({ name, slug })))
+    expect(await opened(shell)).toEqual({ name, slug })
+    expect(shell.path(), 'the address a direct load of it takes').toBe(addressOf(slug))
+  })
 })
 
 // Kills: a review's product link built from the bare slug.

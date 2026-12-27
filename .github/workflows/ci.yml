@@ -63,10 +63,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The tests step split over shards that run side by side, each file in one shard; shard 3 runs the
-  # static steps too, which adds no job to the org's concurrent-job cap.
+  # The tests step split over shards that run side by side, each file in one shard. The jobs of a push are kept to the
+  # org's 20 at once: past it a job waits for another to end.
   gate-tests:
-    name: Gate — tests (shard ${{ matrix.shard }} of 3)
+    name: Gate — tests (shard ${{ matrix.shard }} of 4)
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -88,20 +88,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: build-output
-      - name: Gate — lint, typecheck, census trend
-        if: matrix.shard == 3
-        # Formatting is judged on a push to dev alone: main receives only what dev has judged. The base cannot tell the
-        # two apart, since after a release dev's old tip is an ancestor of main.
-        env:
-          GATE_FORMAT: ${{ github.event_name == 'push' && github.ref_name == 'dev' && 'on' || 'off' }}
-        # Then each package's own typecheck script, whose settings differ from the root's; --no-bail names every red one.
-        run: |
-          pnpm exec tsx scripts/gate.ts --full --only "lint,typecheck,census trend" --no-build --base "$GATE_BASE"
-          pnpm -r --no-bail typecheck
       - name: Gate — tests
-        # A red static step in shard 3 still leaves that shard's test verdict.
-        if: ${{ !cancelled() }}
-        run: pnpm exec tsx scripts/gate.ts --full --only tests --harness "$GATE_HARNESS" --no-build --shard ${{ matrix.shard }}/3 --base "$GATE_BASE"
+        run: pnpm exec tsx scripts/gate.ts --full --only tests --harness "$GATE_HARNESS" --no-build --shard ${{ matrix.shard }}/4 --base "$GATE_BASE"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -163,10 +151,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: inputs.select != 'lighthouse' && steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: inputs.select != 'lighthouse' && steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Production E2E (tests/e2e/prod)
         if: inputs.select != 'lighthouse'
         run: pnpm --filter @nymbalhq/e2e exec playwright test -c playwright.prod.config.ts
@@ -183,18 +171,51 @@ jobs:
             reports/perf-budgets.json
           if-no-files-found: warn
 
-  # The service-backed gate steps, one a combination so they run side by side; the service-free integration and
-  # contract projects run in the push's tests shards.
-  integration:
-    name: Integration — ${{ matrix.step }}
+  # The service-backed gate steps: Postgres, the longest, in a job of its own, and the two short ones in another. The
+  # service-free integration and contract projects run in the push's tests shards.
+  integration-postgres:
+    name: Integration — integration-postgres
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [build]
-    strategy:
-      fail-fast: false
-      matrix:
-        step: [integration-postgres, integration-stores, proof-kit-services]
+    env:
+      NYMBAL_TEST_POSTGRES_URL: postgres://postgres:nymbal@localhost:5432/nymbal
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: nymbal
+          POSTGRES_DB: nymbal
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nymbal"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-output
+      - name: Postgres integration
+        run: pnpm exec tsx scripts/gate.ts --full --only integration-postgres --no-build --services external --base "$GATE_BASE"
+
+  integration:
+    name: Integration — integration-stores, proof-kit-services
+    if: inputs.select != 'lighthouse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: [build]
     env:
       NYMBAL_TEST_POSTGRES_URL: postgres://postgres:nymbal@localhost:5432/nymbal
       NYMBAL_TEST_MAILPIT_URL: http://localhost:18025
@@ -251,27 +272,83 @@ jobs:
           name: build-output
       # MinIO for the S3 media suites. A service container cannot pass it `server /data`, so it is started here.
       - name: MinIO
-        if: matrix.step == 'integration-stores'
         run: |
           docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 server /data
           timeout 60 sh -c 'until curl -fsS http://localhost:9000/minio/health/live; do sleep 1; done' \
             || { docker logs minio; exit 1; }
-      - name: Postgres integration
-        if: matrix.step == 'integration-postgres'
-        run: pnpm exec tsx scripts/gate.ts --full --only integration-postgres --no-build --services external --base "$GATE_BASE"
       - name: Document stores and event bus on Redis and Postgres JSONB, the kernel on them, the E2E harness, nymbal add redis on a scaffold
-        if: matrix.step == 'integration-stores'
         run: pnpm exec tsx scripts/gate.ts --full --only integration-stores --no-build --services external --base "$GATE_BASE"
       - name: Proof kit services (Postgres race, Mailpit sink)
-        if: matrix.step == 'proof-kit-services'
+        # A red step above still leaves this one's verdict.
+        if: ${{ !cancelled() }}
         run: pnpm exec tsx scripts/gate.ts --full --only proof-kit-services --no-build --services external --base "$GATE_BASE"
 
   sentinels:
-    name: Sentinels and tests-fail-on-base
+    name: Sentinels (shard ${{ matrix.shard }} of 2)
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    needs: [build]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      NYMBAL_TEST_POSTGRES_URL: postgres://postgres:nymbal@localhost:5432/nymbal
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: nymbal
+          POSTGRES_DB: nymbal
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nymbal"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-output
+      # A sentinel whose suite is a Playwright journey drives Chromium against the Astro dev server.
+      - name: Playwright version
+        id: playwright
+        run: |
+          version=$(grep -m1 -oE "^  '@playwright/test@[0-9]+\.[0-9]+\.[0-9]+'" pnpm-lock.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright browsers
+        if: steps.browsers.outputs.cache-hit != 'true'
+        run: scripts/install-chromium.sh browser
+      - name: Install Playwright system libraries
+        if: steps.browsers.outputs.cache-hit == 'true'
+        run: scripts/install-chromium.sh libraries
+      # A push to main or dev, like the nightly and the release, runs every sentinel.
+      - name: Sentinels
+        run: pnpm exec tsx scripts/gate.ts --full --only sentinels --sentinels all --no-build --services external --shard ${{ matrix.shard }}/2 --base "$GATE_BASE"
+
+  static:
+    name: Lint, typecheck and tests-fail-on-base
+    if: inputs.select != 'lighthouse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     needs: [build]
     # tests-fail-on-base runs every project against the base, so a new Postgres, Mailpit or S3 test needs its server
     # here too, or it fails on base for want of one.
@@ -319,34 +396,27 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: build-output
-      # A sentinel whose suite is a Playwright journey drives Chromium against the Astro dev server.
-      - name: Playwright version
-        id: playwright
+      - name: Gate — lint, typecheck, census trend
+        # Formatting is judged on a push to dev alone: main receives only what dev has judged. The base cannot tell the
+        # two apart, since after a release dev's old tip is an ancestor of main.
+        env:
+          GATE_FORMAT: ${{ github.event_name == 'push' && github.ref_name == 'dev' && 'on' || 'off' }}
+        # Then each package's own typecheck script, whose settings differ from the root's; --no-bail names every red one.
         run: |
-          version=$(grep -m1 -oE "^  '@playwright/test@[0-9]+\.[0-9]+\.[0-9]+'" pnpm-lock.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Playwright browsers
-        if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
-      - name: Install Playwright system libraries
-        if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+          pnpm exec tsx scripts/gate.ts --full --only "lint,typecheck,census trend" --no-build --base "$GATE_BASE"
+          pnpm -r --no-bail typecheck
       # MinIO for the S3 media suites. A service container cannot pass it `server /data`, so it is started here.
       - name: MinIO
+        if: ${{ !cancelled() }}
         run: |
           docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 server /data
           timeout 60 sh -c 'until curl -fsS http://localhost:9000/minio/health/live; do sleep 1; done' \
             || { docker logs minio; exit 1; }
-      # A push to main or dev, like the nightly and the release, runs every sentinel.
-      - name: Sentinels
-        run: pnpm exec tsx scripts/gate.ts --full --only "sentinels,tests-fail-on-base" --sentinels all --no-build --services external --base "$GATE_BASE"
+      - name: tests-fail-on-base
+        # A red static step still leaves this one's verdict, on the MinIO above.
+        if: ${{ !cancelled() }}
+        run: pnpm exec tsx scripts/gate.ts --full --only tests-fail-on-base --no-build --services external --base "$GATE_BASE"
 
   e2e-astro:
     name: E2E — Astro
@@ -381,10 +451,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # Then the @nosearch journeys on the no-search fixture store (its header renders no search bar) and the @override
       # journeys with the project-elements fixture as the template's elements entry: each a short target of its own.
       - name: Astro (functional, visual, a11y), then with no search and with a project element override
@@ -445,10 +515,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Next.js (functional, visual, a11y), then with no search and with a project element override
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs,e2e nextjs-nosearch,e2e nextjs-override" --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
@@ -503,10 +573,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Admin (functional, visual, a11y)
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e admin" --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
@@ -529,9 +599,9 @@ jobs:
           retention-days: 3
 
   # The same journeys on the custom-providers fixture store (search and payments swapped for custom adapters), in
-  # jobs of their own so the native ones keep their time.
-  e2e-astro-custom:
-    name: E2E — Astro on custom providers
+  # a job of their own so the native ones keep their time.
+  e2e-custom:
+    name: E2E — both templates on custom providers
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -580,17 +650,18 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
-      - name: Astro on custom providers (functional, a11y)
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e astro-custom" --services external --no-build --base "$GATE_BASE"
+        run: scripts/install-chromium.sh libraries
+      # The mail outage journey runs in the nightly (nightly.yml, e2e-mail-outage).
+      - name: Astro, then Next.js, on custom providers (functional, a11y)
+        run: pnpm exec tsx scripts/gate.ts --full --only "e2e astro-custom,e2e nextjs-custom" --services external --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-reports-astro-custom
+          name: e2e-reports-custom
           path: |
             reports/e2e-*.json
             !reports/e2e-shutdown.json
@@ -600,7 +671,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-traces-astro-custom
+          name: e2e-traces-custom
           path: tests/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 3
@@ -655,10 +726,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # Every fresh runner pulls these three, and a registry blip here would hold every lane.
       - name: Pull the WordPress images
         run: docker compose --profile wordpress --profile wordpress-init pull wordpress-db wordpress wordpress-init || (sleep 15 && docker compose --profile wordpress --profile wordpress-init pull wordpress-db wordpress wordpress-init)
@@ -679,82 +750,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-traces-wordpress
-          path: tests/e2e/test-results/
-          if-no-files-found: ignore
-          retention-days: 3
-
-  e2e-nextjs-custom:
-    name: E2E — Next.js on custom providers
-    if: inputs.select != 'lighthouse'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    needs: [build]
-    # The custom store's email is SMTP into this Mailpit, which its alert journeys read.
-    env:
-      NYMBAL_TEST_MAILPIT_URL: http://localhost:18025
-      NYMBAL_TEST_MAILPIT_SMTP: localhost:11025
-    services:
-      mailpit:
-        image: axllent/mailpit:v1.22.0
-        env:
-          MP_ENABLE_CHAOS: 'true'
-        ports:
-          - '11025:1025'
-          - '18025:8025'
-        options: >-
-          --health-cmd "/mailpit readyz"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          lfs: true
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v8
-        with:
-          name: build-output
-      - name: Playwright version
-        id: playwright
-        run: |
-          version=$(grep -m1 -oE "^  '@playwright/test@[0-9]+\.[0-9]+\.[0-9]+'" pnpm-lock.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Playwright browsers
-        if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
-      - name: Install Playwright system libraries
-        if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
-      # The mail outage journey runs in the nightly (nightly.yml, e2e-mail-outage).
-      - name: Next.js on custom providers (functional, a11y)
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs-custom" --services external --no-build --base "$GATE_BASE"
-      - name: Upload the Playwright reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-reports-nextjs-custom
-          path: |
-            reports/e2e-*.json
-            !reports/e2e-shutdown.json
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload the Playwright traces
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-traces-nextjs-custom
           path: tests/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 3
@@ -790,10 +785,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # The script builds and publishes every public package at a snapshot version to a local Verdaccio (Docker),
       # scaffolds outside the checkout against it, and serves the store; nothing reaches npmjs and no token is used.
       - name: Scaffold, install and serve from a local registry
