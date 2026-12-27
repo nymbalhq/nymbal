@@ -243,10 +243,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Phone width
         run: pnpm --filter @nymbalhq/e2e exec playwright test --project ${{ matrix.target }}-mobile --grep @phone-width
       - name: Visual, mobile
@@ -329,10 +329,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # The gate's E2E step on the set: the repo-root config's store variables, and a database and a key prefix of
       # the run's own (scripts/e2e-server.mjs).
       - name: E2E on the store set
@@ -400,10 +400,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # The base is unused by an E2E step; HEAD~1 only satisfies --base.
       - name: A mail outage
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e mail-outage" --services external --no-build --base HEAD~1

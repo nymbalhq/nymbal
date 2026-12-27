@@ -1913,9 +1913,9 @@ describe('dev CI asks for the sentinels step it names', () => {
 // gate.ts e2e step, or a sentinel whose suite is a Playwright journey) follows Chromium's install in its job, on a
 // browser-cache miss (the browser and its system libraries) and on a hit (the libraries; the browser is restored).
 const PLAYWRIGHT_SUITE = /\bplaywright\s+test\b/
-const INSTALLS_BROWSER = /\bplaywright\s+install(?!-)[^\n;&|]*\bchromium\b/
-const INSTALLS_LIBS =
-  /\bplaywright\s+(?:install-deps|install\s[^\n;&|]*--with-deps)\b[^\n;&|]*\bchromium\b/
+// Both go through scripts/install-chromium.sh, whose own Playwright calls install-chromium.test.ts holds.
+const INSTALLS_BROWSER = /^scripts\/install-chromium\.sh browser$/m
+const INSTALLS_LIBS = /^scripts\/install-chromium\.sh (?:browser|libraries)$/m
 const SENTINELS = loadSentinels(join(REPO, 'tests/sentinels'))
 
 /** The ids of the steps that cache the Playwright browsers, each reporting `hit` as its cache-hit output. */

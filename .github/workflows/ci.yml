@@ -163,10 +163,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: inputs.select != 'lighthouse' && steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: inputs.select != 'lighthouse' && steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Production E2E (tests/e2e/prod)
         if: inputs.select != 'lighthouse'
         run: pnpm --filter @nymbalhq/e2e exec playwright test -c playwright.prod.config.ts
@@ -333,10 +333,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # MinIO for the S3 media suites. A service container cannot pass it `server /data`, so it is started here.
       - name: MinIO
         run: |
@@ -381,10 +381,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # Then the @nosearch journeys on the no-search fixture store (its header renders no search bar) and the @override
       # journeys with the project-elements fixture as the template's elements entry: each a short target of its own.
       - name: Astro (functional, visual, a11y), then with no search and with a project element override
@@ -445,10 +445,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Next.js (functional, visual, a11y), then with no search and with a project element override
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs,e2e nextjs-nosearch,e2e nextjs-override" --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
@@ -503,10 +503,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Admin (functional, visual, a11y)
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e admin" --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
@@ -580,10 +580,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       - name: Astro on custom providers (functional, a11y)
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e astro-custom" --services external --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
@@ -655,10 +655,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # Every fresh runner pulls these three, and a registry blip here would hold every lane.
       - name: Pull the WordPress images
         run: docker compose --profile wordpress --profile wordpress-init pull wordpress-db wordpress wordpress-init || (sleep 15 && docker compose --profile wordpress --profile wordpress-init pull wordpress-db wordpress wordpress-init)
@@ -733,10 +733,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # The mail outage journey runs in the nightly (nightly.yml, e2e-mail-outage).
       - name: Next.js on custom providers (functional, a11y)
         run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs-custom" --services external --no-build --base "$GATE_BASE"
@@ -790,10 +790,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright browsers
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install --with-deps chromium
+        run: scripts/install-chromium.sh browser
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @nymbalhq/e2e exec playwright install-deps chromium
+        run: scripts/install-chromium.sh libraries
       # The script builds and publishes every public package at a snapshot version to a local Verdaccio (Docker),
       # scaffolds outside the checkout against it, and serves the store; nothing reaches npmjs and no token is used.
       - name: Scaffold, install and serve from a local registry
