@@ -671,6 +671,28 @@ function gateCalls(workflow: Workflow, github: Ctx): GateCall[] {
   return calls
 }
 
+/**
+ * How often the calls run each step that `picked` takes: `whole` for once, or for every shard 1..n once each; else the
+ * `--shard` values they gave it, so a missing or doubled slice shows.
+ */
+function slicesByStep(
+  calls: GateCall[],
+  picked: (step: string) => boolean,
+): Record<string, string> {
+  const given: Record<string, string[]> = {}
+  for (const { args } of calls) {
+    const steps = (flag(args, '--only') ?? '').split(',').map((n) => n.trim())
+    for (const step of steps.filter(picked))
+      (given[step] ??= []).push(flag(args, '--shard') ?? '1/1')
+  }
+  return Object.fromEntries(
+    Object.entries(given).map(([step, slices]) => {
+      const wanted = slices.map((_, i) => `${i + 1}/${slices.length}`)
+      return [step, slices.sort().join() === wanted.sort().join() ? 'whole' : slices.join(' ')]
+    }),
+  )
+}
+
 const sha = (c: string): string => c.repeat(40)
 
 // Work merges into dev locally, so a push to dev is the event every CI job is judged on.
@@ -1408,9 +1430,9 @@ describe('the nightly blocks on every job but the quarantine and every step but 
   })
 })
 
-// The gate's tests step split over a matrix of shards: every shard runs the same tests call but for its `--shard`,
-// and shard 3 alone runs lint, typecheck and census trend besides, so each step runs once per push and every test
-// file in one shard.
+// The gate's tests step split over a matrix of shards: every shard runs the same tests call but for its `--shard`, and
+// one job of its own runs lint, typecheck and census trend, so each step runs once per push and every test file in one
+// shard.
 const SHARDED_JOB = 'gate-tests'
 
 type ShardCall = { shard: string; args: string[] }
@@ -1487,7 +1509,7 @@ const bareCondition = (condition: string | undefined): string =>
   (condition ?? '').replace(/^\s*\$\{\{\s*|\s*\}\}\s*$/g, '').trim()
 
 describe('AC-3: the workflow splits the Gate job without dropping a step', () => {
-  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and shard 3 alone runs lint, typecheck and census trend', () => {
+  it('AC-3: on a push to dev, gate-tests runs shards 1..N, each the same tests call but for --shard=i/N, and one other job runs lint, typecheck and census trend', () => {
     const ci = loadWorkflow(WORKFLOW)
     expect(Object.keys(ci.jobs), 'the single Gate job is gone').not.toContain('gate')
     const matrix = ci.jobs[SHARDED_JOB]?.strategy?.matrix?.['shard']
@@ -1526,27 +1548,22 @@ describe('AC-3: the workflow splits the Gate job without dropping a step', () =>
     })
 
     expect(
-      calls
-        .filter((c) => !onlyOf(c.args).includes('tests'))
-        .map((c) => `shard ${c.shard}: ${onlyOf(c.args).sort().join(',')}`),
-      'the lint, typecheck and census trend call runs in shard 3 alone',
-    ).toEqual(['shard 3: census trend,lint,typecheck'])
-    const packageTypechecks = execute(ci, DEV_PUSH).filter((r) =>
-      /^pnpm -r --no-bail typecheck$/m.test(r.script),
-    )
+      calls.filter((c) => !onlyOf(c.args).includes('tests')),
+      'a shard runs nothing but its tests',
+    ).toEqual([])
+    const statics = ['lint', 'typecheck', 'census trend']
     expect(
-      packageTypechecks.map((r) => `${r.job} ${r.matrix.shard}`),
+      gateCalls(ci, DEV_PUSH)
+        .filter((c) => onlyOf(c.args).some((step) => statics.includes(step)))
+        .map((c) => `${c.job}: ${onlyOf(c.args).join(',')}`),
+      'the static steps run once per push, in one call',
+    ).toEqual([`static: ${statics.join(',')}`])
+    expect(
+      execute(ci, DEV_PUSH)
+        .filter((r) => /^pnpm -r --no-bail typecheck$/m.test(r.script))
+        .map((r) => r.job),
       "every package's own typecheck script runs once per push",
-    ).toEqual([`${SHARDED_JOB} 3`])
-    const runsPerStep: Record<string, number> = {}
-    for (const c of calls)
-      for (const step of onlyOf(c.args)) runsPerStep[step] = (runsPerStep[step] ?? 0) + 1
-    expect(runsPerStep, 'each step once per push, tests once per shard').toEqual({
-      lint: 1,
-      typecheck: 1,
-      'census trend': 1,
-      tests: count,
-    })
+    ).toEqual(['static'])
   })
 })
 
@@ -1702,55 +1719,44 @@ const SERVICE_FREE = new RegExp(
 )
 const STARTS_MINIO = /\bdocker\s+run\b[^\n]*--name\s+minio\b/
 
-describe('the integration job runs its service-backed gate steps side by side', () => {
-  it('on a push to dev, each integration combination runs one gate.ts call naming one of those steps, each step once, under --services external; MinIO starts in a combination exactly when its step reads S3, and no combination runs the service-free projects, which every tests call of the push runs', () => {
+describe('the integration jobs run each service-backed gate step once', () => {
+  it('on a push to dev, each step runs once, or once per shard of its job, under --services external; MinIO starts in a job exactly when one of its steps reads S3, and no job runs the service-free projects, which every tests call of the push runs', () => {
     const ci = loadWorkflow(WORKFLOW)
-    const job = ci.jobs.integration
-    expect(job, 'ci.yml has an integration job').toBeDefined()
-    const executed = execute(ci, DEV_PUSH).filter((r) => r.job === 'integration')
-    const rows = combinations(job!).map((matrix) => {
-      const runs = executed.filter((r) => JSON.stringify(r.matrix) === JSON.stringify(matrix))
-      const calls = runs.flatMap((run) =>
-        [...run.script.matchAll(/scripts\/gate\.ts([^\n;&|]*)/g)].map((m) => ({
-          run,
-          args: words(m[1] ?? '').map((w) => expand(w, run, m.index)),
-        })),
-      )
-      const readsS3 = calls.some(({ run, args }) =>
-        plan({
-          full: true,
-          base: 'HEAD',
-          changed: [],
-          mutated: [],
-          only: onlyOf(args),
-          services: 'external',
-          postgresUrl: run.env.NYMBAL_TEST_POSTGRES_URL || undefined,
-          mailpitUrl: run.env.NYMBAL_TEST_MAILPIT_URL || undefined,
-          redisUrl: run.env.NYMBAL_TEST_REDIS_URL || undefined,
-          s3Endpoint: run.env.NYMBAL_TEST_S3_ENDPOINT || undefined,
-          noBuild: true,
-          artefactPresent: true,
-        } as PlanInput)
-          .steps.filter((s) => onlyOf(args).includes(s.name))
-          .some((s) => s.command.includes('NYMBAL_TEST_S3_ENDPOINT')),
-      )
+    const jobs = Object.keys(ci.jobs).filter((id) => id.startsWith('integration'))
+    const calls = gateCalls(ci, DEV_PUSH).filter((c) => jobs.includes(c.job))
+    expect(slicesByStep(calls, () => true)).toEqual(
+      Object.fromEntries(INTEGRATION_STEPS.map((step) => [step, 'whole'])),
+    )
+    expect(calls.filter((c) => flag(c.args, '--services') !== 'external')).toEqual([])
+    const rows = jobs.map((job) => {
+      const runs = execute(ci, DEV_PUSH).filter((r) => r.job === job)
+      const env = runs[0]?.env ?? {}
+      const only = calls.filter((c) => c.job === job).flatMap((c) => onlyOf(c.args))
+      const readsS3 = plan({
+        full: true,
+        base: 'HEAD',
+        changed: [],
+        mutated: [],
+        only,
+        services: 'external',
+        postgresUrl: env.NYMBAL_TEST_POSTGRES_URL || undefined,
+        mailpitUrl: env.NYMBAL_TEST_MAILPIT_URL || undefined,
+        redisUrl: env.NYMBAL_TEST_REDIS_URL || undefined,
+        s3Endpoint: env.NYMBAL_TEST_S3_ENDPOINT || undefined,
+        noBuild: true,
+        artefactPresent: true,
+      } as PlanInput)
+        .steps.filter((step) => only.includes(step.name))
+        .some((step) => step.command.includes('NYMBAL_TEST_S3_ENDPOINT'))
       return {
-        steps: calls.flatMap((c) => onlyOf(c.args)),
-        external: calls.every((c) => flag(c.args, '--services') === 'external'),
-        minio: runs.some((r) => STARTS_MINIO.test(r.script)),
+        job,
         readsS3,
+        minio: runs.some((r) => STARTS_MINIO.test(r.script)),
         serviceFree: runs.filter((r) => SERVICE_FREE.test(r.script)).length,
       }
     })
-    expect(
-      rows.map((r) => r.steps.length),
-      'one gate.ts step a combination',
-    ).toEqual(rows.map(() => 1))
-    expect(rows.flatMap((r) => r.steps).sort()).toEqual(INTEGRATION_STEPS)
-    expect(rows.filter((r) => !r.external)).toEqual([])
-    expect(rows.some((r) => r.readsS3)).toBe(true)
-    expect(rows.map((r) => r.minio)).toEqual(rows.map((r) => r.readsS3))
-    expect(rows.reduce((n, r) => n + r.serviceFree, 0)).toBe(0)
+    expect(rows.some((row) => row.readsS3)).toBe(true)
+    expect(rows).toEqual(rows.map((row) => ({ ...row, minio: row.readsS3, serviceFree: 0 })))
     const testsCalls = harnessLeftOut(WORKFLOW, DEV_PUSH, PRODUCT_CHANGE, SERVICE_FREE_PROJECTS)
     expect(testsCalls.length, 'gate.ts calls that run the tests step').toBeGreaterThan(0)
     expect(testsCalls).toEqual(testsCalls.map(() => []))
@@ -1766,14 +1772,12 @@ describe('every E2E target runs once on a push, and its job keeps its Playwright
       .steps.filter((s) => s.name.startsWith('e2e '))
       .map((s) => s.name.slice('e2e '.length))
       .sort()
-    const ran: string[] = []
     const missing: string[] = []
     for (const call of gateCalls(ci, DEV_PUSH)) {
       const mine = onlyOf(call.args)
         .filter((n) => n.startsWith('e2e '))
         .map((n) => n.slice('e2e '.length))
       if (mine.length === 0) continue
-      ran.push(...mine)
       const kept = stepsRun(ci, DEV_PUSH, call.job, {})
         .filter(
           (s) =>
@@ -1792,7 +1796,10 @@ describe('every E2E target runs once on a push, and its job keeps its Playwright
       }
     }
     expect(targets.length).toBeGreaterThan(0)
-    expect(ran.sort()).toEqual(targets)
+    expect(
+      slicesByStep(gateCalls(ci, DEV_PUSH), (step) => step.startsWith('e2e ')),
+      'each target once, or once per shard of its job',
+    ).toEqual(Object.fromEntries(targets.map((target) => [`e2e ${target}`, 'whole'])))
     expect(missing).toEqual([])
   })
 
@@ -1841,7 +1848,7 @@ describe('every E2E target runs once on a push, and its job keeps its Playwright
         rows.push(`${call.job}: ${name}: retention ${days.join(',') || 'none'}`)
       }
     }
-    expect(rows.length).toBe(outputOf.size)
+    expect(new Set(rows).size).toBe(outputOf.size)
     expect(
       rows.filter((row) => {
         const days = row.split('retention ')[1]!.split(',').map(Number)
@@ -1878,6 +1885,13 @@ describe('dev CI asks for the sentinels step it names', () => {
     })
   const naming = (step: string): GateCall[] =>
     gateCalls(loadWorkflow(WORKFLOW), DEV_PUSH).filter((c) => named(c).includes(step))
+
+  it('each sentinel runs once a push: the shards of the calls naming them are 1..n, once each', () => {
+    const steps = ['sentinels', 'tests-fail-on-base']
+    expect(
+      slicesByStep(gateCalls(loadWorkflow(WORKFLOW), DEV_PUSH), (step) => steps.includes(step)),
+    ).toEqual({ sentinels: 'whole', 'tests-fail-on-base': 'whole' })
+  })
 
   it('the calls naming sentinels run them', () => {
     const sentinels = naming('sentinels')

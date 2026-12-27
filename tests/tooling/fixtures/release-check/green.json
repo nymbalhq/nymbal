@@ -128,7 +128,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010101,
-        "name": "Gate — tests (shard 1 of 3)",
+        "name": "Gate — tests (shard 1 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010101",
@@ -138,7 +138,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010102,
-        "name": "Gate — tests (shard 2 of 3)",
+        "name": "Gate — tests (shard 2 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010102",
@@ -148,10 +148,30 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010103,
-        "name": "Gate — tests (shard 3 of 3)",
+        "name": "Gate — tests (shard 3 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010103",
+        "steps": []
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "skipped",
+        "databaseId": 42000000101031,
+        "name": "Gate — tests (shard 4 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101031",
+        "steps": []
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "skipped",
+        "databaseId": 42000000101032,
+        "name": "Gate — tests (shard 5 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101032",
         "steps": []
       },
       {
@@ -229,7 +249,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010105,
-        "name": "Integration — integration-postgres",
+        "name": "Integration — integration-postgres (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010105",
@@ -238,21 +258,21 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
-        "databaseId": 4200000010106,
-        "name": "Integration — integration-stores",
+        "databaseId": 42000000101051,
+        "name": "Integration — integration-postgres (shard 2 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010106",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101051",
         "steps": []
       },
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
-        "databaseId": 4200000010107,
-        "name": "Integration — proof-kit-services",
+        "databaseId": 4200000010106,
+        "name": "Integration — integration-stores, proof-kit-services",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010107",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010106",
         "steps": []
       },
       {
@@ -269,10 +289,30 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010109,
-        "name": "Sentinels and tests-fail-on-base",
+        "name": "Sentinels (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010109",
+        "steps": []
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "skipped",
+        "databaseId": 42000000101091,
+        "name": "Sentinels (shard 2 of 2)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101091",
+        "steps": []
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "skipped",
+        "databaseId": 42000000101092,
+        "name": "Lint, typecheck and tests-fail-on-base",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101092",
         "steps": []
       },
       {
@@ -410,7 +450,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010001,
-        "name": "Gate — tests (shard 1 of 3)",
+        "name": "Gate — tests (shard 1 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010001",
@@ -439,7 +479,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010002,
-        "name": "Gate — tests (shard 2 of 3)",
+        "name": "Gate — tests (shard 2 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010002",
@@ -468,10 +508,68 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010003,
-        "name": "Gate — tests (shard 3 of 3)",
+        "name": "Gate — tests (shard 3 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010003",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000100031,
+        "name": "Gate — tests (shard 4 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100031",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000100032,
+        "name": "Gate — tests (shard 5 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100032",
         "steps": [
           {
             "conclusion": "success",
@@ -568,7 +666,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010005,
-        "name": "Integration — integration-postgres",
+        "name": "Integration — integration-postgres (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010005",
@@ -596,11 +694,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000010006,
-        "name": "Integration — integration-stores",
+        "databaseId": 42000000100051,
+        "name": "Integration — integration-postgres (shard 2 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010006",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100051",
         "steps": [
           {
             "conclusion": "success",
@@ -625,11 +723,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000010007,
-        "name": "Integration — proof-kit-services",
+        "databaseId": 4200000010006,
+        "name": "Integration — integration-stores, proof-kit-services",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010007",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010006",
         "steps": [
           {
             "conclusion": "success",
@@ -684,10 +782,68 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010009,
-        "name": "Sentinels and tests-fail-on-base",
+        "name": "Sentinels (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010009",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000100091,
+        "name": "Sentinels (shard 2 of 2)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100091",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000100092,
+        "name": "Lint, typecheck and tests-fail-on-base",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100092",
         "steps": [
           {
             "conclusion": "success",
@@ -1034,7 +1190,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019901,
-        "name": "Gate — tests (shard 1 of 3)",
+        "name": "Gate — tests (shard 1 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019901",
@@ -1063,7 +1219,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019902,
-        "name": "Gate — tests (shard 2 of 3)",
+        "name": "Gate — tests (shard 2 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019902",
@@ -1092,10 +1248,68 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019903,
-        "name": "Gate — tests (shard 3 of 3)",
+        "name": "Gate — tests (shard 3 of 5)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019903",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000199031,
+        "name": "Gate — tests (shard 4 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199031",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000199032,
+        "name": "Gate — tests (shard 5 of 5)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199032",
         "steps": [
           {
             "conclusion": "success",
@@ -1192,7 +1406,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019905,
-        "name": "Integration — integration-postgres",
+        "name": "Integration — integration-postgres (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019905",
@@ -1220,11 +1434,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000019906,
-        "name": "Integration — integration-stores",
+        "databaseId": 42000000199051,
+        "name": "Integration — integration-postgres (shard 2 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019906",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199051",
         "steps": [
           {
             "conclusion": "success",
@@ -1249,11 +1463,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000019907,
-        "name": "Integration — proof-kit-services",
+        "databaseId": 4200000019906,
+        "name": "Integration — integration-stores, proof-kit-services",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019907",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019906",
         "steps": [
           {
             "conclusion": "success",
@@ -1308,10 +1522,68 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019909,
-        "name": "Sentinels and tests-fail-on-base",
+        "name": "Sentinels (shard 1 of 2)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019909",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000199091,
+        "name": "Sentinels (shard 2 of 2)",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199091",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000199092,
+        "name": "Lint, typecheck and tests-fail-on-base",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199092",
         "steps": [
           {
             "conclusion": "success",

@@ -315,6 +315,8 @@ export async function run(opts: {
   suite: string
   /** One id, or several; an id with no sentinel is an error before anything runs. */
   only?: string | string[]
+  /** Slice i of n of the selected sentinels, every nth from the ith, so slow neighbours in the list are spread. */
+  shard?: { index: number; count: number }
 }): Promise<Report> {
   const root = resolve(opts.root)
   const dir = resolve(opts.dir)
@@ -334,7 +336,10 @@ export async function run(opts: {
   if (unknown.length > 0) {
     throw new Error(`no sentinel with id ${unknown.join(', ')} in ${dir}`)
   }
-  const selected = only === undefined ? all : all.filter((s) => only.includes(s.id))
+  const asked = only === undefined ? all : all.filter((s) => only.includes(s.id))
+  const { shard } = opts
+  const selected =
+    shard === undefined ? asked : asked.filter((_, i) => i % shard.count === shard.index - 1)
 
   const session: Session = {}
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -395,16 +400,22 @@ async function main(argv: string[]): Promise<void> {
       dir: { type: 'string' },
       suite: { type: 'string', default: DEFAULT_SUITE },
       only: { type: 'string' },
+      shard: { type: 'string' },
       json: { type: 'boolean', default: false },
     },
   })
   const root = resolve(values.root)
   const dir = values.dir === undefined ? join(root, 'tests/sentinels') : resolve(values.dir)
   if (!existsSync(dir)) throw new Error(`sentinel directory not found: ${dir}`)
+  const shard = /^([1-9]\d*)\/([1-9]\d*)$/.exec(values.shard ?? '1/1')
+  if (shard === null || Number(shard[1]) > Number(shard[2])) {
+    throw new Error(`--shard takes <i>/<n> with integers 1 ≤ i ≤ n: got "${values.shard}"`)
+  }
   const report = await run({
     root,
     dir,
     suite: values.suite,
+    shard: { index: Number(shard[1]), count: Number(shard[2]) },
     ...(values.only !== undefined
       ? {
           only: values.only

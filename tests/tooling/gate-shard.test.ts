@@ -14,9 +14,10 @@ import {
 import { vitestFilters, words } from './vitest-filters'
 import { resolvedFiles, vitestCall } from './vitest-shards'
 
-// CI splits the tests step over a matrix of jobs with `gate.ts --shard <i>/<n>`. The flag reaches the tests step's
-// Vitest call and no other step, a malformed value stops the gate before any step runs, and the shards together run
-// each file the unsharded step runs exactly once, as Vitest's own sequencer cuts them.
+// CI splits its longest steps over a matrix of jobs with `gate.ts --shard <i>/<n>`. The flag reaches the runner of each
+// step that can be cut (the tests, integration-postgres, the sentinels, the E2E targets) and no other step, a malformed
+// value stops the gate before any step runs, and the shards of the tests step together run each file the unsharded one
+// runs exactly once, as Vitest's own sequencer cuts them.
 
 afterEach(cleanupScratch)
 
@@ -58,7 +59,11 @@ function refusal(value: string): RegExp {
   )
 }
 
-describe('AC-1: --shard reaches the tests step only', () => {
+/** The steps a shard cuts; the rest run whole whatever `--shard` says. */
+const cut = (name: string): boolean =>
+  ['tests', 'integration-postgres', 'sentinels'].includes(name) || name.startsWith('e2e ')
+
+describe('AC-1: --shard reaches the steps CI splits, and no other', () => {
   const shards = fc
     .integer({ min: 1, max: 64 })
     .chain((count) =>
@@ -68,21 +73,28 @@ describe('AC-1: --shard reaches the tests step only', () => {
     .subarray(STEP_NAMES.filter((name) => name !== 'tests'))
     .map((rest) => [...rest, 'tests'])
 
-  it('AC-1: for any valid i/n and any --only holding tests, the tests step gains exactly one --shard=i/n on its Vitest call and every other step is the unsharded plan’s', () => {
+  it('AC-1: for any valid i/n and any --only holding tests, the tests step and every other step CI splits gain exactly one --shard=i/n, and the rest are the unsharded plan’s', () => {
     fc.assert(
       fc.property(onlyWithTests, shards, (only, shard) => {
         const plain = plan({ ...CI_INPUT, only }).steps
         const sharded = shardedPlan(only, shard)
         expect(vitestShards(sharded)).toEqual([`--shard=${shard.index}/${shard.count}`])
-        const plainTests = testsStep(plain)
-        const shardedTests = testsStep(sharded)
-        expect(words(shardedTests?.command ?? '').filter((word) => !isShard(word))).toEqual(
-          words(plainTests?.command ?? ''),
+        // An E2E step is a shell line, whose Playwright call ends at a `;`.
+        const flags = (step: StepSpec): string[] =>
+          step.command.match(/ --shard=\d+\/\d+(?=;| |$)/g) ?? []
+        expect(sharded.map((step) => `${step.name}: ${flags(step).join('')}`)).toEqual(
+          plain.map((step) =>
+            cut(step.name)
+              ? `${step.name}:  --shard=${shard.index}/${shard.count}`
+              : `${step.name}: `,
+          ),
         )
-        expect({ ...shardedTests, command: '' }).toEqual({ ...plainTests, command: '' })
-        expect(sharded.filter((step) => step.name !== 'tests')).toEqual(
-          plain.filter((step) => step.name !== 'tests'),
-        )
+        expect(
+          sharded.map((step) => ({
+            ...step,
+            command: step.command.replace(/ --shard=\d+\/\d+/, ''),
+          })),
+        ).toEqual(plain)
       }),
     )
   })
