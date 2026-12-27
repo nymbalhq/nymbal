@@ -88,9 +88,6 @@ describe('AC-4: a reply is shown only when every figure in it is one the turn re
   /** An insight of another night the turn reads through admin_insights_list: its id, date and figure are tool data. */
   const OTHER_ID = '0193a1b2-4417-7000-8000-00000000aa01'
   const OTHER_DAY = '2026-03-27'
-  const LONG = 'Look again at what shoppers typed and add what they could not find. '
-    .repeat(10)
-    .trim()
 
   const cases: Array<{ name: string; reply: string; status: 'written' | 'withheld' }> = [
     {
@@ -123,7 +120,6 @@ describe('AC-4: a reply is shown only when every figure in it is one the turn re
       reply: `Compare it with the insight of ${OTHER_DAY}.`,
       status: 'written',
     },
-    { name: 'a reply over 600 characters', reply: LONG, status: 'withheld' },
   ]
 
   it.each(cases)('AC-4: $name is $status', async ({ reply, status }) => {

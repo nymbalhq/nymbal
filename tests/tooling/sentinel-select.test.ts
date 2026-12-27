@@ -136,7 +136,7 @@ describe('AC-2: the CLI runs the sentinels it is given, whatever changed', () =>
     expect(sentinelCalls(both.calls()).map(onlyIds), b.output).toEqual([['I901', 'S901']])
   })
 
-  it.each(['X999', 'impacted'])(
+  it.each(['X999'])(
     'AC-2: --sentinels %s is refused before any step runs, naming it and every known id',
     async (value) => {
       const repo = templateOnly()

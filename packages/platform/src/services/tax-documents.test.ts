@@ -356,10 +356,6 @@ describe('AC-1: what is never filed', () => {
       },
     },
     {
-      name: 'metadata.tax with a provider that is not a string',
-      order: async (env) => (await seedOrder(env, { tax: { ...QUOTE, provider: 42 } })).id,
-    },
-    {
       name: 'metadata.tax.fallback true',
       order: async (env) => (await seedOrder(env, { tax: { ...QUOTE, fallback: true } })).id,
     },

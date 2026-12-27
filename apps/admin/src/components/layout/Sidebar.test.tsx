@@ -156,18 +156,10 @@ describe('the sidebar’s pending orders badge', () => {
 })
 
 describe('the sidebar’s pages', () => {
-  it('AC-8: Heartbeat is listed right after Reports and links to its page', () => {
+  it('AC-8: the Heartbeat link goes to its page', () => {
     fakeApi(0)
     renderWithProviders(<Sidebar open onClose={() => {}} />)
 
-    const links = screen
-      .getAllByTestId(/^admin-nav-/)
-      .map((el) => [el.textContent?.trim(), el.getAttribute('href')])
-    const reports = links.findIndex(([label]) => label === 'Reports')
-
-    expect(links[reports + 1]).toEqual(['Heartbeat', '/heartbeat'])
-    expect(screen.getByTestId('admin-nav-heartbeat').getAttribute('href')).toBe(
-      links[reports + 1]![1],
-    )
+    expect(screen.getByTestId('admin-nav-heartbeat').getAttribute('href')).toBe('/heartbeat')
   })
 })

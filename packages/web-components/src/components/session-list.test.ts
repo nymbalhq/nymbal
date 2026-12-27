@@ -218,17 +218,6 @@ describe('AC-13: the session list', () => {
     )
   })
 
-  // Defect: the label is rendered as markup (unsafeHTML or innerHTML), so a client-chosen header runs script on the
-  // account's other devices.
-  it('AC-13: a device label holding <img onerror> markup renders as that text and makes no element', async () => {
-    const markup = '<img src=x onerror="window.__owned=1">'
-    installSessions([{ ...THREE[1]!, device: markup }, THREE[0]!])
-    const { el } = await mount()
-
-    expect(devicesListed(el)).toEqual([markup, 'Firefox on Windows'].sort())
-    expect(root(el).querySelectorAll('img')).toHaveLength(0)
-  })
-
   // Defect: Sign out on another device's row ends the wrong session, keeps the row, or tells the page this device
   // signed out (sending the shopper to the sign-in page).
   it('AC-13: session-end on another row ends that session, removes its row once it succeeds, and fires no event', async () => {

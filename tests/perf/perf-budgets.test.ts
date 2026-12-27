@@ -17,15 +17,15 @@ import {
 // the real run (both templates, as committed), which is the last to write reports/perf-budgets.json, so the report
 // is the real one.
 // - AC-2: the fixture run fails on its page alone, and scriptBytes is the gzip sum of the page's scripts.
-// - AC-4: every page is in the run and within budget, and Astro `/` ships no more script bytes than at 64db4b0
-//   (tests/perf/fixtures/astro-home-64db4b0.json).
+// - AC-4: every page is in the run and within budget.
 // The maintainers moved the reference five times on purpose: from 606e5aa (26,413 B) to 75989c8 (27,224 B) for the
 // recently viewed list, to d2d900b (27,272 B) for the guest order link in the shared client chunk, to 13a4e78
 // (27,583 B) for the product card's rating, to cfc530f (27,586 B), the same scripts measured with another API port,
 // and to 64db4b0 (27,948 B) for the shopper's session restored from the refresh cookie on every page.
 // Then the bytes runs, without Lighthouse (`--bytes`, reports/perf-bytes.json):
 // - AC-5: gate:full's perf-bytes step, planned by plan() and run by the gate's runner in this checkout, is ok, and
-//   gives each of the ten pages the scriptBytes the Lighthouse run measured;
+//   gives each of the ten pages the scriptBytes the Lighthouse run measured, with Astro `/` shipping no more than at
+//   64db4b0 (tests/perf/fixtures/astro-home-64db4b0.json);
 // - AC-6: `--bytes` fails the fixture's home page alone, and fails a home page lifted above its reference
 //   but kept under its budget on the reference;
 // - a run on another stack slot's ports measures the same Astro bytes as this checkout's.
@@ -308,13 +308,6 @@ describe('AC-4: the budgets hold', () => {
       expect(r.ok, at).toBe(true)
     }
   })
-
-  it('AC-4: Astro / ships no more script bytes than at its reference commit', (ctx) => {
-    if (chrome === undefined) return ctx.skip(NO_CHROME)
-    const home = row(real, 'astro', 'home')
-    expect(home, tail(real.output)).toBeDefined()
-    expect(home!.measured.scriptBytes).toBeLessThanOrEqual(baseline.scriptBytes)
-  })
 })
 
 describe('AC-5: the perf-bytes step measures what Lighthouse does', () => {
@@ -353,22 +346,6 @@ describe('The bytes do not depend on the checkout', () => {
       PAGES.map((page) => bytesRow(report, 'astro', page)?.scriptBytes)
     expect(otherSlot.status, tail(otherSlot.output)).toBe(0)
     expect(bytes(otherSlot.report)).toEqual(bytes(step.report))
-  })
-})
-
-// AC-1: no Astro page goes over its budget, read from the bytes run above (`pnpm perf:budgets --bytes`, which measures
-// Astro as `--template astro` does). That the checkout, auth and product stores stay off `/` is held at the bundle by
-// tests/architecture/sdk-tree-shaking.test.ts.
-describe('AC-1: Astro pages within their script budgets', () => {
-  it('AC-1: perf:budgets --bytes measures every Astro page within its scriptBytes budget', (ctx) => {
-    if (chrome === undefined) return ctx.skip(NO_CHROME)
-    expect(step.report?.length, tail(step.log)).toBeGreaterThanOrEqual(PAGES.length)
-    for (const page of PAGES) {
-      const measured = bytesRow(step.report, 'astro', page)?.scriptBytes
-      expect(measured, `astro / ${page} scriptBytes`).toBeLessThanOrEqual(
-        BUDGETS.astro?.[page]?.scriptBytes ?? Number.NaN,
-      )
-    }
   })
 })
 

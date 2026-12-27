@@ -498,6 +498,20 @@ describe('AC-10: aggregate is additive across both groupings', () => {
   })
 })
 
+function census(...extra: string[]): CensusJson {
+  const res = spawnSync('pnpm', ['exec', 'tsx', 'scripts/test-census.ts', '--json', ...extra], {
+    cwd: REPO,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  expect(res.status, res.stderr).toBe(0)
+  return JSON.parse(res.stdout) as CensusJson
+}
+
+// The plain run reads only tracked files, so the tests that need it share one.
+let shared: CensusJson | undefined
+const baseCensus = (): CensusJson => (shared ??= census())
+
 describe('AC-11: the census CLI on the repository', () => {
   const PATTERN = /\.(test|spec)\.[cm]?[jt]sx?$/
   const EXCLUDED = ['tests/tooling/fixtures/', 'tests/sentinels/']
@@ -511,13 +525,7 @@ describe('AC-11: the census CLI on the repository', () => {
     expect(tracked).toContain('tests/sentinels/fixtures/census-decoy.spec.mjs')
     const expected = tracked.filter((p) => !EXCLUDED.some((prefix) => p.startsWith(prefix))).sort()
 
-    const res = spawnSync('pnpm', ['exec', 'tsx', 'scripts/test-census.ts', '--json'], {
-      cwd: REPO,
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024,
-    })
-    expect(res.status, res.stderr).toBe(0)
-    const report = JSON.parse(res.stdout) as CensusJson
+    const report = baseCensus()
 
     expect(Object.keys(report)).toEqual(
       expect.arrayContaining(['byLayer', 'byPackage', 'files', 'total']),
@@ -557,15 +565,6 @@ describe('AC-26: delegating files and --include', () => {
 
   it('AC-26: --include <glob> adds those source files to the census, as package contract-tests and layer contract', () => {
     const GLOB = 'packages/contract-tests/src/**/*.ts'
-    const census = (...extra: string[]): CensusJson => {
-      const res = spawnSync('pnpm', ['exec', 'tsx', 'scripts/test-census.ts', '--json', ...extra], {
-        cwd: REPO,
-        encoding: 'utf8',
-        maxBuffer: 64 * 1024 * 1024,
-      })
-      expect(res.status, res.stderr).toBe(0)
-      return JSON.parse(res.stdout) as CensusJson
-    }
     const matching = execFileSync('git', ['ls-files', `:(glob)${GLOB}`], {
       cwd: REPO,
       encoding: 'utf8',
@@ -577,7 +576,7 @@ describe('AC-26: delegating files and --include', () => {
       'the premise: the glob matches tracked contract sources',
     ).toBeGreaterThan(0)
 
-    const base = census()
+    const base = baseCensus()
     const withInclude = census('--include', GLOB)
 
     const basePaths = base.files.map((f: FileCensus) => f.path)

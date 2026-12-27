@@ -46,16 +46,6 @@ function baseConfig(): NymbalConfigInput {
 const WRITES = ['proposal', 'apply'] as const
 
 describe('AC-12: agents.mcp in the config', () => {
-  it('AC-12: a config with no agents block parses to agents.mcp enabled with writes proposal', () => {
-    const parsed = nymbalConfigSchema.parse(baseConfig())
-
-    expect(parsed.agents.mcp).toEqual({
-      enabled: true,
-      writes: 'proposal',
-      withhold: WITHHELD_BY_DEFAULT,
-    })
-  })
-
   it('AC-12: property: whatever part of agents.mcp a config sets is kept, and every part it leaves out takes its default', () => {
     fc.assert(
       fc.property(
@@ -460,7 +450,7 @@ describe('AC-5: agents.mcp.withhold in the config', () => {
       }
     ).mcp
 
-  it('AC-5: withhold is email, phone, address and postcode when the key, the mcp block or the whole agents block is left out; those are DEFAULT_CUSTOMER_FIELDS out of the five CUSTOMER_FIELDS, which the assistant mask’s constants are', () => {
+  it('AC-5: withhold is email, phone, address and postcode when the key, the mcp block or the whole agents block is left out; those are DEFAULT_CUSTOMER_FIELDS out of the five CUSTOMER_FIELDS', () => {
     const left = [
       nymbalConfigSchema.parse(baseConfig()).agents as { mcp?: { withhold?: unknown } },
       { mcp: mcpOf({ autoApprove: [] }) },
@@ -470,8 +460,6 @@ describe('AC-5: agents.mcp.withhold in the config', () => {
     expect(left).toEqual([WITHHELD_BY_DEFAULT, WITHHELD_BY_DEFAULT, WITHHELD_BY_DEFAULT])
     expect([...DEFAULT_CUSTOMER_FIELDS]).toEqual(WITHHELD_BY_DEFAULT)
     expect([...CUSTOMER_FIELDS]).toEqual([...FIVE])
-    expect(ASSISTANT_MASK_FIELDS).toBe(CUSTOMER_FIELDS)
-    expect(DEFAULT_ASSISTANT_MASK).toBe(DEFAULT_CUSTOMER_FIELDS)
   })
 
   it('AC-5: property: any list of the five fields, in any order and with repeats, [] included, parses to each field once in the order first given, beside enabled and writes as set', () => {

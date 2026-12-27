@@ -34,11 +34,14 @@ async function globalTimeout(env: Record<string, string>): Promise<number | null
 
 describe('the E2E run is bounded as a whole', () => {
   it('five minutes under CI=1 locally (the gate), ten on GitHub, unbounded by hand', async () => {
-    expect(await globalTimeout({ CI: '1', NYMBAL_E2E_TARGET: 'admin' })).toBe(5 * 60_000)
-    expect(
-      await globalTimeout({ CI: '1', GITHUB_ACTIONS: 'true', NYMBAL_E2E_TARGET: 'admin' }),
-    ).toBe(10 * 60_000)
-    expect(await globalTimeout({})).toBe(0)
+    const [local, github, byHand] = await Promise.all([
+      globalTimeout({ CI: '1', NYMBAL_E2E_TARGET: 'admin' }),
+      globalTimeout({ CI: '1', GITHUB_ACTIONS: 'true', NYMBAL_E2E_TARGET: 'admin' }),
+      globalTimeout({}),
+    ])
+    expect(local).toBe(5 * 60_000)
+    expect(github).toBe(10 * 60_000)
+    expect(byHand).toBe(0)
   })
 
   it('NYMBAL_E2E_GLOBAL_TIMEOUT_MS overrides the bound', async () => {

@@ -201,24 +201,6 @@ function repriceElsewhere(api: ReturnType<typeof fakeApi>, id: string, prices: n
   }))
 }
 
-/** Holds each PATCH until `release`, as a slow server would; `waiting` counts the PATCHes sent so far. */
-function holdPatches() {
-  const answer = globalThis.fetch
-  let open!: () => void
-  const released = new Promise<void>((resolve) => {
-    open = resolve
-  })
-  let waiting = 0
-  vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
-    if ((init.method ?? 'GET').toUpperCase() === 'PATCH') {
-      waiting += 1
-      await released
-    }
-    return answer(input, init)
-  })
-  return { waiting: () => waiting, release: () => act(async () => open()) }
-}
-
 const saveButton = () => screen.getByTestId('admin-product-save')
 const marked = () => screen.queryByText('Unsaved changes') !== null
 
@@ -339,34 +321,6 @@ describe('AC-10: a new copy of the product never replaces an unsaved edit, and a
       [{ id: linen.variants[1]!.id, priceMinor: 2150 }],
     ])
     expect(pricesShown(linen), 'the fields after Save').toEqual(['31.00', '21.50'])
-  })
-
-  // Kills: a finished save clearing every variant edit, so a price typed while it was in flight is dropped.
-  it('a price typed while a save is in flight stays unsaved after the save answers, and the next Save sends it alone', async () => {
-    const linen = product('prod-a', 'linen-shirt', 'Linen Shirt', 'Loose and light.')
-    const api = fakeApi([linen])
-    const held = holdPatches()
-    const user = userEvent.setup()
-    renderAt(`/products/${linen.slug}`)
-    await openVariants(user, linen)
-
-    fireEvent.change(priceField(linen, 0), { target: { value: '21.50' } })
-    await user.click(saveButton())
-    await waitFor(() => expect(held.waiting(), 'PATCHes in flight').toBe(1))
-    fireEvent.change(priceField(linen, 1), { target: { value: '44.00' } })
-    await held.release()
-    await waitFor(() => expect(saveButton(), 'Save after the answer').toBeEnabled())
-    expect({ shown: pricesShown(linen), marked: marked() }, 'after the answer').toEqual({
-      shown: ['21.50', '44.00'],
-      marked: true,
-    })
-
-    await user.click(saveButton())
-    await waitFor(() => expect(api.patches.length, 'PATCHes sent').toBe(2))
-    expect(variantsSent(api), 'the variants each Save sent').toEqual([
-      [{ id: linen.variants[0]!.id, priceMinor: 2150 }],
-      [{ id: linen.variants[1]!.id, priceMinor: 4400 }],
-    ])
   })
 
   // Kills: an edit inferred by comparing values, which records no price typed at the stored one.

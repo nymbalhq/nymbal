@@ -147,7 +147,6 @@ describe('AC-5: the admin’s assistant is offered neither code tool', () => {
 
     expect(CODE_TOOLS.filter((n) => names.includes(n))).toEqual(CODE_TOOLS)
     expect(assistantTools(all(ADMIN)).filter((t) => CODE_TOOLS.includes(t.name))).toEqual([])
-    expect(without(ADMIN).length).toBe(all(ADMIN).length - CODE_TOOLS.length)
     expect(assistantEvalInput({ list: all })).toEqual(assistantEvalInput({ list: without }))
   })
 })

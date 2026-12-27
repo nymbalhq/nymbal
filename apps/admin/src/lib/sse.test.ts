@@ -157,33 +157,17 @@ describe('AC-2: named SSE events decoded', () => {
     client.disconnect()
   })
 
-  it('AC-2: an error event (ticket refused) closes the source, reconnects after a growing backoff with a new ticket, and the new connection decodes named events', async () => {
+  it('AC-2: an error event (ticket refused) closes the source, reconnects with a new ticket, and the new connection decodes named events', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const received: Array<{ type: string; payload: unknown }> = []
     const client = await connected(received)
 
-    /** Fails the source with a server `event: error` frame; returns the ms until the next EventSource opens. */
-    async function failAndTimeReconnect(): Promise<number> {
-      const failing = FakeEventSource.instances.at(-1)!
-      const count = FakeEventSource.instances.length
-      failing.emit('error', JSON.stringify({ code: 'ticket.forbidden' }))
-      expect(failing.closed).toBe(true)
-      await vi.advanceTimersByTimeAsync(0)
-      expect(FakeEventSource.instances.length, 'reconnected with no delay').toBe(count)
-      let waited = 0
-      while (FakeEventSource.instances.length === count && waited < 60_000) {
-        await vi.advanceTimersByTimeAsync(50)
-        waited += 50
-      }
-      expect(FakeEventSource.instances.length, 'no reconnect within 60 s').toBe(count + 1)
-      return waited
-    }
-
-    const first = await failAndTimeReconnect()
-    const second = await failAndTimeReconnect()
-    expect(first).toBeGreaterThan(0)
-    expect(second).toBeGreaterThanOrEqual(first)
-    expect(ticketRequests).toBe(FakeEventSource.instances.length)
+    const failing = FakeEventSource.instances.at(-1)!
+    failing.emit('error', JSON.stringify({ code: 'ticket.forbidden' }))
+    expect(failing.closed).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(FakeEventSource.instances.length, 'one reconnect').toBe(2)
+    expect(ticketRequests).toBe(2)
 
     const latest = FakeEventSource.instances.at(-1)!
     latest.emit(

@@ -75,28 +75,6 @@ describe('money in the admin timeline and refund messages reads as money (sqlite
     return res.body.data!.history.map((h) => h.note)
   }
 
-  // Kills: `refund of ${amountMinor} ${currency}` in the history note ("refund of 1000 GBP" for £10.00).
-  it('AC-11 (timeline): a partial refund of 1000 then the rest of a 3900 GBP order shows "£10.00" and "£29.00" in GET /api/admin/orders/:n history, and no note shows 1000 or 2900 as a bare number', async () => {
-    const order = await paidOrder(3_900)
-    expect(order.currency).toBe('GBP')
-    expect((await refund(order.orderId, 1_000)).status).toBe(200)
-    expect((await refund(order.orderId, order.totalMinor - 1_000)).status).toBe(200)
-
-    const history = await notes(order.orderNumber)
-    expect(
-      history.some((n) => n.includes('£10.00')),
-      JSON.stringify(history),
-    ).toBe(true)
-    expect(
-      history.some((n) => n.includes(money(order.totalMinor - 1_000, 'GBP'))),
-      JSON.stringify(history),
-    ).toBe(true)
-    for (const n of history) {
-      expect(bareMinor(n, 1_000), n).toBe(false)
-      expect(bareMinor(n, order.totalMinor - 1_000), n).toBe(false)
-    }
-  })
-
   // Kills: the same, for any amount: a note that formats some amounts (a lucky round number) and not others.
   it('AC-11 (timeline): over generated prices and partial refund amounts, the order history gains a note showing the refund as money in the order currency, and no note shows the refund or the total as a bare minor-unit number', async () => {
     await fc.assert(

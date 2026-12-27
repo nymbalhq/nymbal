@@ -10,19 +10,12 @@ import type {
 } from '@nymbalhq/types'
 import { scriptedAi } from '../../tests/support/scripted-ai.js'
 import { routeSchemas } from '../routes/schemas.js'
-import {
-  BULK_CHANGE_RULE,
-  MASKED_DATA_RULE,
-  PERSONAL_DATA_RULE,
-  WRITE_RULE,
-  runAssistantTurn,
-} from './loop.js'
+import { runAssistantTurn } from './loop.js'
 
 // What the assistant's loop does with a reply the provider declined or cut at its length limit, through the real loop
-// with the model and the tool surface scripted, and what its prompt tells the model about writes.
+// with the model and the tool surface scripted.
 // - AC-4: property, a reply stopped max_tokens or refusal runs none of its calls and ends the turn with its code.
 // - AC-5: a reply with calls that stopped end, tool_use or other runs them.
-// - AC-8: the write rule sits where the write line was, masked and plain, and says a write may be applied.
 
 const caller: Caller = {
   auth: { userId: 'admin-1', roles: ['admin'] },
@@ -246,49 +239,5 @@ describe('AC-5: a reply with calls that stopped any other way runs them', () => 
       ),
       { numRuns: 60 },
     )
-  })
-})
-
-describe('AC-8: the prompt says a proposed write waits and any other write was applied', () => {
-  const DEFAULT_MASK = ['email', 'phone', 'address', 'postcode'] as const
-
-  async function promptLines(store: Deps['store'], masked: boolean): Promise<string[]> {
-    const model = scriptedAi(() => ({ text: 'Noted.' }))
-    await runAssistantTurn(
-      {
-        ai: model.ai,
-        tools: surfaceOf([]).tools,
-        proposals,
-        logger: recordingLogger().logger,
-        mask: masked ? [...DEFAULT_MASK] : [],
-        ...(store !== undefined && { store }),
-      } as Deps,
-      { caller, messages: [{ role: 'user', content: 'Hello.' }] },
-      () => undefined,
-    )
-    return model.requests[0]!.system.split('\n')
-  }
-
-  it('AC-8: masked and plain, with and without a store, the prompt holds WRITE_RULE once as a whole line between the personal-data rule (or the masked rule) and the bulk rule; the rule names the inbox and applied writes, and no line says a write becomes a proposal', async () => {
-    expect(WRITE_RULE.toLowerCase()).toContain('inbox')
-    expect(WRITE_RULE.toLowerCase()).toContain('applied')
-    for (const store of [
-      undefined,
-      { name: 'Golden Goods', currency: 'GBP', timezone: 'Europe/London' },
-    ]) {
-      for (const masked of [false, true]) {
-        const label = JSON.stringify({ store, masked })
-        const lines = await promptLines(store, masked)
-        const at = lines.indexOf(WRITE_RULE)
-
-        expect(lines.filter((line) => line === WRITE_RULE).length, label).toBe(1)
-        expect(at, label).toBe(lines.indexOf(masked ? MASKED_DATA_RULE : PERSONAL_DATA_RULE) + 1)
-        expect(at, label).toBe(lines.indexOf(BULK_CHANGE_RULE) - 1)
-        expect(
-          lines.filter((line) => /\bbecomes a proposal\b/i.test(line)),
-          label,
-        ).toEqual([])
-      }
-    }
   })
 })

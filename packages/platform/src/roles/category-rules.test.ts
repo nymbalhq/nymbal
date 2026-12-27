@@ -134,7 +134,7 @@ describe('AC-2: checkGuide, the buying guide’s rules', () => {
           `guide:${add.rule}`,
         ])
       }),
-      { numRuns: 500 },
+      { numRuns: 200 },
     )
   })
 

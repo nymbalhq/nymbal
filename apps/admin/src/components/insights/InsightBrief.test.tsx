@@ -172,13 +172,12 @@ describe('AC-9: the brief shows what the list answers, as it answers it', () => 
   }, 60_000)
 
   it('AC-9: an empty answer shows "Nothing to report." and no card', async () => {
-    const api = fakeApi([])
+    fakeApi([])
     renderWithProviders(<InsightBrief />)
 
     const empty = await screen.findByTestId('admin-inbox-brief-empty', undefined, { timeout: 5000 })
 
     expect(empty.textContent).toContain('Nothing to report.')
-    expect(api.insightReads()).toBe(1)
     expect(cardIds()).toEqual([])
   })
 

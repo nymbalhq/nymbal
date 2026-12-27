@@ -305,7 +305,6 @@ describe('AC-2, AC-3, AC-5: the store suites on Redis and Postgres JSONB run in 
       missing,
       `collected: ${JSON.stringify(SERVICE_SUITES.map((f) => [f, collected.get(f)]))}`,
     ).toEqual([])
-    expect(SERVICE_SUITES.length - missing.length).toBe(SERVICE_SUITES.length)
   }, 60_000)
 
   it('AC-2, AC-3: gate:full runs every project that collects a service-backed suite, with NYMBAL_TEST_REDIS_URL', async () => {

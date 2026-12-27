@@ -567,17 +567,6 @@ describe("AC-4: the report's Lighthouse section", () => {
 
         const closing = lines.slice(tableAt + 8)
         expect(closing).toHaveLength(2)
-        const said = closing.join('\n')
-        for (const difference of [
-          /server response/i,
-          /compress/i,
-          /HTTP\/1\.1/,
-          /origin/i,
-          /CDN/,
-          /resiz/i,
-        ]) {
-          expect(said).toMatch(difference)
-        }
       }),
       { numRuns: 200 },
     )

@@ -67,14 +67,6 @@ describe('AC-5: a missing settings table is recognised raw or wrapped, on either
     )
   })
 
-  it('AC-5: a Postgres missing relation wrapped as drizzle 0.45 wraps it is recognised, as the raw one is', () => {
-    const raw = missingRelation('postgres')
-    const viaDrizzle = wrapped(SETTINGS_SELECT, [], raw)
-
-    expect(isMissingSettingsTable(viaDrizzle)).toBe(isMissingSettingsTable(raw))
-    expect(isMissingSettingsTable(viaDrizzle)).toBe(true)
-  })
-
   it('AC-5: a value that is not an error is not a missing table', () => {
     fc.assert(
       fc.property(

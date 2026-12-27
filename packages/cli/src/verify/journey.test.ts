@@ -596,8 +596,11 @@ describe('AC-3: what the pages must be', () => {
 
 describe('AC-4: the order takes exactly one unit of stock', () => {
   it('AC-4: for any stock change d in -3..+3 and either confirmation, order is ok exactly when the order reads confirmed and d = -1', async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.integer({ min: -3, max: 3 }), fc.boolean(), async (d, confirms) => {
+    const cases = [-3, -2, -1, 0, 1, 2, 3].flatMap((d) =>
+      [true, false].map((confirms) => ({ d, confirms })),
+    )
+    await Promise.all(
+      cases.map(async ({ d, confirms }) => {
         const fake = await fakeStore({ stockDelta: d, confirms })
 
         const results = await runJourney(target(fake), { ...FAST, settleTimeoutMs: 300 })
@@ -609,7 +612,6 @@ describe('AC-4: the order takes exactly one unit of stock', () => {
         )
         await fake.close()
       }),
-      { numRuns: 25 },
     )
   }, 60_000)
 
@@ -797,32 +799,28 @@ describe('AC-2: a store that cannot quote, or whose total moves, fails checkout'
 describe('AC-6: nothing hangs and nothing throws', () => {
   it('AC-6: for a store that accepts and never answers one step, that step fails within requestTimeoutMs plus one second and runJourney resolves', async () => {
     const requestTimeoutMs = 400
-    await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom<JourneyStep>('health', 'home', 'product', 'cart', 'checkout', 'admin'),
-        async (step) => {
-          const fake = await fakeStore({ hang: step })
-          const k = STEP_INDEX.get(step)!
-          let previousAt = performance.now()
-          const took: number[] = []
+    await Promise.all(
+      (['health', 'home', 'product', 'cart', 'checkout', 'admin'] as const).map(async (step) => {
+        const fake = await fakeStore({ hang: step })
+        const k = STEP_INDEX.get(step)!
+        let previousAt = performance.now()
+        const took: number[] = []
 
-          const results = await runJourney(target(fake), {
-            ...FAST,
-            requestTimeoutMs,
-            onStep: () => {
-              const now = performance.now()
-              took.push(now - previousAt)
-              previousAt = now
-            },
-          })
+        const results = await runJourney(target(fake), {
+          ...FAST,
+          requestTimeoutMs,
+          onStep: () => {
+            const now = performance.now()
+            took.push(now - previousAt)
+            previousAt = now
+          },
+        })
 
-          expect(results.map((r) => r.step)).toEqual(JOURNEY_STEPS.slice(0, k + 1))
-          expect(results[k]!.ok).toBe(false)
-          expect(took[k], `${step} took ${took[k]} ms`).toBeLessThan(requestTimeoutMs + 1_000)
-          await fake.close()
-        },
-      ),
-      { numRuns: 12 },
+        expect(results.map((r) => r.step)).toEqual(JOURNEY_STEPS.slice(0, k + 1))
+        expect(results[k]!.ok).toBe(false)
+        expect(took[k], `${step} took ${took[k]} ms`).toBeLessThan(requestTimeoutMs + 1_000)
+        await fake.close()
+      }),
     )
   }, 60_000)
 

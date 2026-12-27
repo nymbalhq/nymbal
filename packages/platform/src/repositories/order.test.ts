@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
+import { sql } from 'drizzle-orm'
 import { v7 as uuidv7 } from 'uuid'
 import type { OrderSource } from '@nymbalhq/types'
 import { InMemoryDocumentStore } from '../document-store/in-memory.js'
-import { createCommandStore } from '../db/command-store.js'
+import { createCommandStore, sqliteDb } from '../db/command-store.js'
 import { runMigrations } from '../db/migrate.js'
 import { buildRepositories } from './index.js'
 
@@ -272,13 +273,16 @@ describe('OrderRepository: the admin list filters and count', () => {
       limit: fc.integer({ min: 1, max: 8 }),
       offset: fc.integer({ min: 0, max: 10 }),
     })
+    const env = await setup()
     await fc.assert(
       fc.asyncProperty(
         fc.array(draft, { minLength: 1, maxLength: 12 }),
         filter,
         page,
         async (drafts, f, pg) => {
-          const env = await setup()
+          await env.store.transaction(async (tx) => {
+            sqliteDb(tx).run(sql`DELETE FROM orders`)
+          })
           const all: Placed[] = []
           for (const d of drafts) {
             const ship: { postalCode?: string; country?: string } = {}
@@ -291,11 +295,11 @@ describe('OrderRepository: the admin list filters and count', () => {
           const want = reference(all, f)
           expect(await listed(env, f, pg)).toEqual(want.slice(pg.offset, pg.offset + pg.limit))
           expect(await counted(env, f)).toBe(want.length)
-          await env.store.close()
         },
       ),
       { numRuns: 60 },
     )
+    await env.store.close()
   })
 
   // Defect: a bound is compared as text against the stored toISOString() value, so a seconds-only bound misses the

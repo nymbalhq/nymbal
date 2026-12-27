@@ -199,7 +199,18 @@ describe('AC-1: the report is what the injected adapters return', () => {
           opened.splice(opened.indexOf(served), 1)
         },
       ),
-      { numRuns: 25 },
+      {
+        numRuns: 10,
+        examples: [
+          ['absent', [], []],
+          ['null', ['intent'], ['index', 'search']],
+          [
+            { driver: 'acme-pay', options: { publishableKey: 'pk_x', region: 'eu' } },
+            ['intent', 'capture', 'refund', 'webhook', 'caps-extra'],
+            ['index', 'search', 'facet', 'caps-extra'],
+          ],
+        ],
+      },
     )
   }, 180_000)
 })

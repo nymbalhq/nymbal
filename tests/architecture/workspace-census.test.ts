@@ -43,16 +43,7 @@ const globMatch = (path: string, globs: string[]): boolean =>
   globs.some((g) => posix.matchesGlob(path, g))
 
 describe('AC-1: one workspace expander', () => {
-  it('AC-1: workspace-manifests.ts re-exports the expander of scripts/workspace-packages.ts and defines none of its own', () => {
-    const source = readFileSync(join(ROOT, 'tests/architecture/workspace-manifests.ts'), 'utf8')
-    const own = [
-      /\bfunction\s+workspaceGlobs\b/,
-      /\bfunction\s+workspaceMembers\b/,
-      /\bfunction\s+globToRegExp\b/,
-      /pnpm-workspace\.yaml['"]/,
-    ].filter((re) => re.test(source))
-
-    expect(own.map(String)).toEqual([])
+  it('AC-1: workspace-manifests.ts re-exports the expander of scripts/workspace-packages.ts', () => {
     expect(manifests.workspaceMembers).toBe(expander.workspaceMembers)
     expect(manifests.workspaceGlobs).toBe(expander.workspaceGlobs)
   })

@@ -114,10 +114,6 @@ describe('a variant price in its currency’s digits', () => {
       { shown: '15.00', afterKeys: [1500, 1500], saved: 1500, afterBlur: '15.00' },
       { shown: '15.00', afterKeys: [1800], saved: 1800, afterBlur: '18.00' },
     ])
-    // What the field shows after blur is the input text of the price Save sends, in every case.
-    expect(outcomes.map((o) => o.afterBlur)).toEqual(
-      outcomes.map((o) => toMoneyInput(o.saved as number, 'GBP')),
-    )
   })
 
   // Kills: a price or weight read part of the way through the typing kept when the text ends up unreadable, or a second

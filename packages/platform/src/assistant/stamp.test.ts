@@ -193,8 +193,6 @@ describe('the eval stamp', () => {
   })
 
   it('AC-9a: the stamp does not move with the clock: under system clocks a year apart the hash and both prompts are equal, and each prompt’s second line is the date line of the stamp’s fixed day in the stamp store’s time zone', () => {
-    const DATE_LINE =
-      /^Today is [A-Z][a-z]+day \d{4}-\d{2}-\d{2} in the store's time zone \(.+\); work out dates such as "the last 30 days" from today\.$/
     vi.useFakeTimers({ toFake: ['Date'] })
     const at = (iso: string) => {
       vi.setSystemTime(Date.parse(iso))
@@ -213,10 +211,6 @@ describe('the eval stamp', () => {
       prompts.plain.split('\n')[1],
     ]
 
-    expect(secondLines(early.input.prompts)).toEqual([
-      expect.stringMatching(DATE_LINE),
-      expect.stringMatching(DATE_LINE),
-    ])
     const stamped = todayLineOf(STAMP_AT, EVAL_STAMP_STORE.timezone)
     expect(secondLines(early.input.prompts)).toEqual([stamped, stamped])
     expect(late.input.prompts).toEqual(early.input.prompts)

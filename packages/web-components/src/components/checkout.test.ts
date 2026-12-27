@@ -676,7 +676,16 @@ describe('AC-3: outcomes', () => {
           expect(placeOrder().disabled).toBe(placedOnce)
         },
       ),
-      { numRuns: 40 },
+      {
+        numRuns: 20,
+        // The seed is random: these keep every outcome, and a success after failures, in each run.
+        examples: [
+          [['declined', 'failed', 'network', 'succeeded'], SHOPPER],
+          [['network', 'declined', 'failed', 'confirmed'], SHOPPER],
+          [['failed', 'network', 'declined', 'unconfirmed'], SHOPPER],
+          [['declined', 'placed409'], SHOPPER],
+        ],
+      },
     )
   }, 90_000)
 

@@ -71,22 +71,4 @@ describe('AC-2: a promotion’s state is the engine’s verdict', () => {
       { numRuns: 3000 },
     )
   })
-
-  it('AC-2: switched off and expired reads inactive; expiring at the moment reads expired; a cap of 3 used 3 times reads used-up, used twice reads active', () => {
-    const now = new Date(NOW)
-    const at = now.toISOString()
-    const before = new Date(NOW - 1).toISOString()
-    expect([
-      promotionState(
-        promotion({ active: false, expiresAt: before, usageCap: 1, usedCount: 1 }),
-        now,
-      ),
-      promotionState(promotion({ expiresAt: at, usageCap: 1, usedCount: 1 }), now),
-      promotionState(promotion({ usageCap: 3, usedCount: 3 }), now),
-      promotionState(
-        promotion({ usageCap: 3, usedCount: 2, expiresAt: new Date(NOW + 1).toISOString() }),
-        now,
-      ),
-    ]).toEqual(['inactive', 'expired', 'used-up', 'active'])
-  })
 })

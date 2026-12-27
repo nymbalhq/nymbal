@@ -457,7 +457,7 @@ describe('AC-11: the scaffold documents the trusted proxy list', () => {
   })
 
   for (const template of TEMPLATES) {
-    it(`AC-11: in a --yes ${template} scaffold, .env.example has # ${LIST_VARIABLE}=loopback, which uncommented into .env makes nymbal doctor report trust proxy ok naming loopback from ${LIST_VARIABLE}; without it and with a public URL doctor reports degraded naming it; the README's proxy section names it and nymbal deploy nginx, and neither file names the hop count`, async () => {
+    it(`AC-11: in a --yes ${template} scaffold, .env.example has # ${LIST_VARIABLE}=loopback, which uncommented into .env makes nymbal doctor report trust proxy ok naming loopback from ${LIST_VARIABLE}; without it and with a public URL doctor reports degraded naming it; the README's proxy section names it and nymbal deploy nginx`, async () => {
       const cwd = await tempDir(`proxy-${template}`)
       process.chdir(cwd)
       process.env['npm_config_user_agent'] = 'pnpm/9.12.3 npm/? node/v22.23.3 darwin arm64'
@@ -500,9 +500,6 @@ describe('AC-11: the scaffold documents the trusted proxy list', () => {
       expect(commented ?? '', `.env.example:\n${example}`).toBe(`# ${LIST_VARIABLE}=loopback`)
       expect(proxySection(readme)).toContain(LIST_VARIABLE)
       expect(proxySection(readme)).toContain('nymbal deploy nginx')
-      expect(
-        [example, readme].filter((text) => /NYMBAL_TRUST_PROXY_HOPS|trustProxy\b/.test(text)),
-      ).toEqual([])
       expect(withLine?.status).toBe('ok')
       expect(withLine?.detail).toContain(`loopback from ${LIST_VARIABLE}`)
       expect(withoutLine?.status).toBe('degraded')

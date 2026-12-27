@@ -157,7 +157,7 @@ interface StuckSweeperDeps {
 
 const startSweeper = (
   sweepers as unknown as {
-    startStuckProposalSweeper?: (deps: StuckSweeperDeps) => sweepers.SweeperHandle
+    startStuckProposalSweeper: (deps: StuckSweeperDeps) => sweepers.SweeperHandle
   }
 ).startStuckProposalSweeper
 
@@ -231,7 +231,7 @@ describe('createProposalService: a sweep and a live settle', () => {
             await live.approve(liveFirst, ADMIN)
             expect(winning.entries).toEqual([])
             const settled = await h.store.read((tx) => h.proposals.findById(tx, liveFirst))
-            const staleSweep = startSweeper?.({
+            const staleSweep = startSweeper({
               store: h.store,
               proposals: {
                 ...h.proposals,
@@ -244,9 +244,9 @@ describe('createProposalService: a sweep and a live settle', () => {
               now: () => new Date(Date.now() + 3_600_000),
             })
             try {
-              await staleSweep?.tick()
+              await staleSweep.tick()
             } finally {
-              staleSweep?.stop()
+              staleSweep.stop()
             }
             expect(settledEvents(h.store, liveFirst)).toEqual([EVT_PROPOSAL_APPLIED])
             expect((await h.store.read((tx) => h.proposals.findById(tx, liveFirst)))!.status).toBe(

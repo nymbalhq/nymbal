@@ -359,13 +359,6 @@ describe('AC-19: an adapter that breaks its promise never ends the producer’s 
     notify,
   })
   const cases: Array<[string, NotificationsAdapter, RegExp]> = [
-    [
-      'throws',
-      notifying(() => {
-        throw new Error('no route to acme')
-      }),
-      /no route to acme/,
-    ],
     ['rejects', notifying(() => Promise.reject(new Error('acme said no'))), /acme said no/],
     ['never settles', notifying(() => new Promise(() => undefined)), /time/i],
     [

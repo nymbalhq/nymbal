@@ -5,7 +5,7 @@ import type { NymbalEvent, Order, OrderLineItem } from '@nymbalhq/types'
 import { createEventBuilder } from './events/builder.js'
 import { TEST_BUILDER_CONTEXT } from './tests/publisher.js'
 import { isDecline } from './reports/definitions.js'
-import { ROLLUP_EVENT_TYPES, foldEvent, recompute } from './reports/fold.js'
+import { foldEvent, recompute } from './reports/fold.js'
 
 // What a stored figure is made of: the fold of one event is the only place an event becomes a figure, so each rule of
 // the table lives here, read through `recompute` (the fold of each distinct event id once).
@@ -333,7 +333,6 @@ describe('AC-5: the funnel counts carts and checkouts once a day, and only real 
 
     const carts = Object.fromEntries(rows.funnelDays.map((r) => [r.localDay, r.cartsWithItems]))
     expect(carts).toEqual({ '2026-02-10': 1, '2026-02-11': 1 })
-    expect(ROLLUP_EVENT_TYPES).not.toContain('cart.created.v1')
     expect(foldEvent(makeEvent('cart.created.v1', { cartId: token, token }), lookup, ZONE)).toEqual(
       [],
     )

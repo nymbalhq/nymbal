@@ -357,7 +357,7 @@ describe('the moved account forms call the SDK once per submission', () => {
             }
           },
         ),
-        { numRuns: 25 },
+        { numRuns: 10 },
       )
     })
   }

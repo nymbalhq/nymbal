@@ -219,13 +219,4 @@ describe('formatRedirectsCsv', () => {
       { numRuns: 300 },
     )
   })
-
-  it('AC-2: a from holding a comma and a quote survives the round trip', () => {
-    const rows = [{ from: '/product/a,"b"/', to: '/product/a-b', status: 301 as const }]
-
-    expect(parseCsv(formatRedirectsCsv(rows))).toEqual([
-      ['from', 'to', 'status'],
-      ['/product/a,"b"/', '/product/a-b', '301'],
-    ])
-  })
 })

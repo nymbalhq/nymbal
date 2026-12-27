@@ -59,9 +59,8 @@ function wrapperOf(client: NymbalClient) {
 }
 
 describe('AC-13: useCheckout and the delivery option', () => {
-  // Kills: the hook still handing out setShippingMethod, a method the server never read, instead of the call that
-  // re-quotes the order for the option the shopper picked.
-  it('AC-13: selectShippingOption from the hook re-quotes through the store and the hook re-renders with quoting while it is in flight and the new quote after; setShippingMethod is gone', async () => {
+  // Kills: the hook not passing selectShippingOption to the store, or not re-rendering with its quoting state.
+  it('AC-13: selectShippingOption from the hook re-quotes through the store and the hook re-renders with quoting while it is in flight and the new quote after', async () => {
     const store = checkoutStore()
     const client = { checkout: store } as unknown as NymbalClient
     const { result } = renderHook(() => useCheckout(), { wrapper: wrapperOf(client) })
@@ -84,6 +83,5 @@ describe('AC-13: useCheckout and the delivery option', () => {
       (store.getState() as unknown as { quote: { shippingOptionId: string } }).quote
         .shippingOptionId,
     ).toBe('express')
-    expect('setShippingMethod' in result.current).toBe(false)
   })
 })

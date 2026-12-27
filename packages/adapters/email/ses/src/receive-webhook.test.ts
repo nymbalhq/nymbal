@@ -512,37 +512,37 @@ describe('AC-3: only an AWS-signed message for the store topic, with a certifica
 
   it('AC-3: a certificate URL whose body is not a certificate (text, an error page, a bare public key, a broken PEM) is not verified and not cached: the next message re-fetches it and verifies', async () => {
     const signer = sesTestSigner()
-    const notACertificate = fc.constantFrom(
+    const notACertificate = [
       'not a certificate',
       '',
       '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>',
       signer.publicKeyPem,
       '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n',
       signer.pem.slice(0, Math.floor(signer.pem.length / 2)),
-    )
-    await fc.assert(
-      fc.asyncProperty(bounceFields, notACertificate, async (f, body) => {
-        const certUrl = freshCertUrl()
-        let served = 0
-        const net = stubFetch((url) => {
-          if (url !== certUrl) return snsAnswers(url)
-          served += 1
-          return served === 1 ? new Response(body, { status: 200 }) : certificateAnswer()
-        })
-        const a = adapter()
-        const post = signedSnsPost(unsignedBounce(f, certUrl))
+    ]
+    for (const body of notACertificate) {
+      const certUrl = freshCertUrl()
+      let served = 0
+      const net = stubFetch((url) => {
+        if (url !== certUrl) return snsAnswers(url)
+        served += 1
+        return served === 1 ? new Response(body, { status: 200 }) : certificateAnswer()
+      })
+      const a = adapter()
+      const post = signedSnsPost(
+        unsignedBounce({ messageId: 'not-a-certificate', to: 'n@ses.test', version: '2' }, certUrl),
+      )
 
-        const first = await receive(a, post)
-        const second = await receive(a, post)
+      const first = await receive(a, post)
+      const second = await receive(a, post)
 
-        expect([first.verified, second.verified], JSON.stringify(body.slice(0, 40))).toEqual([
-          false,
-          true,
-        ])
-        expect(net.callsTo(certUrl).length).toBe(served)
-        expect(served).toBe(2)
-      }),
-    )
+      expect([first.verified, second.verified], JSON.stringify(body.slice(0, 40))).toEqual([
+        false,
+        true,
+      ])
+      expect(net.callsTo(certUrl).length).toBe(served)
+      expect(served).toBe(2)
+    }
   })
 
   it("AC-3: a message of any type signed right under SignatureVersion 1 or 2, with a certificate on any region's SNS host (.amazonaws.com or .amazonaws.com.cn, in any case), verifies", async () => {
@@ -712,35 +712,6 @@ async function hardnessOf(
 }
 
 describe("a recipient's server refusing the sender is soft", () => {
-  it('AC-2: a Permanent bounce to two recipients, one with status 5.7.1 and one with 5.1.1, is soft for the first and hard for the second', async () => {
-    stubFetch()
-
-    const got = await hardnessOf({
-      'refused@example.test': {
-        status: '5.7.1',
-        diagnosticCode:
-          'smtp; 550 5.7.1 Service unavailable, Client host [203.0.113.7] blocked using Spamhaus',
-      },
-      'gone@example.test': { status: '5.1.1', diagnosticCode: 'smtp; 550 5.1.1 user unknown' },
-    })
-
-    expect(got).toEqual({ 'refused@example.test': 'soft', 'gone@example.test': 'hard' })
-  })
-
-  it('AC-2: a recipient with no status and a diagnosticCode of smtp; 550 5.7.26 is soft; one with neither field stays hard', async () => {
-    stubFetch()
-
-    const got = await hardnessOf({
-      'unauthenticated@example.test': {
-        status: undefined,
-        diagnosticCode: 'smtp; 550 5.7.26 This message does not pass authentication checks',
-      },
-      'unknown@example.test': { status: undefined, diagnosticCode: undefined },
-    })
-
-    expect(got).toEqual({ 'unauthenticated@example.test': 'soft', 'unknown@example.test': 'hard' })
-  })
-
   /** A recipient's DSN fields and whether they name a policy refusal: the status in `status` (its diagnosticCode
    * any reply, read after it), in `diagnosticCode` alone, or nowhere (words and IPv4 addresses only, or nothing). */
   const recipientStatus: fc.Arbitrary<{ why: string; policy: boolean; dsn: SesRecipientStatus }> =

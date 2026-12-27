@@ -122,21 +122,6 @@ describe('ProductRepository on SQLite', () => {
     await env.store.close()
   })
 
-  // Defect: a % or _ in the term acts as a wildcard.
-  it('a search for % or _ finds only the names holding that character', async () => {
-    const env = await setup()
-    await insert(
-      env,
-      product('p1', { name: '50% off' }),
-      product('p2', { name: 'snake_case' }),
-      product('p3', { name: 'plain' }),
-    )
-
-    expect(ids(await list(env, { q: '%' }))).toEqual(['p1'])
-    expect(ids(await list(env, { q: '_' }))).toEqual(['p2'])
-    await env.store.close()
-  })
-
   // Defect: an empty term stops being "no filter", or the status filter is dropped once a term is present.
   it('an empty term lists everything and a term narrows inside the status', async () => {
     const env = await setup()

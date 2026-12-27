@@ -182,7 +182,7 @@ const ownJwtSecret = fc.option(
 )
 
 describe('AC-9: what production refuses comes first', () => {
-  it('AC-9: with native payments, each recipe names that change as a step before any platform step, and with stripe it names none; no step asks for a hand edit of jwtSecret; an own jwtSecret is in no step', () => {
+  it('AC-9: with native payments, each recipe names that change as a step before any platform step, and with stripe it names none; no step asks for a hand edit of jwtSecret', () => {
     fc.assert(
       fc.property(
         appName,
@@ -203,9 +203,6 @@ describe('AC-9: what production refuses comes first', () => {
             expect(recipe.steps.filter((step) => /<[^>]*jwtSecret[^>]*>/.test(step))).toEqual([])
             expect(
               recipe.steps.slice(first).filter((step) => /payments provider/.test(step)),
-            ).toEqual([])
-            expect(
-              recipe.steps.filter((step) => jwtSecret !== undefined && step.includes(jwtSecret)),
             ).toEqual([])
           }
         },

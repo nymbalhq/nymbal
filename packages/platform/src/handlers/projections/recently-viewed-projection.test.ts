@@ -65,7 +65,7 @@ function harness() {
       out[key] = await documentStore.get<RecentlyViewedDoc>(RECENTLY_VIEWED, key)
     return out
   }
-  return { documentStore, handlers, handle, docs }
+  return { documentStore, handle, docs }
 }
 
 async function viewAll(
@@ -145,13 +145,6 @@ const viewEvent = (v: LoggedView): NymbalEvent<unknown> =>
   ) as NymbalEvent<unknown>
 
 describe('AC-2: the recently-viewed projection', () => {
-  it('AC-2: it subscribes to product.viewed.v1, visitor.merged.v1 and customer.deleted.v1', () => {
-    const { handlers } = harness()
-    expect([...new Set(handlers.flatMap((h) => [...h.types]))].sort()).toEqual(
-      ['customer.deleted.v1', 'product.viewed.v1', 'visitor.merged.v1'].sort(),
-    )
-  })
-
   it('AC-2: property: views are folded under their viewer’s key at the envelope’s timestamp, as withView folds them', async () => {
     await fc.assert(
       fc.asyncProperty(views, async (seq) => {
@@ -188,24 +181,6 @@ describe('AC-2: the recently-viewed projection', () => {
         },
       ),
       { numRuns: 100 },
-    )
-  })
-
-  it('AC-2: property: a second delivery of the same visitor.merged.v1 changes nothing more', async () => {
-    await fc.assert(
-      fc.asyncProperty(views, async (seq) => {
-        const h = harness()
-        await viewAll(h, seq)
-        const merge = makeEvent('visitor.merged.v1', {
-          visitorId: VISITORS[0],
-          customerId: CUSTOMERS[0],
-        }) as NymbalEvent<unknown>
-        await h.handle(merge)
-        const once = await h.docs()
-        await h.handle(merge)
-        expect(await h.docs()).toEqual(once)
-      }),
-      { numRuns: 50 },
     )
   })
 

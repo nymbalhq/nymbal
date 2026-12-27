@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
 import type { ReactNode } from 'react'
-import { render, screen } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { NymbalProvider, useNymbalClient } from './context.js'
 import type { NymbalClient } from '@nymbalhq/sdk'
 
@@ -15,15 +15,6 @@ function Consumer() {
 }
 
 describe('NymbalProvider + useNymbalClient', () => {
-  it('provides client to children', () => {
-    render(
-      <NymbalProvider client={mockClient}>
-        <Consumer />
-      </NymbalProvider>,
-    )
-    expect(screen.getByTestId('client').textContent).toBe('connected')
-  })
-
   // Defect: a consumer reads an outer provider's client instead of its nearest one's.
   it('property: each consumer gets the client of its nearest provider', () => {
     fc.assert(

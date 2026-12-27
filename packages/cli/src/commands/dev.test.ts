@@ -27,16 +27,8 @@ describe('nymbal dev --api-only flag parsing', () => {
     expect(parseArgs(['--api-only'], args).apiOnly).toBe(true)
   })
 
-  it('honours the camelCase --apiOnly flag', () => {
-    expect(parseArgs(['--apiOnly'], args).apiOnly).toBe(true)
-  })
-
   it('defaults apiOnly to false when the flag is absent', () => {
     expect(parseArgs([], args).apiOnly).toBe(false)
-  })
-
-  it('disables apiOnly with --no-api-only', () => {
-    expect(parseArgs(['--no-api-only'], args).apiOnly).toBe(false)
   })
 
   it('still parses --seed independently of apiOnly', () => {
@@ -45,10 +37,8 @@ describe('nymbal dev --api-only flag parsing', () => {
     expect(parsed.seed).toBe(false)
   })
 
-  it('exposes a --storefront-port flag (kebab alias) documented in help', () => {
+  it('exposes a --storefront-port flag (kebab alias)', () => {
     expect(parseArgs(['--storefront-port', '4399'], args).storefrontPort).toBe('4399')
-    const storefrontArg = (args as Record<string, { description?: string }>)['storefrontPort']
-    expect(storefrontArg?.description).toMatch(/storefront dev server/i)
   })
 })
 

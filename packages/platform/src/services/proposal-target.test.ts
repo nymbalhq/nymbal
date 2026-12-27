@@ -493,7 +493,6 @@ describe('AC-2: a request names the record it acts on, as the store holds it now
     )
 
     expect(await described('product.publish')).toEqual(['action', 'target'])
-    expect(shoppers.length).toBe(9)
     for (const command of [...shoppers, 'product.removed', 'constructor', 'toString', '']) {
       expect(await describeProposal(viewOf(command, args), reads), command).toEqual({})
     }

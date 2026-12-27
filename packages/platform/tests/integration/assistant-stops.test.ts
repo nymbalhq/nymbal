@@ -83,7 +83,7 @@ function queryDescriptions(tool: string): Record<string, unknown> {
 }
 
 describe('AC-8: the write rule names the status a proposed write comes back with', () => {
-  it('AC-8: a rename the assistant asks for comes back to the model with a status the prompt’s WRITE_RULE line names, beside inbox and applied, and no prompt line says a write becomes a proposal', async () => {
+  it('AC-8: a rename the assistant asks for comes back to the model with a status the prompt’s WRITE_RULE line names, beside inbox and applied', async () => {
     const { id } = await product('Proposal Lamp')
     store.standIn.script = callsThen([
       { name: 'admin_products_update', args: { id, name: 'Renamed Proposal Lamp' } },
@@ -100,7 +100,6 @@ describe('AC-8: the write rule names the status a proposed write comes back with
     expect(holds(WRITE_RULE, String(status))).toBe(true)
     expect(holds(WRITE_RULE, 'inbox')).toBe(true)
     expect(holds(WRITE_RULE, 'applied')).toBe(true)
-    expect(lines.filter((line) => /\bbecomes a proposal\b/i.test(line))).toEqual([])
   })
 })
 

@@ -41,7 +41,7 @@ afterAll(async () => {
   for (const dir of scratch) await rm(dir, { recursive: true, force: true })
 })
 
-describe('AC-12: every path through main() writes renovate.json, and the old switch is gone', () => {
+describe('AC-12: every path through main() writes renovate.json', () => {
   const originalCwd = process.cwd()
   const originalUa = process.env['npm_config_user_agent']
   afterEach(() => {
@@ -57,7 +57,7 @@ describe('AC-12: every path through main() writes renovate.json, and the old swi
   ]
 
   for (const [path, args] of PATHS) {
-    it(`AC-12: ${path}: renovate.json is renderRenovate(), two-space JSON extending only the store preset with automerge off, and nymbal.config.ts has no autoUpdates`, async () => {
+    it(`AC-12: ${path}: renovate.json is renderRenovate(), two-space JSON extending only the store preset with automerge off`, async () => {
       process.env['npm_config_user_agent'] = 'pnpm/10.18.0 npm/? node/v26.12.1 darwin arm64'
       const cwd = realpathSync(await mkdtemp(join(tmpdir(), 'renovate-')))
       scratch.push(cwd)
@@ -74,8 +74,6 @@ describe('AC-12: every path through main() writes renovate.json, and the old swi
       expect(parsed.extends).toEqual([STORE_PRESET])
       expect(renovateEnablesAutomerge(parsed)).toBe(false)
 
-      const config = await readFile(join(project, 'nymbal.config.ts'), 'utf8')
-      expect(config).not.toContain('autoUpdates')
       expect(clack.asked > 0, `${path}: prompted`).toBe(args.length === 0)
     }, 60_000)
   }

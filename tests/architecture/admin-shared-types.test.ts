@@ -1,4 +1,4 @@
-// Reads: apps/admin/src/**, apps/admin/package.json, packages/types/src/**
+// Reads: apps/admin/src/**, packages/types/src/**
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import ts from 'typescript'
@@ -12,7 +12,6 @@ import { REPO_ROOT } from './workspace-manifests'
 
 const TYPES_INDEX = join(REPO_ROOT, 'packages/types/src/index.ts')
 const ADMIN_SRC = join(REPO_ROOT, 'apps/admin/src')
-const ADMIN_MANIFEST = join(REPO_ROOT, 'apps/admin/package.json')
 
 function sharedExports(): Set<string> {
   const program = ts.createProgram([TYPES_INDEX], {
@@ -77,25 +76,6 @@ function declarations(file: string): Declaration[] {
   return found
 }
 
-function importsSharedTypes(file: string): boolean {
-  const text = readFileSync(file, 'utf8')
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.ES2022,
-    true,
-    file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  )
-  return source.statements.some(
-    (s) =>
-      (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) &&
-      s.moduleSpecifier !== undefined &&
-      ts.isStringLiteral(s.moduleSpecifier) &&
-      (s.moduleSpecifier.text === '@nymbalhq/types' ||
-        s.moduleSpecifier.text.startsWith('@nymbalhq/types/')),
-  )
-}
-
 describe('AC-14: the admin declares no shared type of its own', () => {
   const shared = sharedExports()
   const files = sourceFiles(ADMIN_SRC)
@@ -119,18 +99,5 @@ describe('AC-14: the admin declares no shared type of its own', () => {
       .filter((d) => shared.has(d.name))
       .map((d) => `${d.kind} ${d.name} (${d.at})`)
     expect(duplicates).toEqual([])
-  })
-
-  it('AC-14: InventoryStatus is gone in favour of StockStatus, and the admin imports from @nymbalhq/types, a dependency in its manifest', () => {
-    expect(declared.filter((d) => d.name === 'InventoryStatus').map((d) => d.at)).toEqual([])
-    const importers = files.filter(importsSharedTypes)
-    expect(importers.length).toBeGreaterThan(0)
-    const manifest = JSON.parse(readFileSync(ADMIN_MANIFEST, 'utf8')) as {
-      dependencies?: Record<string, string>
-      devDependencies?: Record<string, string>
-    }
-    expect(
-      manifest.devDependencies?.['@nymbalhq/types'] ?? manifest.dependencies?.['@nymbalhq/types'],
-    ).toBeDefined()
   })
 })

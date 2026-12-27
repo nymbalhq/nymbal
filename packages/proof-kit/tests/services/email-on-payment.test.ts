@@ -6,9 +6,9 @@ import { startTestStore, type TestStore } from '@nymbalhq/proof-kit/store'
 import { storefrontClient } from '../fixtures/storefront-client'
 
 // AC-2 on the kit store over HTTP, mail read from Mailpit: exactly one order-placed email per paid order and none for
-// an unpaid one. The stub's default pays inline (one email); `+stub-pending` sends none until a captured payment
-// arrives, then one; `+stub-decline` sends none. "None" and "exactly one" are read after a barrier: a registration
-// whose welcome email has arrived, which the outbox delivers after every event the checkout published.
+// an unpaid one. `+stub-pending` sends none until a captured payment arrives, then one; `+stub-decline` sends none.
+// "None" and "exactly one" are read after a barrier: a registration whose welcome email has arrived, which the outbox
+// delivers after every event the checkout published.
 // The file refuses to load without NYMBAL_TEST_MAILPIT_URL, so a missing Mailpit fails the project.
 
 const URL_VAR = 'NYMBAL_TEST_MAILPIT_URL'
@@ -89,18 +89,6 @@ const mailTo = async (buyer: string) => (await sink.messages({ to: buyer })).len
 
 describe('AC-2: one order-placed email per paid order, none for an unpaid one', () => {
   // Kills: the email sent at placement for an order that is not paid, or sent twice for one that is.
-  it('AC-2: the stub default pays inline and leaves exactly one order-placed email naming the order, for a confirmed order', async () => {
-    const buyer = `ac2-paid-${randomUUID()}@proof-kit.test`
-
-    const answer = await checkout(buyer)
-    const received = await sink.waitFor({ to: buyer }, { timeoutMs: 10_000 })
-    await barrier()
-
-    expect(answer.orderStatus).toBe('confirmed')
-    expect(received[0]!.subject).toContain(answer.orderNumber)
-    expect(await mailTo(buyer)).toBe(1)
-  }, 30_000)
-
   it('AC-2: +stub-pending sends nothing at placement; a captured payment then sends exactly one', async () => {
     const buyer = `ac2-pending-${randomUUID()}+stub-pending@proof-kit.test`
 

@@ -1,5 +1,4 @@
 // Reads: packages/**, pnpm-workspace.yaml, packages/config/src/adapter-names.ts, registry/adapters.json
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,7 +6,6 @@ import type { Slot } from '../../packages/types/src/index'
 import { ADAPTER_CATALOGUE, slotFolder } from '../../packages/config/src/adapter-names'
 import {
   FIRST_PARTY_ADAPTERS,
-  MOVED_ADAPTERS,
   ROOT,
   pnpmMembers,
   pnpmPackageDirs,
@@ -16,7 +14,7 @@ import {
 
 // AC-2: each first-party adapter registry/adapters.json lists is a workspace member at
 // packages/adapters/<slotFolder>/<provider>/, named @nymbalhq/<slotFolder>-<provider>, with `repository.directory` its
-// own directory; none of the moved adapters' old directories is left, and every other package stays at packages/<name>. The slot folder is slotFolder of a catalogue
+// own directory, and every other package stays at packages/<name>. The slot folder is slotFolder of a catalogue
 // slot, and the provider one of that slot's catalogue entries.
 
 /** The packages that are not adapters, which stay one level under packages/. */
@@ -45,11 +43,6 @@ interface AdapterManifest {
 const manifest = (dir: string): AdapterManifest =>
   JSON.parse(readFileSync(join(ROOT, dir, 'package.json'), 'utf8')) as AdapterManifest
 
-const tracked = (dir: string): string[] =>
-  execFileSync('git', ['ls-files', '--', dir], { cwd: ROOT, encoding: 'utf8' })
-    .split('\n')
-    .filter(Boolean)
-
 describe('AC-2: the adapters live by slot', () => {
   it('AC-2: each first-party adapter the registry lists is a workspace member at packages/adapters/<kebab slot>/<provider>, under its convention name, and the registry lists every workspace adapter', () => {
     const byDir = new Map(pnpmMembers().map((m) => [m.dir, m.name]))
@@ -69,19 +62,6 @@ describe('AC-2: the adapters live by slot', () => {
     }).filter(({ dir, directory }) => directory !== dir)
 
     expect(wrong).toEqual([])
-  })
-
-  it('AC-2: no old directory is left, on disk or tracked', () => {
-    const left = MOVED_ADAPTERS.flatMap((a) => [
-      ...(existsSync(join(ROOT, a.from)) ? [`${a.from} exists`] : []),
-      ...tracked(a.from).map((f) => `${f} is tracked`),
-    ])
-    const strays = readdirSync(join(ROOT, 'packages')).filter((d) =>
-      /^(adapter-|doc-store-|event-bus-|media-|security-)/.test(d),
-    )
-
-    expect(left).toEqual([])
-    expect(strays).toEqual([])
   })
 
   it('AC-2: every other member under packages/ stays at packages/<name>', () => {

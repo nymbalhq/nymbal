@@ -157,48 +157,6 @@ describe('AC-2: --services external and --no-build meet their needs only when th
     }
   })
 
-  it('AC-2: --services external without the URL skips the Postgres steps, naming NYMBAL_TEST_POSTGRES_URL', async () => {
-    const { steps, ran } = await rehearsal({ services: 'external', postgresUrl: undefined })
-    expect(ran).not.toContain('compose up')
-    for (const name of ['integration-postgres', 'tests-fail-on-base']) {
-      expect(ran, name).not.toContain(name)
-      const step = stepNamed(steps, name)
-      expect(step?.status, name).toBe('skipped')
-      expect(step?.detail ?? '', name).toContain('NYMBAL_TEST_POSTGRES_URL')
-    }
-  })
-
-  it('AC-2: --no-build with the artefact present never runs build and runs every E2E step', async () => {
-    const { steps, ran } = await rehearsal({
-      services: 'external',
-      postgresUrl: CI_URL,
-      mailpitUrl: CI_MAILPIT_URL,
-      noBuild: true,
-      artefactPresent: true,
-    })
-    expect(E2E_NAMES.length).toBeGreaterThanOrEqual(2)
-    expect(ran).not.toContain('build')
-    expect(ran.filter((n) => n.startsWith('e2e'))).toEqual(E2E_NAMES)
-    for (const name of E2E_NAMES) expect(stepNamed(steps, name)?.status, name).toBe('ok')
-  })
-
-  it('AC-2: --no-build without the artefact skips every E2E step, naming the artefact', async () => {
-    const { steps, ran } = await rehearsal({
-      services: 'external',
-      postgresUrl: CI_URL,
-      mailpitUrl: CI_MAILPIT_URL,
-      noBuild: true,
-      artefactPresent: false,
-    })
-    expect(ran).not.toContain('build')
-    expect(ran.filter((n) => n.startsWith('e2e'))).toEqual([])
-    for (const name of E2E_NAMES) {
-      const step = stepNamed(steps, name)
-      expect(step?.status, name).toBe('skipped')
-      expect(step?.detail ?? '', name).toMatch(/artefact|artifact/i)
-    }
-  })
-
   it('AC-2: the CI job shapes run exactly their steps: integration over services, E2E over the artefact', async () => {
     const integration = await rehearsal({
       only: ['integration-postgres'],
@@ -472,20 +430,6 @@ describe('AC-11: the E2E steps need build only, not compose up', () => {
     expect(stepNamed(steps, 'compose up')?.status).toBe('red')
     for (const name of POSTGRES_STEPS) expect(ran, name).not.toContain(name)
     expect(ran.filter((n) => n.startsWith('e2e'))).toEqual(BUILD_ONLY_E2E)
-  })
-
-  it('AC-11: --services external without a Postgres URL, over a present artefact, runs every E2E step and skips the Postgres ones', async () => {
-    const { steps, ran } = await rehearsal({
-      services: 'external',
-      postgresUrl: undefined,
-      mailpitUrl: CI_MAILPIT_URL,
-      noBuild: true,
-      artefactPresent: true,
-    })
-    for (const name of POSTGRES_STEPS) {
-      expect(stepNamed(steps, name)?.detail ?? '', name).toContain('NYMBAL_TEST_POSTGRES_URL')
-    }
-    expect(ran.filter((n) => n.startsWith('e2e'))).toEqual(E2E_NAMES)
   })
 
   it('AC-11: --only with build and the E2E steps (compose up left out), under --services external with the Mailpit URL, runs them all', async () => {

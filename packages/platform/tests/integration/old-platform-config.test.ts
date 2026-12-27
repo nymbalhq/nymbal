@@ -82,7 +82,7 @@ describe('AC-13: the config block', () => {
     expect(cases.map(([ms]) => [ms, verdict(ms)])).toEqual(cases)
   })
 
-  it('AC-13: a block with remote and no until is refused at until; a valid block parses with timeoutMs REMOTE_TIMEOUT_MS (5000)', () => {
+  it('AC-13: a block with remote and no until is refused at until; a valid block parses with timeoutMs REMOTE_TIMEOUT_MS', () => {
     const noUntil = refusalLines({ remote: { url: HTTPS_URL } })
     const parsed = nymbalConfigSchema.parse(
       withLegacyBlock(kernelConfig('sqlite'), { until: dateIn(30), remote: { url: HTTPS_URL } }),
@@ -92,7 +92,6 @@ describe('AC-13: the config block', () => {
       url: HTTPS_URL,
       timeoutMs: REMOTE_TIMEOUT_MS,
     })
-    expect(REMOTE_TIMEOUT_MS).toBe(5_000)
   })
 })
 

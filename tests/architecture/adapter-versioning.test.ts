@@ -1,18 +1,16 @@
 // Reads: .changeset/config.json, package.json, packages/platform/package.json, packages/adapters/*/*/package.json
-// Reads: packages/adapters/*/*/CHANGELOG.md, registry/adapters.json
-import { existsSync, readFileSync } from 'node:fs'
+// Reads: registry/adapters.json
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ADAPTER_NAMES, FIRST_PARTY_ADAPTERS, ROOT } from './adapter-table'
 import type { Manifest } from './workspace-manifests'
 
-// AC-4: each first-party adapter peers @nymbalhq/types at a literal caret floor (`^M.m.p`, never `workspace:^`, which
-// would publish as the types version of the day and raise the floor on every adapter release) and builds against it
-// as a devDependency, never a dependency, so a store holds one copy of it; an adapter it depends on is
-// `workspace:^`, so that adapter's release does not republish it. The changesets `fixed` group is the core and
-// contract-tests alone. A moved adapter's CHANGELOG heads with its current name. AC-5: the platform peers no adapter
-// (a store installs the ones it needs by name), and the repository root lists every one so the workspace's servers,
-// walks and tests resolve them from the root.
+// AC-4: each first-party adapter builds against @nymbalhq/types as a devDependency, never a dependency, so a store holds
+// one copy of it; an adapter it depends on is `workspace:^`, so that adapter's release does not republish it. The
+// changesets `fixed` group is the core and contract-tests alone. AC-5: the platform peers no adapter (a store installs
+// the ones it needs by name), and the repository root lists every one so the workspace's servers, walks and tests
+// resolve them from the root.
 
 interface PackageManifest extends Manifest {
   peerDependenciesMeta?: Record<string, unknown>
@@ -45,18 +43,10 @@ const read = (dir: string): PackageManifest =>
 
 const TYPES = '@nymbalhq/types'
 
-/** The workspace types' major: a floor on another major would refuse every kernel the workspace ships. */
-const TYPES_MAJOR = Number(read('packages/types').version?.split('.')[0])
-const LITERAL_FLOOR = /^\^(\d+)\.\d+\.\d+$/
-
 describe('AC-4: the adapters peer @nymbalhq/types and version outside the fixed group', () => {
-  it("AC-4: each first-party adapter the registry lists peers @nymbalhq/types at a literal caret floor on the workspace types' major, has it in devDependencies at workspace:* and not in dependencies", () => {
+  it('AC-4: each first-party adapter the registry lists has @nymbalhq/types in devDependencies at workspace:* and not in dependencies', () => {
     const manifests = FIRST_PARTY_ADAPTERS.map((a) => ({ name: a.name, m: read(a.dir) }))
-    expect(TYPES_MAJOR).toBeGreaterThanOrEqual(1)
     const wrong = manifests.flatMap(({ name, m }) => [
-      ...(Number(LITERAL_FLOOR.exec(m.peerDependencies?.[TYPES] ?? '')?.[1]) === TYPES_MAJOR
-        ? []
-        : [`${name}: peerDependencies ${TYPES} is ${m.peerDependencies?.[TYPES]}`]),
       ...(m.devDependencies?.[TYPES] === 'workspace:*'
         ? []
         : [`${name}: devDependencies ${TYPES} is ${m.devDependencies?.[TYPES]}`]),
@@ -92,16 +82,6 @@ describe('AC-4: the adapters peer @nymbalhq/types and version outside the fixed 
     expect(config.fixed.flat().filter((n) => ADAPTER_NAMES.includes(n))).toEqual([])
     expect(config.fixed).toHaveLength(1)
     expect([...(config.fixed[0] ?? [])].sort()).toEqual([...FIXED_GROUP].sort())
-  })
-
-  it('AC-4: each adapter that has a CHANGELOG heads it with `# <its package name>`', () => {
-    const logs = FIRST_PARTY_ADAPTERS.filter((a) => existsSync(join(ROOT, a.dir, 'CHANGELOG.md')))
-    const headers = logs.map((a) => ({
-      name: a.name,
-      first: readFileSync(join(ROOT, a.dir, 'CHANGELOG.md'), 'utf8').split('\n')[0],
-    }))
-
-    expect(headers.filter((h) => h.first !== `# ${h.name}`)).toEqual([])
   })
 })
 

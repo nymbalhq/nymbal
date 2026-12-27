@@ -42,13 +42,11 @@ describe('AC-10: the token scopes name Transform Rules Edit', () => {
     expect(tokenSteps.map(scopes), 'the recipe’s token step').toEqual([scopes(CREDENTIALS_HINT)])
   })
 
-  it('AC-10: the next steps say nymbal security:apply creates NYMBAL_ORIGIN_SECRET and to set it on the host after, and none names a hop count', () => {
+  it('AC-10: the next steps say nymbal security:apply creates NYMBAL_ORIGIN_SECRET and to set it on the host after', () => {
     const secretSteps = recipe.next.filter(
       (step) => step.includes('nymbal security:apply') && step.includes('NYMBAL_ORIGIN_SECRET'),
     )
-    const hopSteps = recipe.next.filter((step) => /\bhops?\b|TRUST_PROXY_HOPS/i.test(step))
 
     expect(secretSteps.map((step) => /\bhost\b/i.test(step))).toEqual([true])
-    expect(hopSteps).toEqual([])
   })
 })

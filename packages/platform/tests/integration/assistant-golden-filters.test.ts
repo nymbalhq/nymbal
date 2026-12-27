@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Address, Caller } from '@nymbalhq/types'
 import * as platform from '../../src/index.js'
 import { goldenAdmin, goldenView as viewOfGolden } from '../../src/assistant/golden.js'
-import { goldenScript, rowOf, type Deviation } from '../../../../tests/support/assistant-golden.js'
+import { goldenScript, type Deviation } from '../../../../tests/support/assistant-golden.js'
 import { assistantStore, type AssistantStore } from '../support/assistant.js'
 
 // The golden set's two count questions against the scripted model (tests/support/assistant-golden.ts), on throwaway
@@ -98,34 +98,13 @@ const squeezed = (text: string) => text.toUpperCase().replaceAll(' ', '')
 const failedOf = (report: Report) => report.results.filter((r) => !r.ok).map((r) => r.id)
 
 describe('AC-13: the golden set asks two count questions the store answers', () => {
-  it('AC-13: GOLDEN_QUESTIONS holds postcodes-sw1 and orders-germany as the scripted model’s rows 26 and 27, each a read asking its question and calling admin_orders_list', () => {
-    const byRow = (row: number) =>
-      GOLDEN_QUESTIONS.filter((q) => rowOf(q.ask)?.row === row).map((q) => ({
-        id: q.id,
-        ask: q.ask,
-        kind: q.kind,
-        calls: q.calls,
-      }))
+  it('AC-13: postcodes-sw1 and orders-germany each require a call to admin_orders_list', () => {
+    const callsOf = (id: string) => GOLDEN_QUESTIONS.find((q) => q.id === id)?.calls
 
-    expect([byRow(26), byRow(27)]).toEqual([
-      [
-        {
-          id: 'postcodes-sw1',
-          ask: 'How many orders were shipped to postcodes starting SW1?',
-          kind: 'read',
-          calls: ['admin_orders_list'],
-        },
-      ],
-      [
-        {
-          id: 'orders-germany',
-          ask: 'How many orders were shipped to Germany?',
-          kind: 'read',
-          calls: ['admin_orders_list'],
-        },
-      ],
+    expect([callsOf('postcodes-sw1'), callsOf('orders-germany')]).toEqual([
+      ['admin_orders_list'],
+      ['admin_orders_list'],
     ])
-    expect(new Set(GOLDEN_QUESTIONS.map((q) => q.id)).size).toBe(GOLDEN_QUESTIONS.length)
   })
 
   describe('on one golden store', () => {

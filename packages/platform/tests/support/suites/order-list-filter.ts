@@ -13,7 +13,6 @@ import { serveKernel, type ServedKernel } from '../http.js'
 import { address, type Kernel } from '../kernel.js'
 import { insertOrders, type OrderSpec } from '../listed-orders.js'
 import { openRaw, type RawReader } from '../raw.js'
-import { routeSchemas } from '../../../src/routes/schemas.js'
 
 // The admin order list's filters run in the store's own query, on one dialect.
 // - AC-1: property, the repository's `list` and `count` against a reference built in the test from the orders it
@@ -657,16 +656,6 @@ export function orderListFilterSuite(
           leaked: [],
         })),
       )
-    })
-
-    // Defect: the assistant tool keeps describing a filter that no longer exists, or no way to find a refunded order.
-    it(`AC-11: the admin order list tool’s description names the payment filter and its four values beside the status filter (${dialect})`, () => {
-      const route = routeSchemas['GET /api/admin/orders']!
-      const query = route.query as unknown as { shape: Record<string, { description?: string }> }
-      const paymentDescription = query.shape['payment']?.description ?? ''
-      const text = `${route.description} ${paymentDescription} ${query.shape['status']?.description ?? ''}`
-      expect(PAYMENTS.filter((p) => !names(paymentDescription, p))).toEqual([])
-      expect(['payment', 'status'].filter((f) => !names(text, f))).toEqual([])
     })
   })
 }

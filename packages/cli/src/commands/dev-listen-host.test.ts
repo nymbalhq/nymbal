@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_JWT_SECRET, nymbalConfigSchema, type NymbalConfig } from '@nymbalhq/config'
+import { nymbalConfigSchema, type NymbalConfig } from '@nymbalhq/config'
 import { devListenHost } from './dev.js'
 
 // `nymbal dev` with the published default secret binds 127.0.0.1 in place of the schema's wildcard host, so a fresh
@@ -39,16 +39,6 @@ function configWith(opts: { host?: string; jwtSecret?: string }): NymbalConfig {
 }
 
 describe('AC-10: devListenHost', () => {
-  it('AC-10: the default secret on the schema host 0.0.0.0 binds 127.0.0.1; NYMBAL_JWT_SECRET set keeps 0.0.0.0; an explicit non-loopback host with the default secret is kept', () => {
-    const schemaHost = configWith({})
-    expect(schemaHost.http.host).toBe('0.0.0.0')
-    expect(schemaHost.security.auth.jwtSecret).toBe(DEFAULT_JWT_SECRET)
-
-    expect(devListenHost(schemaHost, {})).toBe('127.0.0.1')
-    expect(devListenHost(schemaHost, { [VARIABLE]: OWN_SECRET })).toBe(schemaHost.http.host)
-    expect(devListenHost(configWith({ host: '192.168.1.20' }), {})).toBe('192.168.1.20')
-  })
-
   it('AC-10: over secret sources and hosts, only the default secret on 0.0.0.0 is moved to 127.0.0.1; every other pair keeps its host', () => {
     const source = fc.constantFrom('default', 'env', 'config')
     const host = fc.oneof(

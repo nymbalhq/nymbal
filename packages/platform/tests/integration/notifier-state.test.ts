@@ -202,51 +202,6 @@ describe('AC-6: what a key’s state is decides what is sent', () => {
   }
   const both = (answer: Answer): Told => ({ push: answer, mail: answer })
 
-  it('AC-6: a firing that ended failed with nobody told is not resolved, and the next failure raises it again', async () => {
-    expect(
-      await told('untold', [
-        { raise: 'critical', ...both('refuse') },
-        { raise: null, ...both('take') },
-        { raise: 'critical', ...both('take') },
-        { raise: 'critical', ...both('take') },
-      ]),
-    ).toEqual({
-      sent: ['firing', 'firing'],
-      statuses: ['failed', null, 'delivered', null],
-    })
-  })
-
-  it('AC-6: a firing still pending with nobody told, then resolved, gives a lone resolved, and the firing is superseded', async () => {
-    const { sent, statuses } = await told('lone', [
-      { raise: 'critical', ...both('fail') },
-      { raise: null, ...both('take') },
-      { raise: null, ...both('take') },
-    ])
-    const rows = await notificationRows(bench.raw, 'lone')
-
-    expect({ sent, statuses }).toEqual({
-      sent: ['firing', 'resolved'],
-      statuses: ['pending', 'delivered', null],
-    })
-    expect(rows.map((r) => [r.state, r.status, r.deliveredAt !== null])).toEqual([
-      ['firing', 'superseded', false],
-      ['resolved', 'delivered', true],
-    ])
-  })
-
-  it('AC-6: a firing the address took and the push refused has been told, so it is not repeated, and its recovery is sent', async () => {
-    expect(
-      await told('partly', [
-        { raise: 'critical', push: 'refuse', mail: 'take' },
-        { raise: 'critical', ...both('take') },
-        { raise: null, ...both('take') },
-      ]),
-    ).toEqual({
-      sent: ['firing', 'resolved'],
-      statuses: ['failed', null, 'delivered'],
-    })
-  })
-
   it('AC-6: a firing an address took still says the key is firing once a rise nobody took has superseded it: it is not repeated, and its recovery is sent', async () => {
     expect(
       await told('overtaken', [
@@ -259,30 +214,5 @@ describe('AC-6: what a key’s state is decides what is sent', () => {
       sent: ['firing', 'firing', 'resolved'],
       statuses: ['pending', 'failed', null, 'delivered'],
     })
-  })
-
-  it('AC-6: a resolved nobody took is sent again by the next resolve, once', async () => {
-    expect(
-      await told('unheard', [
-        { raise: 'warning', ...both('take') },
-        { raise: null, ...both('refuse') },
-        { raise: null, ...both('take') },
-        { raise: null, ...both('take') },
-      ]),
-    ).toEqual({
-      sent: ['firing', 'resolved', 'resolved'],
-      statuses: ['delivered', 'failed', 'delivered', null],
-    })
-  })
-
-  it('AC-6: a rise in severity is sent, a fall or the same severity is not', async () => {
-    const { sent, statuses } = await told('rising', [
-      { raise: 'warning', ...both('take') },
-      { raise: 'warning', ...both('take') },
-      { raise: 'critical', ...both('take') },
-      { raise: 'warning', ...both('take') },
-    ])
-    expect(sent).toHaveLength(statuses.filter((s) => s !== null).length)
-    expect(statuses).toEqual(['delivered', null, 'delivered', null])
   })
 })

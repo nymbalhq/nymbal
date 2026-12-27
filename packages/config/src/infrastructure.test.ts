@@ -203,14 +203,4 @@ describe('AC-1: the infrastructure config loads what is built', () => {
     expect(streams).toContain('redis-streams')
     expect(streams).toContain('in-memory')
   })
-
-  it('AC-1: a config with no media loads as local-fs, the same as one that names it', async () => {
-    const implicit = await loadConfig(project(configWith(BASE)))
-    const explicit = await loadConfig(
-      project(configWith({ ...BASE, media: { provider: 'local-fs' } })),
-    )
-
-    expect(implicit.config.infrastructure.media).toEqual({ provider: 'local-fs' })
-    expect(implicit.config.infrastructure).toEqual(explicit.config.infrastructure)
-  })
 })

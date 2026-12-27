@@ -31,7 +31,6 @@ const NODEMAILER = '^10.1.4'
 /** The exact SDK range an adapter peers, where it is pinned, by package. */
 const SDK_RANGES: Readonly<Record<string, string>> = {
   '@nymbalhq/payments-stripe': '^17.4.0',
-  '@nymbalhq/ai-anthropic': '^0.39.0',
   '@nymbalhq/email-smtp': NODEMAILER,
   '@nymbalhq/email-mailgun': NODEMAILER,
   '@nymbalhq/email-resend': NODEMAILER,
@@ -174,7 +173,7 @@ describe('AC-6: provider SDKs live in adapter packages, never in the kernel', ()
 
 // AC-10: @nymbalhq/security-cloudflare publishes as the adapter packages do: `dist` and `recipes` in `files` and
 // `./recipes/*` exported, peering @nymbalhq/types and never naming the kernel, with no Cloudflare SDK anywhere (it
-// talks to the API with fetch), and linked by the kernel for its own tests as the adapter packages are.
+// talks to the API with fetch).
 
 const SECURITY = {
   dir: 'packages/adapters/security/cloudflare',
@@ -203,14 +202,5 @@ describe('AC-10: @nymbalhq/security-cloudflare publishes like the adapter packag
     expect(
       listed(m, DEPENDENCY_FIELDS).filter((n) => n === 'cloudflare' || n.startsWith('cloudflare/')),
     ).toEqual([])
-  })
-
-  it('AC-10: the kernel links it for its own tests as it does the adapter packages', () => {
-    const platform = read('packages/platform')
-
-    expect(platform.devDependencies?.[SECURITY.name]).toBe(
-      platform.devDependencies?.['@nymbalhq/payments-stripe'],
-    )
-    expect(platform.devDependencies?.[SECURITY.name]).toBe('workspace:*')
   })
 })

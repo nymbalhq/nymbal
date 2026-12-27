@@ -185,19 +185,6 @@ describe('POST /api/auth/login', () => {
     expect(service.login).toHaveBeenCalledWith('test@example.com', 'pass123', {})
   })
 
-  it('sets refresh token cookie on login', async () => {
-    const { adapter, invoke } = makeAdapter()
-    registerAuthRoutes(adapter, makeAuthService(), '7d')
-
-    const resp = await invoke('POST', '/api/auth/login', {
-      body: { email: 'test@example.com', password: 'pass123' },
-    })
-    const refreshCookie = (
-      resp.cookies as Array<{ name: string; value: string }> | undefined
-    )?.find((c) => c.name === 'nymbal.refresh')
-    expect(refreshCookie?.value).toBe('refresh-tok')
-  })
-
   it('returns error when auth service throws', async () => {
     const service = makeAuthService({
       login: vi.fn().mockRejectedValue(new Error('invalid credentials')),

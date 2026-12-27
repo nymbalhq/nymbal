@@ -236,6 +236,8 @@ describe('WooCommerce importer integration', () => {
     expect(Object.keys(state.wcToNymbalCategory)).toEqual(expect.arrayContaining(['10', '11']))
     // Both IDs should be distinct
     expect(state.wcToNymbalCategory['10']).not.toBe(state.wcToNymbalCategory['11'])
+    const child = await env.services.category.getById(state.wcToNymbalCategory['11'])
+    expect(child.parentId).toBe(state.wcToNymbalCategory['10'])
   })
 
   it('creates customers with requiresPasswordReset=true', async () => {
@@ -291,33 +293,6 @@ describe('WooCommerce importer integration', () => {
       env.repos.order.findByOrderNumber(tx, 'WC-1000'),
     )
     expect(order?.status).toBe('delivered')
-  })
-
-  it('resumes from state file without re-importing', async () => {
-    const env = await buildTestEnv()
-    const statePath = join(tmpDir, '.nymbal-migration.json')
-    const importOpts = opts({ entities: ['categories', 'products'], statePath })
-
-    const r1 = await runWooCommerceImport(importOpts, {
-      services: env.services,
-      repos: env.repos,
-      adapters: env.adapters,
-      media: localMedia(),
-      lookup: offlineLookup,
-    })
-    expect(r1.imported.products).toBe(2)
-
-    const r2 = await runWooCommerceImport(
-      { ...importOpts, fresh: false },
-      {
-        services: env.services,
-        repos: env.repos,
-        adapters: env.adapters,
-        media: localMedia(),
-        lookup: offlineLookup,
-      },
-    )
-    expect(r2.imported.products).toBe(2)
   })
 
   it('skips AI enrichment when ai=false', async () => {

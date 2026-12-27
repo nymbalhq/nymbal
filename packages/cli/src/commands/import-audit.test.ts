@@ -10,7 +10,8 @@ import {
 } from '../../../../tests/support/woocommerce-server.js'
 
 // AC-3: a `nymbal import` run is audited as `import:woocommerce`, against the WooCommerce fixture server on a fresh
-// SQLite project. Needs `pnpm build`.
+// SQLite project. AC-4: every event the same run publishes carries one id, `import:woocommerce:<uuidv7>`. Needs
+// `pnpm build`.
 
 const require = createRequire(join(REPO_ROOT, 'packages', 'platform', 'package.json'))
 const BetterSqlite3 = require('better-sqlite3') as new (
@@ -20,6 +21,9 @@ const BetterSqlite3 = require('better-sqlite3') as new (
   prepare(sql: string): { all(): unknown[] }
   close(): void
 }
+
+const IMPORT_ID =
+  /^import:woocommerce:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 let woo: WooCommerceServer
 const dirs: string[] = []
@@ -76,7 +80,7 @@ function read<T>(dbPath: string, sql: string): T[] {
 }
 
 describe('AC-3: an import run is attributed to import:woocommerce', () => {
-  it('AC-3: every audit entry a `nymbal import` run writes is by import:woocommerce, applied, and their subjects name every product it created', async () => {
+  it('AC-3: every audit entry a `nymbal import` run writes is by import:woocommerce, applied, and their subjects name every product it created, and every event shares one import:woocommerce:<uuidv7>', async () => {
     const dir = project()
     const dbPath = join(dir, 'nymbal.db')
     const env = cliEnv({ NYMBAL_SQLITE_PATH: dbPath })
@@ -121,5 +125,23 @@ describe('AC-3: an import run is attributed to import:woocommerce', () => {
       entries.map(() => 'import:woocommerce:applied'),
     )
     expect(products.map((p) => p.id).filter((id) => !named.has(id))).toEqual([])
+
+    const rows = read<{ type: string; envelope: string }>(
+      dbPath,
+      'SELECT type, envelope FROM events ORDER BY seq',
+    )
+    const ids = [
+      ...new Set(
+        rows.map((r) => (JSON.parse(r.envelope) as { correlationId: string }).correlationId),
+      ),
+    ]
+    expect(
+      rows.filter((r) => r.type === 'product.created.v1').length,
+      'a product.created per imported product',
+    ).toBeGreaterThanOrEqual(woo.products.length)
+    expect(ids, `distinct correlation ids across the import's ${rows.length} events`).toHaveLength(
+      1,
+    )
+    expect(IMPORT_ID.test(ids[0]!), ids[0]).toBe(true)
   }, 180_000)
 })

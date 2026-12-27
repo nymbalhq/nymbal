@@ -51,7 +51,14 @@ describe('AC-2: replaceAll replaces the whole index', () => {
         expect(fake.settings(config.indexName)).toEqual(settings)
         expect(fake.indexes()).toEqual([config.indexName])
       }),
-      { numRuns: 20 },
+      {
+        numRuns: 8,
+        // Always run: emptying the index, and replacing with an overlapping set as a stream.
+        examples: [
+          [[1, 2], [], false],
+          [[1, 2], [2, 3], true],
+        ],
+      },
     )
   }, 60_000)
 

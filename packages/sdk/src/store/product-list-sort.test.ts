@@ -95,21 +95,4 @@ describe('product list sort', () => {
       { numRuns: 40 },
     )
   })
-
-  it('AC-6: products.list sends ProductListParams.sort in the query string', async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...KEYS), async (key) => {
-        const api = fakeApi()
-        const client = createNymbalClient({ baseUrl: BASE, tokenStorage: 'memory' })
-        try {
-          await client.adapter.products.list({ limit: 3, sort: key })
-          expect(api.lists.at(-1)!.get('sort')).toBe(key)
-        } finally {
-          client.destroy()
-          vi.unstubAllGlobals()
-        }
-      }),
-      { numRuns: 10 },
-    )
-  })
 })

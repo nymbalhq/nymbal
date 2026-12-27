@@ -12,7 +12,7 @@ import { clockAt, lineFor, migrateTarget, openReplica, type Replica } from '../s
 
 // AC-4, the sweepers, on SQLite: each run gets one id, `<origin>:<uuidv7>` (`sweep:cart-abandonment:…`,
 // `sweep:reservations:…`), and the next run another. The sweepers run on a replica (tests/support/replica.ts) on the
-// test's clock. The import half is packages/cli/src/commands/import-correlation.test.ts.
+// test's clock. The import half is packages/cli/src/commands/import-audit.test.ts.
 
 const HOUR_MS = 60 * 60_000
 const ABANDONMENT = originId('sweep:cart-abandonment')

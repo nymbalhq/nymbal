@@ -1,17 +1,17 @@
 // Reads: packages/**, tests/**, apps/**, templates/**, scripts/**
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { namedRunners } from './contract-runner-files'
 import { REPO_ROOT } from './workspace-manifests'
 
-// AC-2: the suites live in @nymbalhq/contract-tests and nowhere else. tests/contracts/suites/ is gone and no file
-// imports from it; every runner (tests/contracts/*.test.ts and <member>/src/contract.test.ts, for each workspace
-// member under packages/ at any depth, that call a run*Contract) imports its suite from the package (where a workspace
-// package cannot depend on it, from the package's own src/index.ts: the same code, no fork); and each runner collects
-// at least as many cases as it did at 45a48d6. The counts are `vitest list` (collection only: no service is reached).
+// AC-2: the suites live in @nymbalhq/contract-tests and nowhere else. Every runner (tests/contracts/*.test.ts and
+// <member>/src/contract.test.ts, for each workspace member under packages/ at any depth, that call a run*Contract)
+// imports its suite from the package (where a workspace package cannot depend on it, from the package's own
+// src/index.ts: the same code, no fork); and each runner collects at least as many cases as it did at 45a48d6. The
+// counts are `vitest list` (collection only: no service is reached).
 // Needs `pnpm build`.
 
 /**
@@ -49,28 +49,6 @@ const PACKAGE = '@nymbalhq/contract-tests'
 /** The package's source entry, for a workspace package that does not depend on it (platform, cli, tests/stores). */
 const PACKAGE_SOURCE = /(^|\/)contract-tests\/src\/index(\.js)?$/
 const RUN_CALL = /\b(run[A-Z]\w*Contract)\s*\(/g
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  '.astro',
-  '.next',
-  '.git',
-  'coverage',
-  'reports',
-])
-
-function sourceFiles(dir: string): string[] {
-  if (!existsSync(dir)) return []
-  const out: string[] = []
-  for (const entry of readdirSync(dir)) {
-    if (SKIP_DIRS.has(entry)) continue
-    const full = join(dir, entry)
-    if (statSync(full).isDirectory()) out.push(...sourceFiles(full))
-    else if (/\.(?:[cm]?[jt]sx?)$/.test(entry)) out.push(full)
-  }
-  return out
-}
-
 /** Every `import { … } from '<specifier>'`: the specifier of each imported binding, by local name. */
 function importedFrom(source: string): Map<string, string> {
   const names = new Map<string, string>()
@@ -91,15 +69,6 @@ function importedFrom(source: string): Map<string, string> {
 }
 
 const rel = (file: string) => relative(REPO_ROOT, file).split('\\').join('/')
-
-/** The module specifiers a file imports or re-exports, statically or dynamically. */
-function specifiers(source: string): string[] {
-  return [
-    ...source.matchAll(/\bfrom\s*['"]([^'"\n]+)['"]/g),
-    ...source.matchAll(/\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g),
-    ...source.matchAll(/^\s*import\s*['"]([^'"\n]+)['"]/gm),
-  ].map((m) => m[1]!)
-}
 
 const scratch = mkdtempSync(join(tmpdir(), 'contracts-runner-counts-'))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
@@ -145,25 +114,6 @@ function collected(byProject: Record<string, string[]>): {
 }
 
 describe('AC-2: the suites live in the package, and every runner runs them', () => {
-  it('AC-2: tests/contracts/suites/ does not exist, and no source file imports from it', () => {
-    const roots = ['packages', 'tests', 'apps', 'templates', 'scripts'].map((d) =>
-      join(REPO_ROOT, d),
-    )
-    const offenders = roots
-      .flatMap(sourceFiles)
-      .filter((file) =>
-        specifiers(readFileSync(file, 'utf8')).some(
-          (spec) =>
-            /(^|\/)contracts\/suites(\/|$)/.test(spec) ||
-            (rel(file).startsWith('tests/contracts/') && /^\.\/suites(\/|$)/.test(spec)),
-        ),
-      )
-      .map(rel)
-
-    expect(existsSync(join(REPO_ROOT, 'tests', 'contracts', 'suites'))).toBe(false)
-    expect(offenders).toEqual([])
-  })
-
   it('AC-2: every runner imports each run*Contract it calls from @nymbalhq/contract-tests (or the package’s own src/index), and every runner of the base still calls one', () => {
     const base = Object.values(BASE_COUNTS).flatMap((files) => Object.keys(files))
     const runners = [...new Set([...namedRunners(), ...base])].sort()
@@ -184,22 +134,27 @@ describe('AC-2: the suites live in the package, and every runner runs them', () 
     expect(misimported).toEqual([])
   })
 
-  it('AC-2: each runner collects at least as many cases as at 45a48d6', () => {
-    const { counts, output } = collected(
-      Object.fromEntries(
-        Object.entries(BASE_COUNTS).map(([project, files]) => [project, Object.keys(files)]),
-      ),
-    )
-    const base = Object.values(BASE_COUNTS).flatMap((files) => Object.entries(files))
-    const lower = base
-      .filter(([file, baseCount]) => (counts.get(file) ?? 0) < baseCount)
-      .map(
-        ([file, baseCount]) => `${file}: ${counts.get(file) ?? 0} cases, ${baseCount} at the base`,
+  it.runIf(process.env['NYMBAL_SLOW_CASES'])(
+    'AC-2: each runner collects at least as many cases as at 45a48d6',
+    () => {
+      const { counts, output } = collected(
+        Object.fromEntries(
+          Object.entries(BASE_COUNTS).map(([project, files]) => [project, Object.keys(files)]),
+        ),
       )
+      const base = Object.values(BASE_COUNTS).flatMap((files) => Object.entries(files))
+      const lower = base
+        .filter(([file, baseCount]) => (counts.get(file) ?? 0) < baseCount)
+        .map(
+          ([file, baseCount]) =>
+            `${file}: ${counts.get(file) ?? 0} cases, ${baseCount} at the base`,
+        )
 
-    expect(lower, output).toEqual([])
-    expect(base.reduce((sum, [file]) => sum + (counts.get(file) ?? 0), 0)).toBeGreaterThanOrEqual(
-      base.reduce((sum, [, baseCount]) => sum + baseCount, 0),
-    )
-  }, 120_000)
+      expect(lower, output).toEqual([])
+      expect(base.reduce((sum, [file]) => sum + (counts.get(file) ?? 0), 0)).toBeGreaterThanOrEqual(
+        base.reduce((sum, [, baseCount]) => sum + baseCount, 0),
+      )
+    },
+    120_000,
+  )
 })

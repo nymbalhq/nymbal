@@ -184,3 +184,34 @@ describe('AC-2: the shards cover the suite exactly once', () => {
     expect([...new Set(run)].sort()).toEqual([...whole].sort())
   })
 })
+
+describe('a sharded push takes the tooling tests its change needs', () => {
+  const READER = 'tests/tooling/changeset-version.test.ts'
+  const sharded = (changed: string[], inputReaders: string[]): string =>
+    testsStep(
+      plan({
+        ...CI_INPUT,
+        harness: 'changed',
+        changed,
+        inputReaders,
+        only: ['tests'],
+        shard: { index: 1, count: 1 },
+      }).steps,
+    )?.command ?? ''
+
+  it('through Vitest, a product change runs only the tooling tests that read it, a harness change runs them all, and both run every other project', async () => {
+    const [product = [], slowReader = [], harness = []] = await resolvedFiles([
+      sharded(['.changeset/a-change.md', 'packages/sdk/src/client.ts'], [READER]),
+      sharded(['packages/sdk/src/client.ts'], ['tests/tooling/new-adapter-scaffold.test.ts']),
+      sharded(['scripts/gate.ts'], [READER]),
+    ])
+    const tooling = (files: string[]): string[] => files.filter((key) => /^tooling/.test(key))
+    const others = (files: string[]): string[] =>
+      files.filter((key) => !/^tooling/.test(key)).sort()
+    expect(tooling(product)).toEqual([`tooling:${READER}`])
+    expect(tooling(slowReader), 'a slow test waits for the nightly').toEqual([])
+    expect(tooling(harness).length).toBeGreaterThan(tooling(product).length)
+    expect(others(product)).toEqual(others(harness))
+    expect(others(slowReader)).toEqual(others(harness))
+  })
+})

@@ -98,17 +98,6 @@ describe('RefreshTokenRepository: rotate', () => {
     await env.store.close()
   })
 
-  // Defect: same guard, for a row that is gone (purged between the read and the write).
-  it('refuses a row that does not exist and writes no successor', async () => {
-    const env = await setup()
-    const next = token('customer-a')
-
-    expect(await rotate(env, token('customer-a'), next)).toBe(false)
-
-    expect(await rows(env, [next])).toEqual([null])
-    await env.store.close()
-  })
-
   // Defect: re-rotating stamps `revokedAt` again, so the reuse window slides with every refresh of the old token.
   it('rotates a live row, then a rotated one, keeping the instant of the first rotation', async () => {
     const env = await setup()

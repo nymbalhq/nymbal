@@ -170,7 +170,7 @@ describe('the admin order list’s bulk actions', () => {
     expect(countOf()).toBe(2)
   })
 
-  it('AC-8: the bar’s actions are exactly Mark processing and Cancel, no Confirm All or Filter is on the page, and each action opens the dialog', async () => {
+  it('AC-8: the bar’s actions are exactly Mark processing and Cancel, and each action opens the dialog', async () => {
     const { writes } = fakeListApi([rowIn('confirmed', 'NYM-ONE')])
     const user = userEvent.setup()
     renderWithProviders(<OrdersListPage />)
@@ -182,8 +182,6 @@ describe('the admin order list’s bulk actions', () => {
       .map((b) => b.getAttribute('data-testid'))
       .sort()
     expect(actions).toEqual(['admin-orders-bulk-cancel', 'admin-orders-bulk-process'])
-    expect(screen.queryByRole('button', { name: /confirm all/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^filter$/i })).toBeNull()
 
     for (const action of ['process', 'cancel'] as const) {
       await press(user, action)

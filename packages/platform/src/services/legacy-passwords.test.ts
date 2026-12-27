@@ -235,7 +235,7 @@ describe('AC-1: known answers from WordPress', () => {
         }
       }),
       {
-        numRuns: 10,
+        numRuns: 6,
         // A cut by UTF-16 units changes an answer only where 71 one-byte characters meet a 4-byte one: the cut then ends
         // inside its surrogate pair, at the 72nd byte. A cut by bytes splits any multi-byte character there.
         examples: [

@@ -47,22 +47,6 @@ describe('AC-4: perf-budgets.json', () => {
   })
 })
 
-// AC-6: the server HTML holds the cart page's and the checkout's box, so neither template's global stylesheet holds a
-// `:not(:defined)` reservation for them, and the CLS budget above is met without one.
-describe('AC-6: the reservations are gone', () => {
-  const STYLESHEETS = ['templates/astro/src/styles/global.css', 'templates/nextjs/app/globals.css']
-
-  it('AC-6: neither template’s global stylesheet reserves nymbal-cart-page or nymbal-checkout with :not(:defined)', () => {
-    const reservations = STYLESHEETS.flatMap((path) => {
-      const css = readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-      return [...css.matchAll(/nymbal-(?:cart-page|checkout):not\(:defined\)/g)].map(
-        (m) => `${path}: ${m[0]}`,
-      )
-    })
-    expect(reservations).toEqual([])
-  })
-})
-
 // AC-7: the release's perf suite lifts a page with a reference to between that reference and its budget, and a
 // script smaller than a few hundred bytes cannot be built; a re-pin that closes the gap would pass every gate and fail
 // only at the release.

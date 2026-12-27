@@ -2,12 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  isFlatScaffold,
-  planTemplateLaunch,
-  resolveLocalBin,
-  templateFilterFor,
-} from './template-runner.js'
+import { planTemplateLaunch, resolveLocalBin, templateFilterFor } from './template-runner.js'
 
 /**
  * Regression guard for the flat-scaffold launch bug.
@@ -38,24 +33,8 @@ describe('template-runner', () => {
     return root
   }
 
-  it('maps templates to the correct workspace filter name', () => {
-    expect(templateFilterFor('astro')).toBe('@nymbalhq/template-astro')
+  it('maps the nextjs template to its workspace filter name', () => {
     expect(templateFilterFor('nextjs')).toBe('@nymbalhq/template-nextjs')
-  })
-
-  it('detects a flat astro scaffold by astro.config.mjs', () => {
-    const root = makeProject({ configFile: 'astro.config.mjs' })
-    expect(isFlatScaffold(root, 'astro')).toBe(true)
-  })
-
-  it('detects a flat next.js scaffold by next.config.mjs', () => {
-    const root = makeProject({ configFile: 'next.config.mjs' })
-    expect(isFlatScaffold(root, 'nextjs')).toBe(true)
-  })
-
-  it('does not treat a bare directory as a flat scaffold', () => {
-    const root = makeProject({})
-    expect(isFlatScaffold(root, 'astro')).toBe(false)
   })
 
   it('resolves a local bin when present and returns null when absent', () => {

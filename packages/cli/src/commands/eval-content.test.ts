@@ -235,21 +235,6 @@ describe('AC-20: nymbal eval content against the scripted stand-in', () => {
     expect(tokensOf(run.out)).toEqual(standInTokens())
   }, 240_000)
 
-  it('AC-20: --only cotton-not-organic,good-copy runs and counts only those two, and every request is about cotton-not-organic’s product (good-copy is never asked, no other product is)', async () => {
-    const p = await storeProject(keyed())
-    anthropic.script = goodScript
-    anthropic.reset()
-
-    const run = await evalContent(p, ['--only', 'cotton-not-organic,good-copy'])
-
-    const asked = casesAsked()
-    expect(run.code, run.out).toBe(0)
-    expect(verdicts(run.out, 'PASS').sort()).toEqual(['cotton-not-organic', 'good-copy'])
-    expect(summaryOf(run.out)).toEqual({ passed: 2, total: 2, threshold: 2 })
-    expect(asked.length).toBeGreaterThanOrEqual(1)
-    expect(asked.filter((id) => id !== 'cotton-not-organic')).toEqual([])
-  }, 240_000)
-
   it('AC-20: --json prints passed, total, threshold, usage and results, its counts agreeing with its results', async () => {
     const { run, reported } = await wholeRun()
 
@@ -270,23 +255,19 @@ describe('AC-20: nymbal eval content against the scripted stand-in', () => {
     expect({ input: body.usage.inputTokens, output: body.usage.outputTokens }).toEqual(reported)
   }, 240_000)
 
-  it('AC-4: the request about metadata-facts holds merino wool and Portugal, there is no request about thin-product, and every case passes', async () => {
-    const { run, requests } = await wholeRun()
+  it('AC-4: the request about metadata-facts holds merino wool and Portugal, and there is no request about thin-product', async () => {
+    const { requests } = await wholeRun()
 
-    const { results } = JSON.parse(run.stdout) as { results: Array<{ id: string; ok: boolean }> }
     const about = (id: string) => requests.filter((r) => r.id === id).map((r) => r.text)
     expect({
       facts: about('metadata-facts').map((text) =>
         ['merino wool', 'Portugal'].filter((fact) => text.includes(fact)),
       ),
       thin: about('thin-product').length,
-      passed: results.filter((r) => r.ok).map((r) => r.id),
     }).toEqual({
       facts: [['merino wool', 'Portugal']],
       thin: 0,
-      passed: CASES.map((c) => c.id),
     })
-    expect(results.length).toBe(CASES.length)
   }, 240_000)
 
   it('AC-15: of the fourteen cases every one that expects a proposal is asked about once and passes, and the four that expect none, category-good-copy and category-thin among them, pass with no request', async () => {

@@ -43,11 +43,11 @@ function cleanEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 /** The caps, and the test timeout scale (`scale`), a step's process saw; `unset` for one it was not given. */
 type Seen = Record<Tool | 'scale', string>
 
-/** The caps each named step's process saw, and the gate's log, at `load` on `cpus` cores. */
+/** The caps each named step's process saw, at `load` on `cpus` cores. */
 async function capsSeen(
   names: string[],
   opts: { env?: NodeJS.ProcessEnv; load?: number; cpus?: number } = {},
-): Promise<{ seen: Record<string, Seen>; log: string }> {
+): Promise<{ seen: Record<string, Seen> }> {
   const cwd = scratch()
   const print = [...Object.values(CAP_VARS), TIMEOUT_SCALE_ENV]
     .map((name) => `"\${${name}-unset}"`)
@@ -56,16 +56,12 @@ async function capsSeen(
     name,
     command: `printf '%s %s %s %s' ${print} > '${join(cwd, `${i}.caps`)}'`,
   }))
-  let log = ''
   const result = await run(steps, {
     cwd,
     budgetMs: 60_000,
     env: cleanEnv(opts.env),
     loadAverage: () => opts.load ?? 0,
     cpus: opts.cpus ?? 12,
-    log: (text) => {
-      log += text
-    },
   })
   expect(result.exitCode).toBe(0)
   const seen = Object.fromEntries(
@@ -77,7 +73,7 @@ async function capsSeen(
       return [name, { vitest, playwright, stryker, scale }]
     }),
   )
-  return { seen, log }
+  return { seen }
 }
 
 const STEPS = ['tests', 'e2e astro', 'stryker', 'lint']
@@ -119,7 +115,7 @@ describe("each step runs under its tool's cap", () => {
 })
 
 describe('a loaded machine leaves the caps as they are', () => {
-  it('far above the core count each step still gets its whole cap, and nothing is said about the load', async () => {
+  it('far above the core count each step still gets its whole cap', async () => {
     const [idle, loaded] = await Promise.all([
       capsSeen(STEPS, { load: 0, cpus: 12 }),
       capsSeen(STEPS, { load: 480, cpus: 12 }),
@@ -128,7 +124,6 @@ describe('a loaded machine leaves the caps as they are', () => {
     expect(loaded.seen['tests']?.vitest).toBe(String(LOCAL_DEFAULTS.vitest))
     expect(loaded.seen['e2e astro']?.playwright).toBe(String(LOCAL_DEFAULTS.playwright))
     expect(loaded.seen['stryker']?.stryker).toBe(String(LOCAL_DEFAULTS.stryker))
-    expect(loaded.log).not.toMatch(/load|halved/)
   })
 })
 

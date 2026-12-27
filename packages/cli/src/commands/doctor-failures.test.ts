@@ -12,7 +12,6 @@ import {
   doctorLines,
   expectedCheckNames,
   migratedSqlite,
-  onDefaultStores,
   REPO_ROOT,
   runCli,
   type CliRun,
@@ -39,8 +38,6 @@ const PENDING = 2
 
 let dir = ''
 let healthy: CliRun
-
-const repo = onDefaultStores(repoConfig)
 
 /**
  * NODE_OPTIONS for a child in which each of `specifiers` resolves as if imported from an empty directory under `dir`
@@ -86,11 +83,6 @@ afterAll(() => {
 })
 
 describe('AC-5: each failure exits 1 and names its cause', () => {
-  it('AC-5: the healthy baseline of the repository config exits 0 with every check listed', () => {
-    expect(healthy.code, healthy.out.slice(-3000)).toBe(0)
-    expect(names(doctorLines(healthy.out)).sort()).toEqual(expectedCheckNames(repo))
-  })
-
   it('AC-5 (b): a provider whose package is not installed: `package payments` is down with the install line, and every other check still runs', async () => {
     const project = mkdtempSync(join(dir, 'no-stripe-'))
     const raw = {

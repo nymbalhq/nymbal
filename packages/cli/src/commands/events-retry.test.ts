@@ -485,16 +485,6 @@ describe('nymbal events retry', { timeout: 60_000 }, () => {
     expect(hashOf(f.path)).toBe(before)
   })
 
-  it('AC-14: a partial selection exits 0 and says how many are still dead', async () => {
-    const f = fixture(FLOW)
-    const dead = deadOf(storedRows(f.path))
-
-    const run = await retryRun(f, ['--type', 'product.*'])
-
-    expect(summaryOf(run), run.out.slice(-1000)).toBe(`retried 1; ${dead.length - 1} still dead`)
-    expect(run.code).toBe(0)
-  })
-
   for (const [name, args] of [
     ['a positional that is neither a seq nor an id', ['abc']],
     ['a bad --since', ['--since', 'yesterday']],

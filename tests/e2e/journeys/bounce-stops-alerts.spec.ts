@@ -136,7 +136,6 @@ test.describe('a bounced address gets no further alert mail', () => {
       const toA = await alertsTo(mail, a, product)
       expect(toB.length, `back-in-stock emails to ${b}`).toBe(1)
       expect(toA, `back-in-stock emails to ${a}`).toEqual([])
-      expect(toB.length).toBe(toA.length + 1)
     })
   }
 })

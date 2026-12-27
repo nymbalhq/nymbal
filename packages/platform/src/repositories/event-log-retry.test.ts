@@ -73,51 +73,49 @@ afterEach(() => {
 
 describe('event log: retryDead on SQLite', () => {
   it('AC-1: property: over any log and any selection, retryDead returns exactly the dead rows the selection takes with created_at at or after the floor, the oldest limit of them; each now has dead_at and retry_at null, attempts 0 and its delivered_at unchanged; every other row is unchanged to the byte', async () => {
+    const env = await setup()
     await fc.assert(
       fc.asyncProperty(arbRetryScenario, async (s) => {
-        const env = await setup()
-        try {
-          await seedRetryLog(env, s.rows)
-          const before = await all(env)
-          const beforeRaw = new Map((await env.dump()).map((r) => [Number(r['seq']), r]))
-          const selection = selectionOf(s, before)
-          const bounds = boundsOf(s)
-          const expected = retryExpected(before, selection, bounds)
+        await env.store.transaction(async (tx) => {
+          sqliteDb(tx).run(sql`DELETE FROM events`)
+        })
+        await seedRetryLog(env, s.rows)
+        const before = await all(env)
+        const beforeRaw = new Map((await env.dump()).map((r) => [Number(r['seq']), r]))
+        const selection = selectionOf(s, before)
+        const bounds = boundsOf(s)
+        const expected = retryExpected(before, selection, bounds)
 
-          const got = await env.store.transaction((tx) =>
-            retryDeadOf(env.log)(tx, selection, bounds),
-          )
+        const got = await env.store.transaction((tx) => retryDeadOf(env.log)(tx, selection, bounds))
 
-          expect(ids(got), JSON.stringify({ selection, bounds })).toEqual(ids(expected))
-          for (const row of got) {
-            expect([row.deadAt, row.attempts], `the row returned for seq ${row.seq}`).toEqual([
-              null,
-              0,
-            ])
-          }
-          const moved = new Set(expected.map((r) => r.seq))
-          const isMoved = (r: Record<string, unknown>) => moved.has(Number(r['seq']))
-          const after = await env.dump()
-          expect(
-            after
-              .filter(isMoved)
-              .map((r) => [r['dead_at'], r['retry_at'], r['attempts'], r['delivered_at']]),
-            'the rows moved',
-          ).toEqual(
-            after
-              .filter(isMoved)
-              .map((r) => [null, null, 0, beforeRaw.get(Number(r['seq']))!['delivered_at']]),
-          )
-          expect(
-            after.filter((r) => !isMoved(r)),
-            "the rows that are not the retry's to change",
-          ).toEqual(before.map((r) => beforeRaw.get(r.seq)!).filter((r) => !isMoved(r)))
-        } finally {
-          await env.close()
+        expect(ids(got), JSON.stringify({ selection, bounds })).toEqual(ids(expected))
+        for (const row of got) {
+          expect([row.deadAt, row.attempts], `the row returned for seq ${row.seq}`).toEqual([
+            null,
+            0,
+          ])
         }
+        const moved = new Set(expected.map((r) => r.seq))
+        const isMoved = (r: Record<string, unknown>) => moved.has(Number(r['seq']))
+        const after = await env.dump()
+        expect(
+          after
+            .filter(isMoved)
+            .map((r) => [r['dead_at'], r['retry_at'], r['attempts'], r['delivered_at']]),
+          'the rows moved',
+        ).toEqual(
+          after
+            .filter(isMoved)
+            .map((r) => [null, null, 0, beforeRaw.get(Number(r['seq']))!['delivered_at']]),
+        )
+        expect(
+          after.filter((r) => !isMoved(r)),
+          "the rows that are not the retry's to change",
+        ).toEqual(before.map((r) => beforeRaw.get(r.seq)!).filter((r) => !isMoved(r)))
       }),
       { numRuns: 40, examples: [[SCENARIO_EXAMPLE]] },
     )
+    await env.close()
   }, 120_000)
 
   it('AC-1: a dead row appended exactly at the floor is taken and one appended a millisecond before it is not', async () => {

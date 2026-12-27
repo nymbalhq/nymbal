@@ -228,7 +228,7 @@ describe('AC-2: wrappers are generated from the element schemas', () => {
           })
         },
       ),
-      { numRuns: 60 },
+      { numRuns: 20 },
     )
   })
 

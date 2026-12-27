@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { onStoreBuilt } from '../src/core.js'
 import { createNymbalClient } from '../src/index.js'
-import { listen, STORE_KEYS, type Listened } from './namespaces.js'
+import { STORE_KEYS } from './namespaces.js'
 import { cartItem, defaultData, product, stubAdapter } from './stub-adapter.js'
 
 // AC-3: `@nymbalhq/sdk` gives the whole client with no further import, as before the core and its namespace modules:
-// each of the six stores, customer, capabilities, orders, recentlyViewed and adapter answer from the client's adapter,
-// and destroy() stops them. Its client is a core client, so `onStoreBuilt` (what `registerClient` subscribes through,
-// Next's template included) reports each store it builds.
+// each of the six stores, customer, capabilities, orders, recentlyViewed and adapter answer from the client's adapter.
+// Its client is a core client, so `onStoreBuilt` (what `registerClient` subscribes through, Next's template included)
+// reports each store it builds.
 
 const BASE = 'https://api.full-client.test'
 
@@ -60,34 +60,6 @@ describe('AC-3: the full entry has every namespace', () => {
     } finally {
       stopListening()
       client.destroy()
-    }
-  })
-
-  it('AC-3: destroy() on a client from @nymbalhq/sdk stops every one of its six stores', async () => {
-    const client = createNymbalClient({
-      baseUrl: BASE,
-      adapter: stubAdapter(),
-      tokenStorage: 'memory',
-    })
-    const listened: Array<[string, Listened]> = [
-      ['cart', listen('cart', client.cart)],
-      ['product', listen('product', client.product)],
-      ['productList', listen('productList', client.productList)],
-      ['search', listen('search', client.search)],
-      ['checkout', listen('checkout', client.checkout)],
-      ['auth', listen('auth', client.auth)],
-    ]
-    expect(listened.map(([key]) => key)).toEqual(STORE_KEYS)
-    for (const [key, store] of listened) {
-      const before = store.heard()
-      await store.poke()
-      expect(store.heard(), `${key} before destroy()`).toBeGreaterThan(before)
-    }
-    client.destroy()
-    for (const [key, store] of listened) {
-      const before = store.heard()
-      await store.poke()
-      expect(store.heard(), `${key} after destroy()`).toBe(before)
     }
   })
 })

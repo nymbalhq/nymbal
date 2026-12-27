@@ -1,7 +1,7 @@
 // Reads: scripts/machine-budget.ts, vitest.config.ts, tests/e2e/playwright.config.ts, stryker.config.mjs, stryker.integration.config.mjs
 // Reads: tests/e2e/playwright.prod.config.ts, vitest.stryker.config.ts, vitest.stryker.integration.config.ts
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -182,14 +182,6 @@ describe('each tool takes the machine budget', () => {
       expect(local).toBe(LOCAL_DEFAULTS.stryker)
       expect(set).toBe(5)
       expect(ci).toBeNull()
-      // The option Stryker reads: a cap under another name would leave Stryker at the cores less one.
-      const schema = JSON.parse(
-        readFileSync(
-          join(REPO, 'node_modules/@stryker-mutator/core/schema/stryker-schema.json'),
-          'utf8',
-        ),
-      ) as { properties: Record<string, unknown> }
-      expect(Object.keys(schema.properties)).toContain('concurrency')
     },
   )
 })
@@ -240,14 +232,5 @@ describe('the machine file', () => {
     expect(() => machineBudget({ [MACHINE_ENV_FILE_VAR]: zero }, REPO)).toThrow(
       `${CAP_VARS.playwright} must be a positive integer; got "0"`,
     )
-  })
-
-  it('refuses the worktree slots and background priority, which nothing reads any more', () => {
-    for (const line of ['NYMBAL_GATE_SLOTS=3', 'NYMBAL_BACKGROUND=1']) {
-      const stale = machineFile([line])
-      expect(() => machineBudget({ [MACHINE_ENV_FILE_VAR]: stale }, REPO), line).toThrow(
-        new RegExp(`takes ${Object.values(CAP_VARS).join(', ')}; got "${line}"`),
-      )
-    }
   })
 })

@@ -205,7 +205,7 @@ describe('isThinContent', () => {
   })
 
   it('strips HTML before counting words', () => {
-    const html = '<p>' + Array.from({ length: 10 }, () => 'word').join(' ') + '</p>'
+    const html = Array.from({ length: 45 }, () => '<span class="a b c">word</span>').join(' ')
     expect(isThinContent(html)).toBe(true)
   })
 })

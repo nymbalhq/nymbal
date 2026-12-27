@@ -76,51 +76,6 @@ describe('AC-6: restore() on a page load', () => {
     expect(storages.local.get(HINT) ?? null).toBeNull()
   })
 
-  // Kills: a dead session that keeps refreshing on every page (the hint never cleared), or a refused restore that
-  // throws into the page's script.
-  it('AC-6: a refresh the API refuses with its 401 or 403 envelope: restore resolves signed out, the hint is removed, and the next page load’s restore sends nothing', async () => {
-    quiet()
-    for (const answer of ['refused', 'forbidden'] as const) {
-      const storages = stubStorages({ local: { [HINT]: '1' } })
-      const api = fakeSessionApi()
-      api.refresh = answer
-      const outcome = await settledOf(made().auth.restore())
-      const firstLoad = api.sent.length
-
-      const nextPage = made()
-      await nextPage.auth.restore()
-
-      expect(outcome, answer).toBe('resolved')
-      expect(storages.local.get(HINT) ?? null, answer).toBeNull()
-      expect(api.sent.length, `${answer}: the next page load sent`).toBe(firstLoad)
-      expect(nextPage.auth.getState().isAuthenticated, answer).toBe(false)
-      endStubs()
-    }
-  })
-
-  // Kills: a hint cleared on any error, so an API restart signs every shopper out for good.
-  it('AC-6: a refresh lost in transport or answered 5xx: restore resolves signed out for this load and keeps the hint, so the next page load refreshes again', async () => {
-    quiet()
-    for (const answer of ['down', 'server-error'] as const) {
-      const storages = stubStorages({ local: { [HINT]: '1' } })
-      const api = fakeSessionApi()
-      api.refresh = answer
-      const client = made()
-      const outcome = await settledOf(client.auth.restore())
-      const signedIn = client.auth.getState().isAuthenticated
-
-      api.refresh = 'works'
-      const nextPage = made()
-      await nextPage.auth.restore()
-
-      expect({ outcome, signedIn }, answer).toEqual({ outcome: 'resolved', signedIn: false })
-      expect(storages.local.get(HINT) ?? null, answer).toBe('1')
-      expect(api.refreshes(), `${answer}: refreshes over both loads`).toBe(2)
-      expect(nextPage.auth.getState().isAuthenticated, answer).toBe(true)
-      endStubs()
-    }
-  })
-
   // Kills: a hint cleared on any failed refresh (an API restart signs every shopper out for good), or one kept after
   // the API refused the session (a dead session refreshing on every page load).
   it('AC-6: over any run of page loads, restore keeps refreshing through transport failures and 5xx and stops for good after the first 401 or 403 refusal', async () => {

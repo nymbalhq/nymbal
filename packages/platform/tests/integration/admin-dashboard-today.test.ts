@@ -134,16 +134,16 @@ describe('the dashboard’s today on a store in Europe/London', () => {
   // Kills: today's figures taken from the newest 200 orders.
   it('AC-4: paying 201 orders today raises paidOrders by exactly 201 and units by their quantities; recentOrders is the first 10 of GET /api/admin/orders?limit=10', async () => {
     const before = (await dashboard(admin)).today
-    const seeded = await seedVariant(k, 1_000, { priceMinor: 700 })
+    const variantId = randomUUID()
+    const productId = randomUUID()
     let units = 0
     for (let i = 0; i < 201; i += 1) {
       const qty = 1 + (i % 3)
-      await k.services.checkout.beginCheckout({
-        cartToken: await cartWith(k, seeded, qty),
-        email: `bulk-${randomUUID()}@today.test`,
-        billingAddress: address,
-        shippingAddress: address,
+      const order = await seedOrder(k, {
+        lines: [[variantId, productId, qty, 700]],
+        createdAt: new Date(),
       })
+      await deliver(k, events.paid(order, new Date()))
       units += qty
     }
 

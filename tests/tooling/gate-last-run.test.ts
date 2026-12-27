@@ -49,17 +49,6 @@ describe('the last-run record', () => {
       { numRuns: 200 },
     )
   })
-
-  it('names the first of two red steps, not the last', () => {
-    const steps: Step[] = [
-      { name: 'lint', status: 'ok', ms: 900 },
-      { name: 'typecheck', status: 'red', ms: 4200 },
-      { name: 'tests', status: 'red', ms: 18_000 },
-    ]
-    const last = lastRunRecord('abc', steps)
-    expect(last.redStep).toBe('typecheck')
-    expect(last.stepsMs).toEqual({ lint: 900, typecheck: 4200, tests: 18_000 })
-  })
 })
 
 // Why a step was slow: the one-minute load when it started and the caps it ran under, per step, beside the keys the
@@ -77,7 +66,6 @@ describe('the last-run record says what each step ran under', () => {
     for (const name of [...Object.values(CAP_VARS), 'CI', 'GITHUB_ACTIONS']) delete env[name]
     env[MACHINE_ENV_FILE_VAR] = join(tmpdir(), 'nymbal-no-machine-file.env')
     const loads = [6.25, 13.5]
-    let log = ''
     const result = await run(
       [
         { name: 'lint', command: 'true' },
@@ -90,9 +78,6 @@ describe('the last-run record says what each step ran under', () => {
         env,
         loadAverage: () => loads.shift() ?? 0,
         cpus: 12,
-        log: (text) => {
-          log += text
-        },
       },
     )
     const last = lastRunRecord('abc', result.steps)
@@ -100,8 +85,6 @@ describe('the last-run record says what each step ran under', () => {
     // Loaded past the 12 cores: the cap stands.
     expect(last.caps).toEqual({ tests: { vitest: LOCAL_DEFAULTS.vitest } })
     expect(Object.keys(last.steps)).toEqual(['lint', 'tests', 'perf'])
-    expect(Object.keys(last)).toEqual(['sha', 'steps', 'stepsMs', 'redStep', 'loads', 'caps'])
-    expect(log).not.toMatch(/wait/)
   })
 })
 

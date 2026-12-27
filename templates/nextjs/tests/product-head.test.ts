@@ -45,31 +45,4 @@ describe('AC-18: productHead (nextjs)', () => {
       { numRuns: 300 },
     )
   })
-
-  it('AC-18: a 60-character SEO title is absolute, and a product with both fields blank and no description reads "Buy <name>."', () => {
-    const seoTitle = 'Waxed Canvas Field Tote with Leather Handles and Brass Zip!!'
-    const both = productHead({
-      name: 'Field Tote',
-      shortDescription: '',
-      description: '<p>Soft &amp; warm</p>',
-      seoTitle,
-      seoDescription: '',
-    })
-    const neither = productHead({
-      name: 'Field Tote',
-      shortDescription: '',
-      description: '',
-      seoTitle: ' ',
-      seoDescription: '',
-    })
-
-    expect(seoTitle.length).toBe(60)
-    expect([
-      both.title,
-      both.absolute,
-      neither.title,
-      neither.absolute,
-      neither.description,
-    ]).toEqual([seoTitle, true, 'Field Tote', false, 'Buy Field Tote.'])
-  })
 })

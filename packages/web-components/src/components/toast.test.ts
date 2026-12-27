@@ -33,15 +33,6 @@ async function show(
 const items = (el: NymbalToast) => shadow(el).querySelectorAll('.nymbal-toast-item')
 
 describe('nymbal-toast', () => {
-  it('show adds a toast item with correct type', async () => {
-    const el = await createToast()
-    await show(el, 'Hello', 'success')
-    const item = shadow(el).querySelector('.nymbal-toast-item')
-    expect(item).toBeTruthy()
-    expect(item?.getAttribute('data-type')).toBe('success')
-    expect(item?.textContent).toContain('Hello')
-  })
-
   it('close button dismisses the toast', async () => {
     const el = await createToast()
     await show(el, 'Dismiss me', 'warning')

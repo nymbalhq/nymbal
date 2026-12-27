@@ -14,8 +14,8 @@ const NESTED_VITEST_RUNS = [
 //
 // Slow, not flaky: a case too costly for every push runs only under NYMBAL_SLOW_CASES=1, in its home project, behind
 // `it.runIf(process.env['NYMBAL_SLOW_CASES'])`. The nightly's harness-tests job sets it, so a red there fails the run
-// (harness-input-selection, new-adapter-scaffold, mutation-integration-selection and stryker-sandbox-loads hold such
-// cases).
+// (contract-runners, harness-input-selection, harness-inputs, new-adapter-scaffold,
+// mutation-integration-selection and stryker-sandbox-loads hold such cases).
 const SLOW_TOOLING = [
   'tests/tooling/harness-input-selection.test.ts',
   'tests/tooling/registry-run.test.ts',
@@ -160,12 +160,22 @@ function scaled<P extends { test: { testTimeout?: number; hookTimeout?: number }
 const skipProjects = (process.env['NYMBAL_VITEST_SKIP_PROJECTS'] ?? '')
   .split(',')
   .filter((name) => name !== '')
+
+// Set by the gate for a sharded run of a change with no harness path in it (scripts/gate.ts): the tooling tests that
+// read a changed file, comma-separated, and the only ones the run takes.
+const toolingFiles = process.env['NYMBAL_VITEST_TOOLING_FILES']?.split(',')
+const toolingOnly =
+  toolingFiles === undefined
+    ? undefined
+    : toolingFiles.filter((file) => !SLOW_TOOLING.includes(file))
+
 type Named = { test: { name: string } }
 function kept(project: Named, index: number, all: Named[]): boolean {
   const unknown = skipProjects.filter((name) => !all.some((p) => p.test.name === name))
   if (index === 0 && unknown.length > 0) {
     throw new Error(`NYMBAL_VITEST_SKIP_PROJECTS names no project: ${unknown.join(', ')}`)
   }
+  if (project.test.name === 'tooling' && toolingOnly?.length === 0) return false
   return !skipProjects.includes(project.test.name)
 }
 
@@ -433,7 +443,7 @@ export default defineConfig({
         test: {
           name: 'tooling',
           environment: 'node',
-          include: ['tests/tooling/**/*.test.ts'],
+          include: toolingOnly ?? ['tests/tooling/**/*.test.ts'],
           exclude: [...configDefaults.exclude, ...SLOW_TOOLING],
           testTimeout: 60000,
         },

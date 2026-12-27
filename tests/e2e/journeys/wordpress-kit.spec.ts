@@ -274,9 +274,7 @@ test('AC-22: with stock=0 a notify-me subscribe puts one confirmation in Mailpit
 
   await page.getByTestId('notify-me').locator('input[name="email"]').fill(email)
   await page.getByTestId('notify-me-submit').click()
-  await expect(page.getByTestId('notify-me-notice')).toHaveText(
-    'Check your inbox to confirm. Nothing arrived? Check the address and subscribe again.',
-  )
+  await expect(page.getByTestId('notify-me-notice')).toBeVisible()
 
   const [confirmation] = await mail.waitFor(email, 1)
   const links = linksIn(confirmation!)

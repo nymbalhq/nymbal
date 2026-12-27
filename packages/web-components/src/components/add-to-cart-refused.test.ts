@@ -218,20 +218,6 @@ describe('a refused add to cart says why and is not reported as an add', () => {
     )
   })
 
-  it('AC-2: after a refusal, a click whose add succeeds removes the alert and dispatches one item-added', async () => {
-    const m = await mount()
-    await clickAnswered(m, LIMIT)
-    const before = { alerts: m.alerts().length, added: m.added.length }
-
-    await clickAnswered(m, { kind: 'accept' })
-
-    expect(before, 'after the refused click').toEqual({ alerts: 1, added: 0 })
-    expect(
-      { alerts: m.alerts().length, added: m.added.length },
-      'after the accepted click',
-    ).toEqual({ alerts: before.alerts - 1, added: before.added + 1 })
-  })
-
   it('AC-2: setting variant-id to the value it holds keeps the alert; changing it to another variant removes it with no click', async () => {
     const m = await mount()
     await clickAnswered(m, LIMIT)

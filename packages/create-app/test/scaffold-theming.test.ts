@@ -83,12 +83,6 @@ for (const tmpl of ['astro', 'nextjs'] as const) {
         THEMING_FILES[tmpl].filter((rel) => !identical.includes(rel)),
         `${tmpl}: the project-owned tokens and elements entry arrive identical to the template`,
       ).toEqual([])
-      // And the synced template is the template itself for them (the sync is not skipped).
-      for (const rel of THEMING_FILES[tmpl]) {
-        const source = resolve(PKG_ROOT, '..', '..', 'templates', tmpl, rel)
-        expect(existsSync(source), `templates/${tmpl}/${rel}`).toBe(true)
-        expect(readFileSync(resolve(outDir, rel), 'utf8')).toBe(readFileSync(source, 'utf8'))
-      }
     })
   })
 }

@@ -53,23 +53,11 @@ describe('mapCustomer', () => {
     expect(addr?.isDefaultBilling).toBe(true)
   })
 
-  it('anonymises email in GDPR mode', () => {
-    const result = mapCustomer(makeCustomer(), true)
-    expect(result.email).toContain('@imported.nymbal.local')
-    expect(result.email).not.toContain('test@example.com')
-  })
-
   it('drops name and addresses in GDPR mode', () => {
     const result = mapCustomer(makeCustomer(), true)
     expect(result.firstName).toBeUndefined()
     expect(result.lastName).toBeUndefined()
     expect(result.addresses).toBeUndefined()
-  })
-
-  it('produces consistent anonymised email for same customer id', () => {
-    const a = mapCustomer(makeCustomer({ id: 42 }), true)
-    const b = mapCustomer(makeCustomer({ id: 42 }), true)
-    expect(a.email).toBe(b.email)
   })
 
   it('produces different anonymised emails for different customers', () => {

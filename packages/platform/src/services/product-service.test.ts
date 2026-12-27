@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   EVT_PRODUCT_CREATED,
   EVT_PRODUCT_PUBLISHED,
+  EVT_PRODUCT_UNPUBLISHED,
   EVT_PRODUCT_UPDATED,
   EVT_PRODUCT_VARIANT_PRICE_CHANGED,
   HttpError,
@@ -227,15 +228,23 @@ describe('ProductService', () => {
   })
 
   it('publish does nothing when product is already active', async () => {
-    const { service, commandStore } = await setup()
+    const { service, eventBus, commandStore, relay } = await setup()
     const created = await service.create({
       slug: 'already-active',
       name: 'Active',
       status: 'active',
     })
+    const received: unknown[] = []
+    for (const type of [EVT_PRODUCT_PUBLISHED, EVT_PRODUCT_UPDATED]) {
+      await eventBus.subscribe(type, (event) => {
+        received.push(event.payload)
+      })
+    }
     await service.publish(created.id)
     const fresh = await service.getById(created.id)
     expect(fresh.status).toBe('active')
+    await relay.drain()
+    expect(received).toEqual([])
     await commandStore.close()
   })
 
@@ -249,11 +258,19 @@ describe('ProductService', () => {
   })
 
   it('unpublish does nothing when product is already draft', async () => {
-    const { service, commandStore } = await setup()
+    const { service, eventBus, commandStore, relay } = await setup()
     const created = await service.create({ slug: 'already-draft', name: 'Draft', status: 'draft' })
+    const received: unknown[] = []
+    for (const type of [EVT_PRODUCT_UNPUBLISHED, EVT_PRODUCT_UPDATED]) {
+      await eventBus.subscribe(type, (event) => {
+        received.push(event.payload)
+      })
+    }
     await service.unpublish(created.id)
     const fresh = await service.getById(created.id)
     expect(fresh.status).toBe('draft')
+    await relay.drain()
+    expect(received).toEqual([])
     await commandStore.close()
   })
 
@@ -291,7 +308,7 @@ describe('ProductService', () => {
     await service.create({ slug: 'filter-active', name: 'Active', status: 'active' })
     await service.create({ slug: 'filter-draft', name: 'Draft', status: 'draft' })
     const active = await service.list({ status: 'active' })
-    expect(active.every((p) => p.status === 'active')).toBe(true)
+    expect(active.map((p) => p.slug)).toEqual(['filter-active'])
     await commandStore.close()
   })
 
