@@ -948,12 +948,11 @@ describe('AC-11: the E2E jobs start no Postgres service, and their gate.ts call 
   })
 })
 
-// AC-13: the custom-providers store mails through Mailpit, so its two E2E jobs run CI's Mailpit service, pass its
+// AC-13: the custom-providers store mails through Mailpit, so its E2E jobs run CI's Mailpit service, pass its
 // URLs, and call gate.ts with --services external, under which that URL meets the steps' `mailpit up`.
-const MAILPIT_E2E_JOBS: Record<string, string> = {
-  'e2e-astro-custom': 'e2e astro-custom',
-  'e2e-nextjs-custom': 'e2e nextjs-custom',
-  'e2e-wordpress': 'e2e wordpress',
+const MAILPIT_E2E_JOBS: Record<string, string[]> = {
+  'e2e-custom': ['e2e astro-custom', 'e2e nextjs-custom'],
+  'e2e-wordpress': ['e2e wordpress'],
 }
 
 describe('AC-13: the custom-store E2E jobs have the Mailpit their journeys read', () => {
@@ -961,7 +960,7 @@ describe('AC-13: the custom-store E2E jobs have the Mailpit their journeys read'
     const ci = loadWorkflow(WORKFLOW)
     const problems: string[] = []
     let planned = 0
-    for (const [id, stepName] of Object.entries(MAILPIT_E2E_JOBS)) {
+    for (const [id, stepNames] of Object.entries(MAILPIT_E2E_JOBS)) {
       const job = ci.jobs[id]
       if (job === undefined) {
         problems.push(`ci.yml has no ${id} job`)
@@ -1001,16 +1000,18 @@ describe('AC-13: the custom-store E2E jobs have the Mailpit their journeys read'
           noBuild: call.args.includes('--no-build'),
           artefactPresent: true,
         } as PlanInput).steps
-        const step = steps.find((s) => s.name === stepName)
-        if (step === undefined || step.skip !== undefined) {
-          problems.push(
-            `${id}: "${stepName}" ${step === undefined ? 'is not planned' : `is skipped: ${step.skip}`}`,
-          )
-        } else planned += 1
+        for (const stepName of stepNames) {
+          const step = steps.find((s) => s.name === stepName)
+          if (step === undefined || step.skip !== undefined) {
+            problems.push(
+              `${id}: "${stepName}" ${step === undefined ? 'is not planned' : `is skipped: ${step.skip}`}`,
+            )
+          } else planned += 1
+        }
       }
     }
     expect(problems).toEqual([])
-    expect(planned).toBe(Object.keys(MAILPIT_E2E_JOBS).length)
+    expect(planned).toBe(Object.values(MAILPIT_E2E_JOBS).flat().length)
   })
 
   it('AC-13: the mail outage journey runs in the nightly alone, in a job whose Mailpit has Chaos on and is given to gate.ts under --services external, and no push job runs it', () => {

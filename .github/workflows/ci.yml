@@ -66,7 +66,7 @@ jobs:
   # The tests step split over shards that run side by side, each file in one shard. The jobs of a push are kept to the
   # org's 20 at once: past it a job waits for another to end.
   gate-tests:
-    name: Gate — tests (shard ${{ matrix.shard }} of 5)
+    name: Gate — tests (shard ${{ matrix.shard }} of 4)
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -74,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,7 +89,7 @@ jobs:
         with:
           name: build-output
       - name: Gate — tests
-        run: pnpm exec tsx scripts/gate.ts --full --only tests --harness "$GATE_HARNESS" --no-build --shard ${{ matrix.shard }}/5 --base "$GATE_BASE"
+        run: pnpm exec tsx scripts/gate.ts --full --only tests --harness "$GATE_HARNESS" --no-build --shard ${{ matrix.shard }}/4 --base "$GATE_BASE"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -171,18 +171,14 @@ jobs:
             reports/perf-budgets.json
           if-no-files-found: warn
 
-  # The service-backed gate steps: Postgres, the longest, in two shards, and the two short ones in one job. The
+  # The service-backed gate steps: Postgres, the longest, in a job of its own, and the two short ones in another. The
   # service-free integration and contract projects run in the push's tests shards.
   integration-postgres:
-    name: Integration — integration-postgres (shard ${{ matrix.shard }} of 2)
+    name: Integration — integration-postgres
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [build]
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     env:
       NYMBAL_TEST_POSTGRES_URL: postgres://postgres:nymbal@localhost:5432/nymbal
     services:
@@ -212,7 +208,7 @@ jobs:
         with:
           name: build-output
       - name: Postgres integration
-        run: pnpm exec tsx scripts/gate.ts --full --only integration-postgres --no-build --services external --shard ${{ matrix.shard }}/2 --base "$GATE_BASE"
+        run: pnpm exec tsx scripts/gate.ts --full --only integration-postgres --no-build --services external --base "$GATE_BASE"
 
   integration:
     name: Integration — integration-stores, proof-kit-services
@@ -486,15 +482,11 @@ jobs:
           retention-days: 3
 
   e2e-nextjs:
-    name: E2E — Next.js (shard ${{ matrix.shard }} of 2)
+    name: E2E — Next.js
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [build]
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -526,16 +518,13 @@ jobs:
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
         run: scripts/install-chromium.sh libraries
-      - name: Next.js (functional, visual, a11y)
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs" --no-build --shard ${{ matrix.shard }}/2 --base "$GATE_BASE"
-      - name: Next.js with no search, then with a project element override
-        if: ${{ !cancelled() && matrix.shard == 2 }}
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs-nosearch,e2e nextjs-override" --no-build --base "$GATE_BASE"
+      - name: Next.js (functional, visual, a11y), then with no search and with a project element override
+        run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs,e2e nextjs-nosearch,e2e nextjs-override" --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-reports-nextjs-${{ matrix.shard }}
+          name: e2e-reports-nextjs
           path: |
             reports/e2e-*.json
             !reports/e2e-shutdown.json
@@ -545,7 +534,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-traces-nextjs-${{ matrix.shard }}
+          name: e2e-traces-nextjs
           path: tests/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 3
@@ -609,9 +598,9 @@ jobs:
           retention-days: 3
 
   # The same journeys on the custom-providers fixture store (search and payments swapped for custom adapters), in
-  # jobs of their own so the native ones keep their time.
-  e2e-astro-custom:
-    name: E2E — Astro on custom providers
+  # a job of their own so the native ones keep their time.
+  e2e-custom:
+    name: E2E — both templates on custom providers
     if: inputs.select != 'lighthouse'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -664,13 +653,14 @@ jobs:
       - name: Install Playwright system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
         run: scripts/install-chromium.sh libraries
-      - name: Astro on custom providers (functional, a11y)
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e astro-custom" --services external --no-build --base "$GATE_BASE"
+      # The mail outage journey runs in the nightly (nightly.yml, e2e-mail-outage).
+      - name: Astro, then Next.js, on custom providers (functional, a11y)
+        run: pnpm exec tsx scripts/gate.ts --full --only "e2e astro-custom,e2e nextjs-custom" --services external --no-build --base "$GATE_BASE"
       - name: Upload the Playwright reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-reports-astro-custom
+          name: e2e-reports-custom
           path: |
             reports/e2e-*.json
             !reports/e2e-shutdown.json
@@ -680,7 +670,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-traces-astro-custom
+          name: e2e-traces-custom
           path: tests/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 3
@@ -759,82 +749,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-traces-wordpress
-          path: tests/e2e/test-results/
-          if-no-files-found: ignore
-          retention-days: 3
-
-  e2e-nextjs-custom:
-    name: E2E — Next.js on custom providers
-    if: inputs.select != 'lighthouse'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    needs: [build]
-    # The custom store's email is SMTP into this Mailpit, which its alert journeys read.
-    env:
-      NYMBAL_TEST_MAILPIT_URL: http://localhost:18025
-      NYMBAL_TEST_MAILPIT_SMTP: localhost:11025
-    services:
-      mailpit:
-        image: axllent/mailpit:v1.22.0
-        env:
-          MP_ENABLE_CHAOS: 'true'
-        ports:
-          - '11025:1025'
-          - '18025:8025'
-        options: >-
-          --health-cmd "/mailpit readyz"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          lfs: true
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v8
-        with:
-          name: build-output
-      - name: Playwright version
-        id: playwright
-        run: |
-          version=$(grep -m1 -oE "^  '@playwright/test@[0-9]+\.[0-9]+\.[0-9]+'" pnpm-lock.yaml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        id: browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-      - name: Install Playwright browsers
-        if: steps.browsers.outputs.cache-hit != 'true'
-        run: scripts/install-chromium.sh browser
-      - name: Install Playwright system libraries
-        if: steps.browsers.outputs.cache-hit == 'true'
-        run: scripts/install-chromium.sh libraries
-      # The mail outage journey runs in the nightly (nightly.yml, e2e-mail-outage).
-      - name: Next.js on custom providers (functional, a11y)
-        run: pnpm exec tsx scripts/gate.ts --full --only "e2e nextjs-custom" --services external --no-build --base "$GATE_BASE"
-      - name: Upload the Playwright reports
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-reports-nextjs-custom
-          path: |
-            reports/e2e-*.json
-            !reports/e2e-shutdown.json
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Upload the Playwright traces
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: e2e-traces-nextjs-custom
           path: tests/e2e/test-results/
           if-no-files-found: ignore
           retention-days: 3

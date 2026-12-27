@@ -699,7 +699,7 @@ describe('release:check reads the push run of every commit in the release', () =
     expectOnly(verdicts, { ci: 'red' })
     const line = lineOf(text, 'ci')!
     expect(line).toContain(lighthouse.html_url)
-    expect(line).toContain('Gate — tests (shard 1 of 5): skipped')
+    expect(line).toContain('Gate — tests (shard 1 of 4): skipped')
     expect(line).toContain(FULL_DISPATCH)
   })
 

@@ -128,7 +128,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010101,
-        "name": "Gate — tests (shard 1 of 5)",
+        "name": "Gate — tests (shard 1 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010101",
@@ -138,7 +138,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010102,
-        "name": "Gate — tests (shard 2 of 5)",
+        "name": "Gate — tests (shard 2 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010102",
@@ -148,7 +148,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010103,
-        "name": "Gate — tests (shard 3 of 5)",
+        "name": "Gate — tests (shard 3 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010103",
@@ -158,20 +158,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 42000000101031,
-        "name": "Gate — tests (shard 4 of 5)",
+        "name": "Gate — tests (shard 4 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101031",
-        "steps": []
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "skipped",
-        "databaseId": 42000000101032,
-        "name": "Gate — tests (shard 5 of 5)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101032",
         "steps": []
       },
       {
@@ -249,20 +239,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "skipped",
         "databaseId": 4200000010105,
-        "name": "Integration — integration-postgres (shard 1 of 2)",
+        "name": "Integration — integration-postgres",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/4200000010105",
-        "steps": []
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "skipped",
-        "databaseId": 42000000101051,
-        "name": "Integration — integration-postgres (shard 2 of 2)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000101/job/42000000101051",
         "steps": []
       },
       {
@@ -450,7 +430,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010001,
-        "name": "Gate — tests (shard 1 of 5)",
+        "name": "Gate — tests (shard 1 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010001",
@@ -479,7 +459,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010002,
-        "name": "Gate — tests (shard 2 of 5)",
+        "name": "Gate — tests (shard 2 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010002",
@@ -508,7 +488,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010003,
-        "name": "Gate — tests (shard 3 of 5)",
+        "name": "Gate — tests (shard 3 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010003",
@@ -537,39 +517,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 42000000100031,
-        "name": "Gate — tests (shard 4 of 5)",
+        "name": "Gate — tests (shard 4 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100031",
-        "steps": [
-          {
-            "conclusion": "success",
-            "name": "Set up job",
-            "number": 1,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Run the job",
-            "number": 2,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Complete job",
-            "number": 3,
-            "status": "completed"
-          }
-        ]
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "success",
-        "databaseId": 42000000100032,
-        "name": "Gate — tests (shard 5 of 5)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100032",
         "steps": [
           {
             "conclusion": "success",
@@ -666,39 +617,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000010005,
-        "name": "Integration — integration-postgres (shard 1 of 2)",
+        "name": "Integration — integration-postgres",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/4200000010005",
-        "steps": [
-          {
-            "conclusion": "success",
-            "name": "Set up job",
-            "number": 1,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Run the job",
-            "number": 2,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Complete job",
-            "number": 3,
-            "status": "completed"
-          }
-        ]
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "success",
-        "databaseId": 42000000100051,
-        "name": "Integration — integration-postgres (shard 2 of 2)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000100/job/42000000100051",
         "steps": [
           {
             "conclusion": "success",
@@ -1190,7 +1112,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019901,
-        "name": "Gate — tests (shard 1 of 5)",
+        "name": "Gate — tests (shard 1 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019901",
@@ -1219,7 +1141,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019902,
-        "name": "Gate — tests (shard 2 of 5)",
+        "name": "Gate — tests (shard 2 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019902",
@@ -1248,7 +1170,7 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019903,
-        "name": "Gate — tests (shard 3 of 5)",
+        "name": "Gate — tests (shard 3 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019903",
@@ -1277,39 +1199,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 42000000199031,
-        "name": "Gate — tests (shard 4 of 5)",
+        "name": "Gate — tests (shard 4 of 4)",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199031",
-        "steps": [
-          {
-            "conclusion": "success",
-            "name": "Set up job",
-            "number": 1,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Run the job",
-            "number": 2,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Complete job",
-            "number": 3,
-            "status": "completed"
-          }
-        ]
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "success",
-        "databaseId": 42000000199032,
-        "name": "Gate — tests (shard 5 of 5)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199032",
         "steps": [
           {
             "conclusion": "success",
@@ -1406,39 +1299,10 @@
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
         "databaseId": 4200000019905,
-        "name": "Integration — integration-postgres (shard 1 of 2)",
+        "name": "Integration — integration-postgres",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
         "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/4200000019905",
-        "steps": [
-          {
-            "conclusion": "success",
-            "name": "Set up job",
-            "number": 1,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Run the job",
-            "number": 2,
-            "status": "completed"
-          },
-          {
-            "conclusion": "success",
-            "name": "Complete job",
-            "number": 3,
-            "status": "completed"
-          }
-        ]
-      },
-      {
-        "completedAt": "2026-11-05T01:00:00Z",
-        "conclusion": "success",
-        "databaseId": 42000000199051,
-        "name": "Integration — integration-postgres (shard 2 of 2)",
-        "startedAt": "2026-11-05T00:20:00Z",
-        "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000199/job/42000000199051",
         "steps": [
           {
             "conclusion": "success",

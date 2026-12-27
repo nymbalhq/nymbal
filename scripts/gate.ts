@@ -1329,7 +1329,7 @@ export type PlanInput = {
   adminStale?: boolean | undefined
   /**
    * `--shard <i>/<n>`: the steps CI splits over a matrix of jobs each run slice i of n: the tests step when it runs every
-   * test, integration-postgres and the E2E targets by their runner's own `--shard`, the sentinels by the script's.
+   * test, by Vitest's own `--shard`, and the sentinels by their script's.
    */
   shard?: Shard | undefined
 }
@@ -1711,7 +1711,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   const e2e = (target: string): string =>
     e2eCommand(
       target,
-      `${slotEnv}${storeEnv}CI=1 NYMBAL_E2E_TARGET=${target} pnpm --filter @nymbalhq/e2e exec playwright test --project ${target} --output test-results/${target}${grep}${shardPart}`,
+      `${slotEnv}${storeEnv}CI=1 NYMBAL_E2E_TARGET=${target} pnpm --filter @nymbalhq/e2e exec playwright test --project ${target} --output test-results/${target}${grep}`,
     )
   const chosen = input.sentinels ?? 'all'
   const sentinels: StepSpec =
@@ -1764,7 +1764,7 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
       : { name: 'compose up', command: compose },
     {
       name: 'integration-postgres',
-      command: `${postgres} pnpm exec vitest run --project integration-postgres${picked('perf-postgres') ? '' : ' --project integration-postgres-perf'}${shardPart}`,
+      command: `${postgres} pnpm exec vitest run --project integration-postgres${picked('perf-postgres') ? '' : ' --project integration-postgres-perf'}`,
       needs: ['compose up'],
     },
     {

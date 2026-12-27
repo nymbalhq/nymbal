@@ -15,8 +15,7 @@ import { vitestFilters, words } from './vitest-filters'
 import { resolvedFiles, vitestCall } from './vitest-shards'
 
 // CI splits its longest steps over a matrix of jobs with `gate.ts --shard <i>/<n>`. The flag reaches the runner of each
-// step that can be cut (the tests, integration-postgres, the sentinels, the E2E targets) and no other step, a malformed
-// value stops the gate before any step runs, and the shards of the tests step together run each file the unsharded one
+// step that can be cut (the tests, the sentinels) and no other step, a malformed value stops the gate before any step runs, and the shards of the tests step together run each file the unsharded one
 // runs exactly once, as Vitest's own sequencer cuts them.
 
 afterEach(cleanupScratch)
@@ -60,8 +59,7 @@ function refusal(value: string): RegExp {
 }
 
 /** The steps a shard cuts; the rest run whole whatever `--shard` says. */
-const cut = (name: string): boolean =>
-  ['tests', 'integration-postgres', 'sentinels'].includes(name) || name.startsWith('e2e ')
+const cut = (name: string): boolean => ['tests', 'sentinels'].includes(name)
 
 describe('AC-1: --shard reaches the steps CI splits, and no other', () => {
   const shards = fc
@@ -79,9 +77,8 @@ describe('AC-1: --shard reaches the steps CI splits, and no other', () => {
         const plain = plan({ ...CI_INPUT, only }).steps
         const sharded = shardedPlan(only, shard)
         expect(vitestShards(sharded)).toEqual([`--shard=${shard.index}/${shard.count}`])
-        // An E2E step is a shell line, whose Playwright call ends at a `;`.
         const flags = (step: StepSpec): string[] =>
-          step.command.match(/ --shard=\d+\/\d+(?=;| |$)/g) ?? []
+          step.command.match(/ --shard=\d+\/\d+(?= |$)/g) ?? []
         expect(sharded.map((step) => `${step.name}: ${flags(step).join('')}`)).toEqual(
           plain.map((step) =>
             cut(step.name)

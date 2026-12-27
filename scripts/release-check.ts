@@ -90,8 +90,7 @@ export const BUDGETS_JOB = 'Performance budgets — both templates, five pages'
 export const HARNESS_JOB = 'Gate — tests, the harness projects included'
 export const LIGHTHOUSE_STEP = 'perf:budgets (tests/perf)'
 export const INTEGRATION_JOBS = [
-  'Integration — integration-postgres (shard 1 of 2)',
-  'Integration — integration-postgres (shard 2 of 2)',
+  'Integration — integration-postgres',
   'Integration — integration-stores, proof-kit-services',
 ]
 const TARGETS = ['astro', 'nextjs', 'admin']
