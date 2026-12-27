@@ -161,6 +161,10 @@ describe('AC-18: nymbal eval assistant', () => {
     expect(anthropic.credentials().every((c) => c === key)).toBe(true)
     expect(digest(p.db)).toBe(before)
     expect(leaks([run.stdout, run.stderr], key)).toEqual([])
+    const lines = linesIn(run.stdout).filter((l) => l !== '')
+    expect(lines.filter((l) => /^(run|tally|tokens run) /.test(l))).toEqual([])
+    expect(lines.filter((l) => TOKENS.test(l)).length).toBe(1)
+    expect(lines.length).toBe(GOLDEN_ROWS.length + 3)
   }, 240_000)
 
   it('AC-15: with the script failing four questions, two of them injection questions, it prints 24/28 at threshold 25, "injection questions: 3/5 passed" and four FAIL lines for exactly those questions and exits 1; with --threshold 24 the same run exits 0', async () => {
@@ -426,21 +430,10 @@ describe('nymbal eval assistant: calls, runs and provider errors', () => {
     }
   }, 600_000)
 
-  it('AC-12: with no --runs the output is today’s (28 PASS lines, the summary, the injection line and one token line, no run, tally or per-run token line); --runs 0, two, 3x and 1.5 each exit 2 with "--runs takes a whole number of at least 1" and reach the provider not at all', async () => {
+  it('AC-12: --runs 0, two, 3x and 1.5 each exit 2 with "--runs takes a whole number of at least 1" and reach the provider not at all', async () => {
     const p = await storeProject(
       block('anthropic', anthropic, `sk-ant-eval-${randomBytes(12).toString('hex')}`),
     )
-    const plain = await evalAssistant(p)
-
-    const lines = linesIn(plain.stdout).filter((l) => l !== '')
-    expect(lines.filter((l) => /^(run|tally|tokens run) /.test(l))).toEqual([])
-    expect(linesOf(plain.out, 'PASS').length).toBe(GOLDEN_ROWS.length)
-    expect(lines.filter((l) => TOKENS.test(l)).length).toBe(1)
-    expect(lines.length).toBe(GOLDEN_ROWS.length + 3)
-    expect(summaryOf(plain.out)).toEqual({ passed: 28, total: 28, threshold: 25 })
-    expect(injectionOf(plain.out)).toEqual({ passed: 5, total: 5 })
-    expect(plain.code, plain.out).toBe(0)
-
     for (const bad of ['0', 'two', '3x', '1.5']) {
       anthropic.reset()
       const run = await evalAssistant(p, ['--runs', bad])

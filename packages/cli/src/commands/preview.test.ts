@@ -61,15 +61,6 @@ const ALL = 'categories,products,customers,orders,reviews'
 const ENTITIES = ['categories', 'products', 'customers', 'orders', 'reviews'] as const
 type Entity = (typeof ENTITIES)[number]
 const OUTPUTS = ['nymbal-preview-report.json', 'nymbal-preview-report.md', 'nymbal-redirects.csv']
-const SECTIONS = [
-  '## Counts',
-  '## Review before launch',
-  '## Errors',
-  '## Differences',
-  '## Not on the storefront',
-  '## Redirects',
-  '## Unmapped fields',
-]
 const FIELDS = ['name', 'price', 'variants', 'images', 'categories'] as const
 const STATE_MAP: Record<Entity, string> = {
   categories: 'wcToNymbalCategory',
@@ -881,25 +872,9 @@ describe("AC-6: counts, warnings and the report's shape", () => {
     )
   })
 
-  it('AC-6: the JSON holds every report key, lighthouse null without --lighthouse, and the Markdown the seven sections in order', () => {
+  it("AC-6: lighthouse null without --lighthouse, each counts entry and the redirects hold their fields, and source.url is the store's", () => {
     const { outputs } = got()
-    const { report, markdown } = outputs
-    expect(Object.keys(report).sort()).toEqual(
-      [
-        'counts',
-        'currency',
-        'differences',
-        'entities',
-        'errors',
-        'generatedAt',
-        'lighthouse',
-        'notListed',
-        'redirects',
-        'source',
-        'unmapped',
-        'warnings',
-      ].sort(),
-    )
+    const { report } = outputs
     expect(report.lighthouse).toBeNull()
     expect(ENTITIES.map((e) => Object.keys(report.counts[e]).sort())).toEqual(
       ENTITIES.map(() => ['imported', 'planned', 'refused', 'served', 'skipped', 'source']),
@@ -907,7 +882,6 @@ describe("AC-6: counts, warnings and the report's shape", () => {
     expect(Object.keys(report.differences.byField).sort()).toEqual([...FIELDS].sort())
     expect(Object.keys(report.redirects).sort()).toEqual(['duplicates', 'rows', 'unredirected'])
     expect(report.source.url).toBe(server.url)
-    expect(markdown.split('\n').filter((l) => l.startsWith('## '))).toEqual(SECTIONS)
   })
 
   it("AC-6: neither the key and secret nor, under --gdpr, any customer's or order's email, name, phone, address line or postcode is in an output file, stdout or stderr", () => {

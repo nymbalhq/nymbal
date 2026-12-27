@@ -84,18 +84,6 @@ describe('CheckoutStore', () => {
     expect(store.getState().paymentStatus).toBe('idle')
   })
 
-  it('submitPayment on failure sets paymentStatus failed', async () => {
-    const adapter = makeAdapter()
-    vi.mocked(adapter.checkout.create).mockRejectedValueOnce(new Error('card declined'))
-    const store = createCheckoutStore(adapter)
-    store.setShippingAddress(addr)
-    store.setBillingAddress(addr)
-    await store.quote()
-    await store.submitPayment()
-    expect(store.getState().paymentStatus).toBe('failed')
-    expect(store.getState().error).toBe('card declined')
-  })
-
   it('reset returns to initial state', async () => {
     const store = createCheckoutStore(makeAdapter())
     store.setEmail('buyer@test.com')

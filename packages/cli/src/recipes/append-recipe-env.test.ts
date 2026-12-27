@@ -149,20 +149,4 @@ describe('AC-3: appendRecipeEnv', () => {
     )
     expect(checked - start).toBe(200)
   })
-
-  it('AC-3: on the scaffold .env.example, stripe adds STRIPE_PUBLISHABLE_KEY and leaves the commented secrets as they are', () => {
-    const scaffoldExample = readFileSync(
-      join(REPO, 'packages/create-app/scaffold/templates/astro/_dot.env.example'),
-      'utf8',
-    )
-    const stripe = real.find((r) => r.name === 'stripe')!
-    const after = linesOf(appendRecipeEnv(scaffoldExample, stripe))
-    const before = linesOf(scaffoldExample)
-    expect(after.filter(declares('STRIPE_SECRET_KEY'))).toEqual(
-      before.filter(declares('STRIPE_SECRET_KEY')),
-    )
-    expect(after.filter(declares('STRIPE_PUBLISHABLE_KEY')).length).toBe(
-      before.filter(declares('STRIPE_PUBLISHABLE_KEY')).length + 1,
-    )
-  })
 })

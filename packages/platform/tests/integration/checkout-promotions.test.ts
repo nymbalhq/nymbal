@@ -969,8 +969,6 @@ describe('AC-25: no intent for a total of 0 on a cart with money in it', () => {
 
     expect(cart.totals.subtotalMinor).toBe(0)
     expect(cart.totals.totalMinor).toBe(0)
-    expect(cart.promotions.codes.find((c) => c.code === promotion.code)?.reason).not.toBe(
-      'free_order_unsupported',
-    )
+    expect(cart.promotions.codes).toEqual([{ code: promotion.code, status: 'accepted' }])
   })
 })

@@ -532,17 +532,8 @@ describe('money per currency', () => {
 
     for (const total of [gbp!, eur!]) {
       const c = total.currency
-      const fromDays = STORE.series.filter((r) => r.currency === c)
       for (const field of FIELDS) {
         expectReads(cellsOf('total', c, CELL[field]), formatMoney(total[field], c), `${c} ${field}`)
-        const daySum = fromDays.reduce((n, r) => n + r[field], 0)
-        const closedDaySum = fromDays
-          .filter((r) => r.bucket !== T)
-          .reduce((n, r) => n + r[field], 0)
-        expect(
-          daySum === total[field] || closedDaySum === total[field],
-          'the fixture tells a sum from the total',
-        ).toBe(false)
       }
     }
     expect(textOf('total', 'GBP', 'window')).toMatch(

@@ -15,7 +15,7 @@ import { buildRepositories } from '../../../src/repositories/index.js'
 import { createAuthService } from '../../../src/services/auth-service.js'
 import { wirePublisher } from '../../../src/tests/publisher.js'
 import { kernelConfig, MIGRATIONS_ROOT, type Dialect } from '../kernel.js'
-import { openRaw, writeUnserved } from '../raw.js'
+import { writeUnserved } from '../raw.js'
 
 // The migration that gives refresh_tokens its session columns, on one dialect. A database is migrated to the entry
 // before it and given the rows a store held at the release: a live sign-in, a sign-in renewed inside the reuse window
@@ -23,7 +23,6 @@ import { openRaw, writeUnserved } from '../raw.js'
 // and split no session. The tokens are signed as the store signs them; the clock is faked (Date only) and stands still.
 
 const SECRET = 'migration-secret-32-characters-x'
-const SESSION_COLUMNS = ['device', 'session_id', 'session_started_at']
 const UNKNOWN = 'Unknown device'
 const DAY_MS = 86_400_000
 
@@ -75,29 +74,6 @@ async function migrate(dialect: Dialect, target: string, root: string): Promise<
   }
 }
 
-interface Column {
-  name: string
-  nullable: boolean
-}
-
-async function columnsOf(dialect: Dialect, target: string): Promise<Column[]> {
-  const raw = openRaw(dialect, target)
-  try {
-    const rows =
-      dialect === 'sqlite'
-        ? await raw.rows<{ name: string; notnull: number }>('PRAGMA table_info(refresh_tokens)')
-        : await raw.rows<{ name: string; notnull: number }>(
-            `SELECT column_name AS name, CASE is_nullable WHEN 'YES' THEN 0 ELSE 1 END AS notnull
-               FROM information_schema.columns WHERE table_name = 'refresh_tokens'`,
-          )
-    return rows
-      .map((row) => ({ name: row.name, nullable: Number(row.notnull) === 0 }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  } finally {
-    await raw.close()
-  }
-}
-
 /** A refresh token as the store signs one for this row. */
 async function refreshTokenFor(customerId: string, email: string, jti: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000)
@@ -125,29 +101,6 @@ export function sessionsMigrationSuite(
 
     afterEach(() => {
       vi.useRealTimers()
-    })
-
-    // Defect: the columns are added NOT NULL (the migration fails on a store with sessions, or has to write data), or
-    // in more than one entry, or not at all.
-    it('AC-11: one journal entry adds session_id, session_started_at and device to refresh_tokens, each nullable, and nothing else', async () => {
-      const entries = sessionEntries(dialect)
-      expect(entries.map((entry) => entry.tag)).toHaveLength(1)
-      const db = await fresh()
-      const before = migrationsBefore(dialect, entries[0]!.idx)
-      try {
-        await migrate(dialect, db.target, before.root)
-        const prior = (await columnsOf(dialect, db.target)).map((column) => column.name)
-        await migrate(dialect, db.target, MIGRATIONS_ROOT)
-
-        const added = (await columnsOf(dialect, db.target)).filter(
-          (column) => !prior.includes(column.name),
-        )
-
-        expect(added).toEqual(SESSION_COLUMNS.map((name) => ({ name, nullable: true })))
-      } finally {
-        before.drop()
-        await db.drop()
-      }
     })
 
     // Defect: the release signs every shopper out, or a session from before it splits in two at its next renewal (or

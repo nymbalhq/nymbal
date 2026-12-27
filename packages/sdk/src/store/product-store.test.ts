@@ -60,18 +60,10 @@ describe('ProductStore', () => {
         await store.loadBySlug('test-product')
         expect(store.getState().product?.variants.map((v) => v.id)).toEqual(ids)
         expect(store.getState().selectedVariant?.id).toBe(ids[0])
+        expect(store.getState().loading).toBe(false)
       }),
       { numRuns: 20 },
     )
-  })
-
-  it('loadBySlug fetches product and selects first variant', async () => {
-    const store = createProductStore(makeAdapter())
-    await store.loadBySlug('test-product')
-    const state = store.getState()
-    expect(state.product?.slug).toBe('test-product')
-    expect(state.selectedVariant?.id).toBe('v1')
-    expect(state.loading).toBe(false)
   })
 
   it('loadBySlug sets error state on failure', async () => {

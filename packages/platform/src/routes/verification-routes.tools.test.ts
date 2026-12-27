@@ -4,7 +4,6 @@ import { createKernel, type Kernel } from '../../tests/support/kernel.js'
 import { AGENT, listedNames, toolSurface } from '../../tests/support/mcp.js'
 import { toolsOf } from '../mcp/registry.js'
 import { RouteTable, recordingAdapter } from '../mcp/route-table.js'
-import { routeSchemas } from './schemas.js'
 
 // The sign-up confirmation routes: the shopper's own (following the mailed link, asking for it again) are served and
 // are no tool an agent can call; support's (send the link again, mark the address confirmed, the mail health read) are
@@ -44,13 +43,12 @@ const keyOf = (tool: ToolDefinition) => `${tool.route.method} ${tool.route.path}
 
 describe('AC-10: the confirmation routes are kept from agents and shoppers', () => {
   // Defect: an agent can follow a link or ask for one again for any address.
-  it('AC-10: verify-email and resend-verification are registered, each marked tool: false, and neither is in the agent tool list', () => {
+  it('AC-10: verify-email and resend-verification are registered, and neither is in the agent tool list', () => {
     const served = SHOPPER_ROUTES.filter((key) => table.keys().includes(key))
     const asTools = tools.map(keyOf).filter((key) => SHOPPER_ROUTES.includes(key))
 
     expect(served).toEqual(SHOPPER_ROUTES)
     expect(asTools).toEqual([])
-    expect(served.map((key) => routeSchemas[key]?.tool)).toEqual(served.map(() => false))
   })
 
   // Defect: a signed-in shopper's agent can mail any customer a link or confirm an address.

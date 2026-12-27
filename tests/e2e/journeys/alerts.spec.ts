@@ -285,15 +285,9 @@ test.describe('back-in-stock alerts', () => {
     const caps = await storeCapabilities(request)
     const delivering = isCustomProject(testInfo.project.name)
     expect(delivers(caps), JSON.stringify(caps)).toBe(delivering)
+    test.skip(!delivering, 'the native store has no notify-me form; AC-9 asserts that')
     const token = await adminToken(request)
     const product = await ownProduct(request, token, 0)
-
-    if (!delivering) {
-      await page.goto(`/product/${product.slug}`)
-      await hydrated(page)
-      expect(await page.locator(TAG).count()).toBe(0)
-      return
-    }
 
     const mail = await mailbox()
     const tag = randomUUID().slice(0, 8)
@@ -360,15 +354,9 @@ test.describe('back-in-stock alerts', () => {
     const caps = await storeCapabilities(request)
     const delivering = isCustomProject(testInfo.project.name)
     expect(delivers(caps), JSON.stringify(caps)).toBe(delivering)
+    test.skip(!delivering, 'the native store has no notify-me form; AC-9 asserts that')
     const token = await adminToken(request)
     const product = await ownProduct(request, token, 0)
-
-    if (!delivering) {
-      await page.goto(`/product/${product.slug}`)
-      await hydrated(page)
-      expect(await page.locator(TAG).count()).toBe(0)
-      return
-    }
 
     const mail = await mailbox()
     const tag = randomUUID().slice(0, 8)

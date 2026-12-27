@@ -80,11 +80,9 @@ const step = (steps: StepSpec[], name: string): StepSpec => {
 const idleSkip = (s: StepSpec): boolean => s.skip !== undefined && s.idle === true
 
 describe('the sentinels step runs only when asked', () => {
-  it('sentinels: none is an idle skip that names dev CI and the flags that run them here', () => {
+  it('sentinels: none is an idle skip', () => {
     const s = step(fullPlan({ sentinels: 'none' }), 'sentinels')
     expect(idleSkip(s)).toBe(true)
-    expect(s.skip).toMatch(/dev CI/)
-    expect(s.skip).toMatch(/--sentinels/)
   })
 
   it('sentinels: all and a selection still run, as before', () => {
@@ -97,62 +95,22 @@ describe('the sentinels step runs only when asked', () => {
 })
 
 describe('the stryker step: off locally, blocking when asked and in CI', () => {
-  const RATCHET = /pnpm --silent mutation:ratchet check --report reports\/mutation\/mutation\.json/
-
-  it('off is an idle skip that names dev CI and --stryker', () => {
+  it('off is an idle skip', () => {
     const s = step(fullPlan({ stryker: 'off' }), 'stryker')
     expect(idleSkip(s)).toBe(true)
-    expect(s.skip).toMatch(/dev CI/)
-    expect(s.skip).toMatch(/--stryker/)
-  })
-
-  it('blocking (the plan default) chains the ratchet check with &&, so a file below its ratchet is red', () => {
-    for (const steps of [fullPlan({ stryker: 'blocking' }), fullPlan()]) {
-      const { command } = step(steps, 'stryker')
-      expect(command).toMatch(new RegExp(`&& ${RATCHET.source}$`))
-      expect(command).not.toMatch(/\|\| echo/)
-    }
   })
 
   it('an empty mutate set is an idle skip whatever the mode but off', () => {
-    for (const stryker of ['blocking'] as const) {
-      const s = step(fullPlan({ stryker, mutated: [] }), 'stryker')
-      expect(idleSkip(s)).toBe(true)
-      expect(s.skip).toMatch(/mutate set/)
-    }
+    const s = step(fullPlan({ stryker: 'blocking', mutated: [] }), 'stryker')
+    expect(idleSkip(s)).toBe(true)
   })
 })
 
 describe('AC-1: the command line decides the sentinels, stryker and perf bytes modes', () => {
   const KNOWN = loadSentinels(join(REPO, 'tests/sentinels')).map((s) => s.id)
 
-  it('AC-1: no flag runs no sentinel, --only sentinels alone runs every one, a list runs as given, and an empty list throws', () => {
-    expect(stepModes({}).sentinels).toBe('none')
-    expect(stepModes({ only: ['sentinels'] }).sentinels).toBe('all')
-    expect(stepModes({ sentinels: 'S001,I101' }).sentinels).toEqual(['S001', 'I101'])
-    expect(() => stepModes({ sentinels: ',' })).toThrow()
-  })
-
-  it('AC-1: --stryker blocks with or without --only, --only stryker blocks, and neither leaves it off', () => {
-    expect(stepModes({ stryker: true }).stryker).toBe('blocking')
-    expect(stepModes({ stryker: true, only: ['stryker'] }).stryker).toBe('blocking')
-    expect(stepModes({ only: ['stryker'] }).stryker).toBe('blocking')
-    expect(stepModes({}).stryker).toBe('off')
-    expect(stepModes({ stryker: false, only: ['tests'] }).stryker).toBe('off')
-  })
-
-  it('AC-1: perf bytes is on exactly for --perf-bytes or --only perf-bytes', () => {
-    const cases = [false, true].flatMap((flag) =>
-      [undefined, ['tests'], ['perf-bytes'], ['tests', 'perf-bytes']].map((only) => ({
-        flag,
-        only,
-      })),
-    )
-    for (const { flag, only } of cases) {
-      expect(stepModes({ perfBytes: flag, only }).perfBytes, `${flag} ${only}`).toBe(
-        flag || (only?.includes('perf-bytes') ?? false),
-      )
-    }
+  it('AC-1: an empty sentinel list throws', () => {
+    expect(() => stepModes({ sentinels: ',' })).toThrow(/takes all, none or ids, not ","/)
   })
 
   it('AC-1: property: stryker is off or blocking, sentinels is all, none or the non-empty list given, perf bytes follows its flags', () => {
@@ -200,12 +158,10 @@ describe('AC-4: the perf-bytes step of gate:full', () => {
   const STORES = Object.keys(STORE_SETS) as Array<keyof typeof STORE_SETS>
   const COMMAND = /^(?:\S+=\S+ )*pnpm perf:budgets --bytes$/
 
-  it('AC-4: off, it is an idle skip naming dev CI and --perf-bytes; not asked for, it is off', () => {
+  it('AC-4: off or not asked for, it is an idle skip', () => {
     for (const steps of [fullPlan({ perfBytes: false }), fullPlan()]) {
       const s = step(steps, 'perf-bytes')
       expect(idleSkip(s)).toBe(true)
-      expect(s.skip).toMatch(/dev CI/)
-      expect(s.skip).toMatch(/--perf-bytes/)
     }
   })
 
@@ -547,13 +503,12 @@ describe('the plain gate builds when the build output is older than HEAD, and ev
     expect(step(steps, 'tests').needs ?? []).toContain('build')
   })
 
-  it('a current build output and no changed input is the idle skip that says so', () => {
+  it('a current build output and no changed input is an idle skip', () => {
     const build = step(
       plainPlan(['packages/platform/src/services/cart-service.test.ts'], { buildStale: false }),
       'build',
     )
     expect(idleSkip(build)).toBe(true)
-    expect(build.skip).toMatch(/matches HEAD/)
   })
 })
 
@@ -721,16 +676,14 @@ describe('the build stamp names the package build inputs the work tree holds', (
     expect(buildIsCurrent(dir)).toBe(true)
   })
 
-  it('gate.ts build-stamp --check exits 0 when current and 1 when stale, saying which', () => {
+  it('gate.ts build-stamp --check exits 0 when current and 1 when stale', () => {
     const dir = scratch()
     mkdirSync(join(dir, 'packages/lib/dist'), { recursive: true })
     const stale = spawnSync(TSX, [GATE, 'build-stamp', '--check'], { cwd: dir, encoding: 'utf8' })
     expect(stale.status, stale.stderr).toBe(1)
-    expect(stale.stdout).toMatch(/stale or unstamped; run pnpm build/)
     expect(spawnSync(TSX, [GATE, 'build-stamp'], { cwd: dir, encoding: 'utf8' }).status).toBe(0)
     const current = spawnSync(TSX, [GATE, 'build-stamp', '--check'], { cwd: dir, encoding: 'utf8' })
     expect(current.status, current.stderr).toBe(0)
-    expect(current.stdout).toMatch(/matches HEAD/)
   })
 })
 

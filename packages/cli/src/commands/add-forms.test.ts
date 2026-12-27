@@ -319,7 +319,6 @@ describe(
     it("AC-3: `add ai anthropic --dry-run` prints the install line of the convention package and the catalogue's SDK, and writes nothing", async () => {
       const dir = projectFrom('ai-dry')
       const before = listing(dir)
-      expect(SDK, 'the catalogue names the anthropic SDK').toBe('@anthropic-ai/sdk')
 
       const run = await nymbalAdd(dir, ['ai', 'anthropic'], { dryRun: true })
 

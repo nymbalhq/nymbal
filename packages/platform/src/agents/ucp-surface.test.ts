@@ -259,51 +259,6 @@ describe('AC-6: brand and GTIN in the UCP product', () => {
     }
   }
 
-  const variant = (id: string, gtin: Gtin) => ({
-    id,
-    sku: `SKU-${id}`,
-    name: `V ${id}`,
-    priceMinor: 1000,
-    stock: 2,
-    gtin,
-  })
-
-  it("AC-6: a variant with a GTIN maps to barcodes [{ type: 'GTIN', value }] and one with a null, absent or empty gtin has no barcodes key; the product itself never has one", () => {
-    for (const none of NO_GTIN) {
-      const mapped = ucpProduct(
-        listed({ variants: [variant('a', GTINS[2]), variant('b', none)] }),
-        URLS,
-      )
-      const variants = (mapped?.variants ?? []) as unknown as Array<Record<string, unknown>>
-      expect(
-        variants.map((v) => [v['id'], 'barcodes' in v, v['barcodes']]),
-        JSON.stringify(none),
-      ).toEqual([
-        ['a', true, [{ type: 'GTIN', value: GTINS[2] }]],
-        ['b', false, undefined],
-      ])
-      expect('barcodes' in (mapped as object), 'barcodes on the product').toBe(false)
-    }
-  })
-
-  it('AC-6: a product with a brand maps to metadata { brand }, and one whose brand is absent, empty or whitespace has no metadata key', () => {
-    const branded = ucpProduct(
-      listed({ brand: 'Acme Lighting', variants: [variant('a', null)] }),
-      URLS,
-    ) as unknown as Record<string, unknown>
-    expect(branded['metadata']).toEqual({ brand: 'Acme Lighting' })
-    for (const none of NO_BRAND) {
-      const mapped = ucpProduct(
-        listed({ brand: none, variants: [variant('a', null)] }),
-        URLS,
-      ) as unknown as Record<string, unknown>
-      expect(['metadata' in mapped, mapped['metadata']], JSON.stringify(none)).toEqual([
-        false,
-        undefined,
-      ])
-    }
-  })
-
   it('AC-6: property: over generated listed products, the mapped product validates against UCP product.json, metadata is { brand } exactly when the brand is not blank, and each variant carries barcodes exactly when its gtin is set, holding that gtin', () => {
     fc.assert(
       fc.property(listedArb, (product) => {

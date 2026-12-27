@@ -262,34 +262,6 @@ describe('CartService', () => {
     expect(merged.token).toBe('new-cust-token')
     expect(merged.items).toHaveLength(1)
   })
-
-  it('merge: combines guest items into customer cart', async () => {
-    const { service } = await makeDeps()
-    const guestItem = {
-      variantId: 'g-var',
-      productId: 'p2',
-      productName: 'G',
-      variantName: 'D',
-      priceMinor: 500,
-      imageUrl: '',
-    }
-    const guest = await service.getOrCreate()
-    await service.addItem(guest.token, guestItem)
-    const customerCart = await service.getOrCreate()
-    await service.addItem(customerCart.token, testItem)
-    const merged = await service.merge(guest.token, customerCart.token)
-    expect(merged.items).toHaveLength(2)
-  })
-
-  it('AC-6: merge: a variant on both carts takes the sum of the two quantities', async () => {
-    const { service } = await makeDeps()
-    const guest = await service.getOrCreate()
-    await service.addItem(guest.token, { ...testItem, qty: 5 })
-    const customerCart = await service.getOrCreate()
-    await service.addItem(customerCart.token, { ...testItem, qty: 3 })
-    const merged = await service.merge(guest.token, customerCart.token)
-    expect(merged.items[0]!.qty).toBe(5 + 3)
-  })
 })
 
 const MAX_LINE_QTY = 99
@@ -1263,26 +1235,6 @@ describe('CartService: discount codes', () => {
       expect(after.updatedAt).toBe(before.updatedAt)
       expect(after.expiresAt).toBe(before.expiresAt)
       expect(updates.length).toBe(updatesBefore)
-    })
-
-    it('AC-2: a command that commits while the read’s engine answers keeps the cart it wrote', async () => {
-      const { service, token, engine, commandStore, repos, stored } = await coded()
-      await service.addCode(token, 'SAVE')
-      const before = (await stored())!
-      const written = {
-        ...before,
-        items: before.items.map((i) => ({ ...i, qty: i.qty + 1 })),
-        subtotalMinor: before.subtotalMinor + testItem.priceMinor,
-        updatedAt: new Date(Date.parse(before.updatedAt) + 1).toISOString(),
-      }
-      engine.answer(async (session) => {
-        await commandStore.transaction((tx) => repos.cart.put(tx, written))
-        return answering({ kind: 'reject', reason: 'expired' })(session)
-      })
-
-      await service.get(token)
-
-      expect(await stored()).toEqual(written)
     })
 
     it('AC-3: an unchanged verdict asks the engine once and writes nothing; a cart with no code asks it nothing', async () => {

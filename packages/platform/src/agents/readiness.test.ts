@@ -88,15 +88,6 @@ function named(fields: readonly string[]): string {
 }
 
 describe('AC-10: the agents line names what each AI surface withholds', () => {
-  it('AC-10: on the default config the detail ends "; customer fields: mcp withholds email, phone, address, postcode; assistant masks email, phone, address, postcode"', () => {
-    const clause =
-      '; customer fields: mcp withholds email, phone, address, postcode; assistant masks email, phone, address, postcode'
-
-    const { detail } = agentReadiness(kernelConfig('sqlite'), {})
-
-    expect(detail.slice(-clause.length)).toBe(clause)
-  })
-
   // Kills: the withhold list left out, a field printed out of the config's order, `masks` under customerData false,
   // an absent key read as nothing, and a clause that changes the line's status.
   it('AC-10: property: for any agents.mcp.withhold and agents.assistant customerData and mask, each set or left out, on any of the ok, degraded and ucp off cases, the detail ends with exactly "; customer fields: mcp withholds <W>; assistant <A>" and the status is the one the case gives without it', () => {

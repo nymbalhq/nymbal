@@ -189,7 +189,10 @@ test.describe('The order list’s bulk actions', () => {
     )
 
     await page.getByTestId('admin-orders-bulk-submit').dblclick()
-    await expect(page.getByTestId('admin-orders-bulk-result')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('admin-orders-bulk-result')).toHaveText(/^\D*2\D*$/, {
+      timeout: 15_000,
+    })
+    await expect(page.locator('[data-testid^="admin-orders-bulk-failed-"]')).toHaveCount(0)
     await page.getByTestId('admin-orders-bulk-dismiss').click()
 
     for (const order of cancelled) {
@@ -197,8 +200,12 @@ test.describe('The order list’s bulk actions', () => {
         'Cancelled',
         { timeout: 15_000 },
       )
-      expect((await readOrder(request, token, order.orderNumber)).status).toBe('cancelled')
-      expect(await cancelEntries(request, token, order.orderId)).toHaveLength(1)
+      const read = await readOrder(request, token, order.orderNumber)
+      expect(read.status).toBe('cancelled')
+      expect(read.history.filter((h) => h.toStatus === 'cancelled')).toHaveLength(1)
+      expect((await cancelEntries(request, token, order.orderId)).map((e) => e.outcome)).toEqual([
+        'applied',
+      ])
       await expect
         .poll(() => servedStock(request, order.product), {
           timeout: 10_000,
@@ -214,32 +221,5 @@ test.describe('The order list’s bulk actions', () => {
       paidBefore.history.length,
     ])
     expect(await cancelEntries(request, token, paid.orderId)).toEqual([])
-  })
-
-  test('AC-16: a double-clicked Submit on a two-order cancel makes one change per order: one Activity entry of any outcome each, one Cancelled timeline entry each, and a result of two changed and none failed', async ({
-    page,
-    request,
-  }) => {
-    test.setTimeout(120_000)
-    const token = await adminToken(request)
-    const orders = [await place(request, token, 'pending'), await place(request, token, 'pending')]
-
-    await openWithSelected(
-      page,
-      orders.map((o) => o.orderNumber),
-    )
-    await page.getByTestId('admin-orders-bulk-cancel').click()
-    await page.getByTestId('admin-orders-bulk-submit').dblclick()
-
-    const result = page.getByTestId('admin-orders-bulk-result')
-    await expect(result).toHaveText(/^\D*2\D*$/, { timeout: 15_000 })
-    await expect(page.locator('[data-testid^="admin-orders-bulk-failed-"]')).toHaveCount(0)
-
-    for (const order of orders) {
-      const entries = await cancelEntries(request, token, order.orderId)
-      expect(entries.map((e) => e.outcome)).toEqual(['applied'])
-      const { history } = await readOrder(request, token, order.orderNumber)
-      expect(history.filter((h) => h.toStatus === 'cancelled').length).toBe(1)
-    }
   })
 })

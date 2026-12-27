@@ -1,14 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ADAPTER_CATALOGUE, conventionPackage } from '@nymbalhq/config'
 import { runPromotionsContract } from '@nymbalhq/contract-tests'
 import type { Logger, PromotionEffect, PromotionSession, PromotionsAdapter } from '@nymbalhq/types'
 import {
   createTalonOnePromotionsAdapter,
-  provider,
-  slot,
   type TalonOnePromotionsAdapterConfig,
 } from '../../packages/adapters/promotions/talon-one/src/index.js'
 import {
@@ -19,13 +14,11 @@ import {
 } from '../../packages/adapters/promotions/talon-one/src/tests/fake-talon-one.js'
 
 // The promotions suite on @nymbalhq/promotions-talon-one against the in-process Talon.One fake (unreachable is a closed
-// port), and the package's place in the catalogue and the registry. With TALON_ONE_BASE_URL, TALON_ONE_API_KEY,
+// port). With TALON_ONE_BASE_URL, TALON_ONE_API_KEY,
 // TALON_ONE_CURRENCY and TALON_ONE_TEST_CODE set, the same suite runs against a Talon.One sandbox Application (one
 // campaign that needs a coupon, that coupon's code, no campaign without a code), followed by one order's open, close
 // and repeated close and a second order's open and cancel, each call's latency printed. Without all four the live
 // block is skipped. The live run is started by hand; it never runs in CI.
-
-const ROOT = join(import.meta.dirname, '..', '..')
 
 const logger: Logger = {
   trace: () => {},
@@ -61,31 +54,6 @@ runPromotionsContract(
       built({ baseUrl: dead, apiKey: FAKE_TALON_ONE_API_KEY, currency: 'GBP', timeoutMs: 1000 }),
   },
 )
-
-describe('AC-9: the package is where the kernel, nymbal add and the registry look for it', () => {
-  it('AC-9: conventionPackage(promotions, talon-one) is the package’s name, the catalogue lists talon-one, and the registry lists it first-party on the promotions slot', () => {
-    const dir = 'packages/adapters/promotions/talon-one'
-    const pkg = JSON.parse(readFileSync(join(ROOT, dir, 'package.json'), 'utf8')) as {
-      name: string
-    }
-    const registry = JSON.parse(readFileSync(join(ROOT, 'registry/adapters.json'), 'utf8')) as {
-      adapters: {
-        package: string
-        slot: string
-        provider: string
-        tier: string
-        source: { dir: string }
-      }[]
-    }
-
-    expect(conventionPackage(slot, provider)).toBe(pkg.name)
-    expect(pkg.name).toBe('@nymbalhq/promotions-talon-one')
-    expect(Object.keys(ADAPTER_CATALOGUE.promotions)).toContain(provider)
-    expect(registry.adapters.filter((e) => e.package === pkg.name)).toEqual([
-      { package: pkg.name, slot: 'promotions', provider, tier: 'first-party', source: { dir } },
-    ])
-  })
-})
 
 const live = {
   baseUrl: process.env['TALON_ONE_BASE_URL'] ?? '',

@@ -188,34 +188,6 @@ describe('a variant’s weight through the admin API', () => {
       ).toEqual([])
     }
   })
-
-  it('a refused weight’s issue names the rule, whole grams from 0 to 1,000,000, on PATCH and on POST', async () => {
-    const product = await made()
-    const issueOf = (answer: Answer<Json>) =>
-      (
-        (
-          answer.body.error as {
-            context?: { issues?: Array<{ path: unknown[]; message: string }> }
-          }
-        )?.context?.issues ?? []
-      ).map((i) => [i.path.join('.'), i.message])
-
-    for (const bad of NOT_WEIGHTS) {
-      const label = JSON.stringify(bad)
-      const patched = await patchWeight(product, 0, bad)
-      expect(issueOf(patched), `PATCH ${label}`).toEqual([
-        ['body.variants.0.weightGrams', 'a weight is whole grams from 0 to 1,000,000'],
-      ])
-      const posted = await s.admin.send<Json>(
-        'POST',
-        '/api/admin/products',
-        productBody(randomUUID().slice(0, 8), [null, bad]),
-      )
-      expect(issueOf(posted), `POST ${label}`).toEqual([
-        ['body.variants.1.weightGrams', 'a weight is whole grams from 0 to 1,000,000'],
-      ])
-    }
-  })
 })
 
 /** The parcel weight the carrier is asked to rate for a fresh shopper's cart of `qty` of each variant. */

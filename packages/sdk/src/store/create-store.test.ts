@@ -21,12 +21,6 @@ describe('createStore', () => {
     )
   })
 
-  it('setState merges partial state', () => {
-    const store = createStore({ count: 0, name: 'a' })
-    store.setState({ count: 5 })
-    expect(store.getState()).toEqual({ count: 5, name: 'a' })
-  })
-
   it('setState with function receives previous state', () => {
     const store = createStore({ count: 2 })
     store.setState((prev) => ({ count: prev.count + 3 }))

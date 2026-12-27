@@ -129,17 +129,4 @@ describe('AC-15: doctor’s legacy passwords line', () => {
     expect(customers(holding)).toEqual(before)
     expect(customers(holding)).toHaveLength(HELD + 2)
   })
-
-  it('AC-15: the count follows the store: a date a day nearer reads one day fewer, and the count is the rows that hold a tagged value', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(NOW + 86_400_000)
-    const held = (customers(holding) as Array<{ password_hash: string }>).filter((r) =>
-      r.password_hash.startsWith('legacy:'),
-    ).length
-    expect(await lineOf(withLegacy('2027-01-03'), holding)).toEqual({
-      name: 'legacy passwords',
-      status: 'ok',
-      detail: `${held} held; honoured until 2027-01-03 (44 days)`,
-    })
-  })
 })

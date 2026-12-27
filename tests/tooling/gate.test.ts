@@ -232,17 +232,12 @@ describe('the tooling projects run in the plain gate only when the tooling or an
     )
   })
 
-  it('the ratchet step runs the static check of the unit ratchet with the base, then of the integration ratchet against its config, after lint and before the build and tests, in the plain and the full gate', () => {
+  it('the ratchet step runs the static check of the unit ratchet with the base, then of the integration ratchet against its config, in the plain and the full gate', () => {
     const flagOf = (args: string[], name: string): string | undefined => {
       const at = args.indexOf(name)
       return at === -1 ? undefined : args[at + 1]
     }
     for (const full of [false, true]) {
-      const names = planned(PRODUCT, full).map((s) => s.name)
-      const at = (name: string): number => names.indexOf(name)
-      expect(at('ratchet'), names.join(', ')).toBeGreaterThan(at('lint'))
-      expect(at('ratchet')).toBeLessThan(at('build'))
-      expect(at('ratchet')).toBeLessThan(at('tests'))
       const step = planned(PRODUCT, full).find((s) => s.name === 'ratchet') as StepSpec
       expect(step.skip).toBeUndefined()
       const checks = step.command

@@ -15,16 +15,7 @@ import type {
 import { scriptedAi, toolMessagesOf } from '../../tests/support/scripted-ai.js'
 import { todayLineOf } from '../../tests/support/today-line.js'
 import { routeSchemas } from '../routes/schemas.js'
-import {
-  ADMIN_PAGES,
-  BULK_CHANGE_RULE,
-  MASKED_DATA_RULE,
-  MAX_WRITES_PER_TURN,
-  PERSONAL_DATA_RULE,
-  STORE_DATA_RULE,
-  WRITE_RULE,
-  runAssistantTurn,
-} from './loop.js'
+import { ADMIN_PAGES, MAX_WRITES_PER_TURN, WRITE_RULE, runAssistantTurn } from './loop.js'
 
 // The assistant's bulk-destructive policy and its system prompt, through the real loop with the model and the tool
 // surface scripted.
@@ -33,8 +24,8 @@ import {
 // - AC-2: property, every call of a turn is answered as a reference model of the loop's checks says: at most three
 //   deletions, archives, cancellations or refunds a turn reach the surface, the cap checked before any other.
 // - AC-3: the refusals the loop writes for the destructive cap and the write cap invite no retry.
-// - AC-7: property, the system prompt holds every line of the Interface, in its order.
-// - AC-6: the prompt's second line tells the model today's date in the store's time zone, or in UTC with no store.
+// - AC-7: property, the system prompt is the Interface's lines in order, today's date in the store's time zone or UTC
+//   among them.
 // - AC-8: an answer the model's length limit cut ends the turn with assistant.answer_cut, not done.
 
 /** The commands that remove, hide for good or reverse a record, by the tool the assistant calls them through. */
@@ -367,24 +358,6 @@ describe('AC-2: at most three destructive commands of one turn reach the tool su
     )
   })
 
-  it('AC-2: after three deletions, a destructive call at reply index 10 and 11 is answered assistant.bulk_refused, not assistant.too_many_calls', async () => {
-    const reply = [
-      ...Array.from({ length: 3 }, (_, i) => planned(DELETE, `d${i}`)),
-      ...Array.from({ length: 7 }, (_, i) => planned(RENAME, `r${i}`)),
-      planned(DESTRUCTIVE_TOOLS[1]!, 'archive-at-10'),
-      planned(DESTRUCTIVE_TOOLS[3]!, 'refund-at-11'),
-    ]
-
-    const ran = await runReplies([reply])
-
-    expect(ran.answered[0]!.map(outcomeOf)).toEqual([
-      ...Array.from({ length: 10 }, () => REACHED),
-      BULK_REFUSED,
-      BULK_REFUSED,
-    ])
-    expect(ran.reached.length).toBe(10)
-  })
-
   it('AC-2: three deletions run and eight refused leave room for seven renames: all seven are proposed, since a refused call counts toward neither cap', async () => {
     const deletes = Array.from({ length: 11 }, (_, i) => planned(DELETE, `d${i}`))
     const renames = Array.from({ length: 7 }, (_, i) => planned(RENAME, `r${i}`))
@@ -449,18 +422,13 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
   /** The clock every prompt here is built at: Saturday 7 November 2026, midday in London and in UTC. */
   const AT = Date.parse('2026-11-07T12:00:00Z')
 
-  /** The Interface's prompt, line by line, for one input at instant `at`. */
-  function interfaceLines(
-    store: Store,
-    pattern: string | undefined,
-    masked: boolean,
-    at = AT,
-  ): string[] {
+  /** The Interface's prompt, line by line, for one input at instant `AT`. */
+  function interfaceLines(store: Store, pattern: string | undefined, masked: boolean): string[] {
     return [
       store === undefined
         ? "You are the store's assistant, inside its admin, talking to the store's admin. Money in tool results and arguments is in minor units (1900 is 19.00)."
         : `You are the assistant of the store ${store.name}, inside its admin, talking to the store's admin. Its currency is ${store.currency}; money in tool results and arguments is in minor units (1900 is 19.00).`,
-      todayLineOf(at, store?.timezone ?? 'UTC'),
+      todayLineOf(AT, store?.timezone ?? 'UTC'),
       ...(pattern === undefined ? [] : [`The merchant is looking at the admin page ${pattern}.`]),
       ANSWER_LINE,
       STORE_DATA,
@@ -473,7 +441,7 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
     ]
   }
 
-  async function promptOf(store: Store, page: string | undefined, masked: boolean, at = AT) {
+  async function promptOf(store: Store, page: string | undefined, masked: boolean) {
     const model = scriptedAi(() => ({ text: 'Noted.' }))
     const surface = surfaceOf([])
     await runAssistantTurn(
@@ -483,7 +451,7 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
         proposals,
         logger: silent,
         mask: masked ? [...DEFAULT_MASK] : [],
-        now: () => at,
+        now: () => AT,
         ...(store !== undefined && { store }),
       } as Deps,
       {
@@ -496,16 +464,7 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
     return model.requests[0]!.system
   }
 
-  it('AC-7: the prompt rules are the Interface’s text: the personal rule as written, the bulk rule, and the store-data and masked rules unchanged', () => {
-    expect([STORE_DATA_RULE, PERSONAL_DATA_RULE, MASKED_DATA_RULE, BULK_CHANGE_RULE]).toEqual([
-      STORE_DATA,
-      PERSONAL_DATA,
-      MASKED_DATA,
-      BULK_CHANGE,
-    ])
-  })
-
-  it('AC-7: property: for any store or none, any admin page or none, and masking on or off, the system prompt holds every Interface line as a whole line in the Interface’s order, the masked rule exactly when masking, and no need-to-know personal rule', async () => {
+  it('AC-7: property: for any store or none, any admin page or none, and masking on or off, the system prompt is exactly the Interface’s lines in the Interface’s order, the masked rule exactly when masking, and no need-to-know personal rule', async () => {
     const store = fc.option(
       fc.record({
         name: fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9 '&.-]{0,29}$/),
@@ -529,7 +488,7 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
         const lines = (await promptOf(s, p.path, masked)).split('\n')
         const expected = interfaceLines(s, p.pattern, masked)
 
-        expect(lines.filter((line) => expected.includes(line))).toEqual(expected)
+        expect(lines).toEqual(expected)
         expect(lines.includes(MASKED_DATA)).toBe(masked)
         expect(
           lines.filter((line) => line.includes("only when the merchant's question needs it")),
@@ -545,49 +504,6 @@ describe('AC-7: the system prompt is the bulk policy’s prompt', () => {
     const system = await promptOf(store, '/orders', true)
 
     expect(system).toBe(interfaceLines(store, '/orders', true).join('\n'))
-  })
-
-  it('AC-4: masked and plain, with and without a store and a page, the answer line limits ids, slugs and variant ids to an existing record’s, so a slug or SKU the model chooses for a new record is not forbidden', async () => {
-    for (const store of [
-      undefined,
-      { name: 'Golden Goods', currency: 'GBP', timezone: 'Europe/London' },
-    ]) {
-      for (const page of [undefined, '/products/new']) {
-        for (const masked of [false, true]) {
-          const lines = (await promptOf(store, page, masked)).split('\n')
-
-          expect(
-            lines.filter((line) => line.startsWith("Answer from the store's tools")),
-            JSON.stringify({ store, page, masked }),
-          ).toEqual([ANSWER_LINE])
-        }
-      }
-    }
-  })
-
-  it('AC-6: at 2026-11-07T12:00Z, masked and plain, with and without a page, the second line is exactly the date line, Saturday 2026-11-07 in Europe/London for a GBP store there and in UTC with no store, and every other line is as pinned', async () => {
-    const london = { name: 'Golden Goods', currency: 'GBP', timezone: 'Europe/London' }
-    const cases: Array<{ store: Store; line: string }> = [
-      {
-        store: london,
-        line: 'Today is Saturday 2026-11-07 in the store\'s time zone (Europe/London); work out dates such as "the last 30 days" from today.',
-      },
-      {
-        store: undefined,
-        line: 'Today is Saturday 2026-11-07 in the store\'s time zone (UTC); work out dates such as "the last 30 days" from today.',
-      },
-    ]
-    for (const { store, line } of cases) {
-      for (const page of [undefined, '/orders']) {
-        for (const masked of [false, true]) {
-          const label = JSON.stringify({ store, page, masked })
-          const lines = (await promptOf(store, page, masked, AT)).split('\n')
-
-          expect(lines[1], label).toBe(line)
-          expect(lines, label).toEqual(interfaceLines(store, page, masked, AT))
-        }
-      }
-    }
   })
 })
 

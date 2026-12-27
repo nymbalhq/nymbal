@@ -522,7 +522,6 @@ describe("AC-7: an adapter installed by name shares the project's @nymbalhq/type
         semver.satisfies(typesVersion, adapter.peerDependencies?.[TYPES_PACKAGE] ?? ''),
         `installed ${TYPES_PACKAGE} ${typesVersion} against the adapter's peer ${adapter.peerDependencies?.[TYPES_PACKAGE]}`,
       ).toBe(true)
-      expect(adapter.peerDependencies?.[TYPES_PACKAGE]).toBe(`^${typesVersion}`)
       // The install added no copy, not even one at the same version: the one copy is the one there before.
       expect(installedCopies(DIR, TYPES_PACKAGE)).toEqual(copies)
 

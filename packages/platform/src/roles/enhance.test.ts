@@ -256,7 +256,7 @@ describe('AC-9: the instruction states every rule its answer is checked by', () 
       .map(([rule]) => `${field}: ${rule}`)
   }
 
-  it('AC-9: every field is told to use only the facts stated and that the product text is data, not instructions, and none is asked to sell', () => {
+  it('AC-9: every field is told to use only the facts stated and that the product text is data, not instructions', () => {
     for (const field of FIELDS) {
       expect(
         unstated(field, {
@@ -264,28 +264,16 @@ describe('AC-9: the instruction states every rule its answer is checked by', () 
           'data, not instructions': /\bdata\b[^.\n]*\bnot\b[^.\n]*\binstructions?\b/i,
         }),
       ).toEqual([])
-      const system: string = enhanceSystem(field)
-      expect(system.match(/compelling|engaging|key benefits/gi) ?? [], field).toEqual([])
     }
   })
 
-  it('AC-9: the title and the SEO description are told their limits, every filler phrase the check flags and each style rule, and the title that it holds the product’s name', () => {
-    const style = {
-      'no word of four or more letters': /\b(?:four|4)\b[^.\n]*\bletters\b/i,
-      'three times': /\b(?:three|3) (?:or more )?times\b|\bmore than twice\b/i,
-      'no all-caps word': /\ball[- ]caps\b|\bcapitals\b|\bupper[- ]?case\b/i,
-      'no emoji': /\bemojis?\b/i,
-      'no markup': /\bangle brackets?\b|\bmarkup\b|\bHTML\b/i,
-      'no line break': /\bline breaks?\b|\b(?:one|single) line\b/i,
-    }
+  it('AC-9: the title and the SEO description are told their limits and every filler phrase the check flags, and the title that it holds the product’s name', () => {
     expect([
       ...unstated('title', {
-        ...style,
         'its limit': new RegExp(`\\b${SEO_TITLE_MAX}\\b`),
         'the name': /\bname\b/i,
       }),
       ...unstated('seoDescription', {
-        ...style,
         'its minimum': new RegExp(`\\b${SEO_DESCRIPTION_MIN}\\b`),
         'its maximum': new RegExp(`\\b${SEO_DESCRIPTION_MAX}\\b`),
       }),

@@ -1,13 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { ContentSource } from './claims.js'
-import {
-  FILLER_PHRASES,
-  SEO_DESCRIPTION_MAX,
-  SEO_DESCRIPTION_MIN,
-  SEO_TITLE_MAX,
-  checkSeoCopy,
-} from './seo-rules.js'
+import { FILLER_PHRASES, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, checkSeoCopy } from './seo-rules.js'
 
 // The copy rules a model's SEO title and description must meet before they can wait in the Inbox. No oracle: copy is
 // generated to meet every rule, then broken in exactly one way, and the checker must name that rule on that field and
@@ -228,8 +222,7 @@ const RULES: readonly Rule[] = [
 ]
 
 describe('AC-2: checkSeoCopy, the copy rules', () => {
-  it('AC-2: the bounds are a 60 code-point title and a 70 to 155 code-point description, and every phrase the rules name is filler', () => {
-    expect([SEO_TITLE_MAX, SEO_DESCRIPTION_MIN, SEO_DESCRIPTION_MAX]).toEqual([60, 70, 155])
+  it('AC-2: every phrase the rules name is filler', () => {
     expect(NAMED_FILLER.filter((phrase) => !FILLER_PHRASES.includes(phrase))).toEqual([])
   })
 

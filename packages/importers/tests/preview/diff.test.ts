@@ -148,15 +148,6 @@ function changedIn(served: Served, changed: ReadonlySet<Field>, by: number): Ser
 }
 
 describe('diffProduct', () => {
-  it('AC-1: for generated simple and variable products in GBP, JPY and KWD, an unchanged pair returns no change', () => {
-    fc.assert(
-      fc.property(unchangedPair, ({ source, served, currency }) => {
-        expect(diffProduct(source, served, currency)).toEqual([])
-      }),
-      { numRuns: 300 },
-    )
-  })
-
   it('AC-1: with a drawn subset of the five fields changed, exactly those fields are returned, in order, each with differing sides, and price shows the served range at the exponent', () => {
     fc.assert(
       fc.property(

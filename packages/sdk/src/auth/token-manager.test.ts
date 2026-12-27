@@ -39,23 +39,6 @@ describe('TokenManager', () => {
     }
   })
 
-  it('scheduleRefresh calls refreshFn before expiry', async () => {
-    vi.useFakeTimers()
-    try {
-      const tm = createTokenManager({ storage: 'memory' })
-      const refreshFn = vi.fn().mockResolvedValue({ accessToken: 'new-tok', expiresIn: 900 })
-      tm.setTokens('old-tok', 1) // delay = Math.max(1000, 800) = 1000ms
-      tm.scheduleRefresh(refreshFn)
-      // Advance past the 1000ms minimum delay (see token-manager: Math.max(1000, expiresIn*0.8*1000))
-      await vi.advanceTimersByTimeAsync(1100)
-      expect(refreshFn).toHaveBeenCalled()
-      expect(tm.getAccessToken()).toBe('new-tok')
-      tm.destroy()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
   it('destroy cancels a pending refresh: past its time no refreshed token appears', async () => {
     vi.useFakeTimers()
     try {

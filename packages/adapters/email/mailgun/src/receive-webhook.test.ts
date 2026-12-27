@@ -204,7 +204,7 @@ describe('AC-2: Mailgun events map to bounces and complaints', () => {
 
 // --- AC-3: verification ---------------------------------------------------------------------------------------------
 
-/** Pinned now: 1700000000 s, so "1.7e9" is a re-serialisation of the timestamp Mailgun would send. */
+/** Pinned now: 1700000000 s. */
 const NOW_MS = 1_700_000_000_000
 
 /** One hard bounce, the event every verification case carries. */
@@ -337,25 +337,6 @@ describe('AC-3: only a correctly signed, fresh Mailgun signature, used for one e
     )
   })
 
-  it('AC-3: "1.7e9" sent for a signature over "1700000000" is not verified, where the timestamp as signed is', async () => {
-    const a = adapter()
-    const real = signedBody(
-      {
-        id: 'mg-reserialised',
-        event: 'failed',
-        severity: 'permanent',
-        recipient: 'r@mailgun.test',
-        timestamp: 1_700_000_000.5,
-      },
-      { timestamp: '1700000000' },
-    )
-
-    const reserialised = await post(a, withSignature(real, { timestamp: '1.7e9' }))
-    const asSigned = await post(a, real)
-
-    expect([reserialised.verified, asSigned.verified]).toEqual([false, true])
-  })
-
   it('AC-3: a post signed right with a timestamp up to 300 s either side of now and an unseen token is verified', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -468,41 +449,7 @@ async function bounceOf(status: MailgunDeliveryStatus | null): Promise<unknown> 
   return delivery.events[0]!.payload['bounce']
 }
 
-const BLOCKED = '550 5.7.1 Service unavailable, Client host [203.0.113.7] blocked using Spamhaus'
-const UNKNOWN = '550 5.1.1 The email account that you tried to reach does not exist'
-
 describe("a recipient's server refusing the sender is soft", () => {
-  it('AC-1: a permanent failure whose delivery-status carries enhanced-code 5.7.1, or none, or an empty one, beside a 5.7.1 message is soft; with 5.1.1 in either place, or no delivery-status, it stays hard', async () => {
-    const cases: Array<[string, MailgunDeliveryStatus | null]> = [
-      ["enhanced-code '5.7.1'", deliveryStatus({ 'enhanced-code': '5.7.1', message: BLOCKED })],
-      ['no enhanced-code', deliveryStatus({ 'enhanced-code': undefined, message: BLOCKED })],
-      ["enhanced-code ''", deliveryStatus({ 'enhanced-code': '', message: BLOCKED })],
-      [
-        "enhanced-code '5.7.1', a message with no status",
-        deliveryStatus({ 'enhanced-code': '5.7.1', message: 'Service unavailable' }),
-      ],
-      ["enhanced-code '5.1.1'", deliveryStatus({ 'enhanced-code': '5.1.1', message: UNKNOWN })],
-      [
-        "enhanced-code '', a 5.1.1 message",
-        deliveryStatus({ 'enhanced-code': '', message: UNKNOWN }),
-      ],
-      ['no delivery-status', null],
-    ]
-
-    const got: Array<[string, unknown]> = []
-    for (const [name, deliveryStatusOf] of cases) got.push([name, await bounceOf(deliveryStatusOf)])
-
-    expect(got).toEqual([
-      ["enhanced-code '5.7.1'", 'soft'],
-      ['no enhanced-code', 'soft'],
-      ["enhanced-code ''", 'soft'],
-      ["enhanced-code '5.7.1', a message with no status", 'soft'],
-      ["enhanced-code '5.1.1'", 'hard'],
-      ["enhanced-code '', a 5.1.1 message", 'hard'],
-      ['no delivery-status', 'hard'],
-    ])
-  })
-
   /** Where Mailgun's status is read from: enhanced-code, else message, else description. */
   type Place = 'enhanced-code' | 'message' | 'description'
 

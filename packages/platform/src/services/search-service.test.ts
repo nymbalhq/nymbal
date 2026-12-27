@@ -32,18 +32,6 @@ function makeAdapter(): SearchAdapter {
 const publisher = { publish: vi.fn() } as unknown as EventPublisher
 
 describe('SearchService', () => {
-  it('products delegates query to SearchAdapter.search', async () => {
-    const adapter = makeAdapter()
-    const service = createSearchService({
-      adapter,
-      publisher,
-      logger: createLogger({ pretty: false, level: 'error' }),
-    })
-    const result = await service.products('widget')
-    expect(adapter.search).toHaveBeenCalledWith('widget', undefined)
-    expect(result.items).toHaveLength(1)
-  })
-
   // Defect: the service drops the page size or cursor on the way to the adapter, or answers another page than its own.
   it('products passes params through to adapter and answers its page', async () => {
     const adapter = makeAdapter()

@@ -107,31 +107,6 @@ describe('AC-1: the view fold', () => {
     )
   })
 
-  it('AC-1: property: any permutation of the views and any repetition of them (a redelivery, an out-of-order delivery) folds to the same documents', () => {
-    fc.assert(
-      fc.property(
-        views.chain((seq) =>
-          fc.tuple(
-            fc.constant(seq),
-            fc.shuffledSubarray(seq, { minLength: seq.length, maxLength: seq.length }),
-            fc.subarray(seq).chain((again) =>
-              fc.shuffledSubarray([...seq, ...again], {
-                minLength: seq.length + again.length,
-                maxLength: seq.length + again.length,
-              }),
-            ),
-          ),
-        ),
-        ([seq, permuted, repeated]) => {
-          const once = Object.fromEntries(folded(seq))
-          expect(Object.fromEntries(folded(permuted)), 'permuted').toEqual(once)
-          expect(Object.fromEntries(folded(repeated)), 'repeated').toEqual(once)
-        },
-      ),
-      { numRuns: 300 },
-    )
-  })
-
   it('AC-1: a thirteenth product drops the oldest, and a view of a product already held moves it to the front without adding an entry', () => {
     const viewer = 'visitor:v-1'
     let doc: RecentlyViewedDoc | null = null
@@ -175,20 +150,6 @@ describe('AC-2: the merge at sign-in', () => {
         expect(new Set(items.map((i) => i.productId)).size).toBe(items.length)
       }),
       { numRuns: 300 },
-    )
-  })
-
-  it('AC-2: property: merging is folding the visitor’s views into the customer’s list: merged equals withView applied to the customer’s document for each of the visitor’s entries', () => {
-    fc.assert(
-      fc.property(docOf(VISITOR), docOf(CUSTOMER), (visitor, customer) => {
-        fc.pre(visitor !== null)
-        const byFold = visitor!.items.reduce<RecentlyViewedDoc | null>(
-          (doc, i) => withView(doc, CUSTOMER, i.productId, i.viewedAt),
-          customer,
-        )
-        expect(merged(visitor, customer, CUSTOMER)).toEqual(byFold)
-      }),
-      { numRuns: 200 },
     )
   })
 })

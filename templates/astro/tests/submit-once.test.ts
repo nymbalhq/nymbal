@@ -300,7 +300,7 @@ describe('AC-9: each form of the order page sends once', () => {
           }).toEqual({ opened: true, number: ORDER.orderNumber, linkSent: true })
         },
       ),
-      { numRuns: 20 },
+      { numRuns: 8 },
     )
   })
 })

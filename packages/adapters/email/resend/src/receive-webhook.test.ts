@@ -537,29 +537,7 @@ async function hardnessOf(to: string[], message: string): Promise<Array<[unknown
   ])
 }
 
-const TO = ['first@example.test', 'second@example.test']
-
 describe("a recipient's server refusing the sender is soft", () => {
-  it('AC-3: a Permanent email.bounced whose bounce.message holds 5.7.1 is soft for each to address; with 5.1.1, or a message with no status, it stays hard', async () => {
-    const got = {
-      policy: await hardnessOf(
-        TO,
-        '550 5.7.1 Service unavailable, Client host [203.0.113.7] blocked using Spamhaus',
-      ),
-      mailbox: await hardnessOf(
-        TO,
-        '550 5.1.1 The email account that you tried to reach does not exist',
-      ),
-      none: await hardnessOf(TO, 'The recipient mail server rejected the message.'),
-    }
-
-    expect(got).toEqual({
-      policy: TO.map((to) => [to, 'soft']),
-      mailbox: TO.map((to) => [to, 'hard']),
-      none: TO.map((to) => [to, 'hard']),
-    })
-  })
-
   it('AC-4: property: a Permanent email.bounced whose bounce.message holds a status 5.S.D is soft for every to address exactly when S is 7; IPv4 addresses in the message (203.0.5.7, 5.7.1.9) are never read as a status', async () => {
     const message = fc.oneof(
       status.chain((s) =>

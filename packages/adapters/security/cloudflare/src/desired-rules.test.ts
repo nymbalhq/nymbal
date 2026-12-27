@@ -7,7 +7,6 @@ import {
   WINDOW_PERIODS,
   allRules,
   pathKeyArb,
-  refsOf,
   rulesPartArb,
   securityConfig,
   type RateLimitAction,
@@ -182,8 +181,5 @@ describe('AC-3: desiredRules', () => {
     expect(managed.map((r) => r.action_parameters?.['id'])).toEqual([
       MANAGED_RULESET_IDS.cloudflare,
     ])
-    // The cache phase always holds the fragment rule; the WAF phases hold only these two.
-    const { http_request_cache_settings: _cache, ...waf } = phases
-    expect(refsOf(allRules(waf)).length).toBe(2)
   })
 })

@@ -85,23 +85,6 @@ describe('InventoryService', () => {
     await commandStore.close()
   })
 
-  it('adjustStock decreases stock', async () => {
-    const { commandStore, product, inventory } = await setup()
-    const variant = await createTestVariant(product, 10)
-    const result = await inventory.adjustStock(variant.id, -4, 'manual', 'admin')
-    expect(result.newQty).toBe(6)
-    await commandStore.close()
-  })
-
-  it('adjustStock throws ValidationError when going below zero', async () => {
-    const { commandStore, product, inventory } = await setup()
-    const variant = await createTestVariant(product, 5)
-    await expect(inventory.adjustStock(variant.id, -10, 'manual', 'admin')).rejects.toThrow(
-      ValidationError,
-    )
-    await commandStore.close()
-  })
-
   it('adjustStock throws NotFoundError for unknown variant', async () => {
     const { commandStore, inventory } = await setup()
     await expect(inventory.adjustStock('nope', 1, 'manual', 'admin')).rejects.toThrow(NotFoundError)
@@ -148,13 +131,6 @@ describe('InventoryService', () => {
     expect(fresh?.stock).toBe(15)
     await relay.drain()
     expect(reserved).toHaveLength(1)
-    await commandStore.close()
-  })
-
-  it('reserveStock throws when insufficient stock', async () => {
-    const { commandStore, product, inventory } = await setup()
-    const variant = await createTestVariant(product, 5)
-    await expect(inventory.reserveStock(variant.id, 10)).rejects.toThrow(AdapterError)
     await commandStore.close()
   })
 

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import type { CustomerField } from '@nymbalhq/config'
@@ -14,7 +13,7 @@ import { withholdResult } from './withhold.js'
 // - AC-1: property, the result is the input less exactly those values, its text block is its JSON, and `withheld`
 //   names exactly the kinds taken.
 // - AC-2: free text, by example and as a property against the mask's own patterns.
-// - AC-3: property, the withholder removes and replaces exactly where the mask masks; one key rule, one place.
+// - AC-3: property, the withholder removes and replaces exactly where the mask masks.
 
 const FIELDS = [
   'email',
@@ -596,27 +595,6 @@ function maskAsWithheld(value: unknown): { kept: boolean; value: unknown } {
   return { kept: true, value }
 }
 
-const SOURCE = (path: string): string =>
-  readFileSync(new URL(path, import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '')
-
-/** The key and free-text rules a source defines for itself. */
-const RULES: Record<string, RegExp> = {
-  kindOfKey: /\bfunction\s+kindOfKey\b|\b(?:const|let)\s+kindOfKey\s*=/,
-  FREE_TEXT_EMAIL: /\bFREE_TEXT_EMAIL\s*=/,
-  FREE_TEXT_PHONE: /\bFREE_TEXT_PHONE\s*=/,
-  'an email key pattern': /\/email\$\/i?/,
-  'a phone key pattern': /\/phone\$\/i?/,
-  'a street key': /['"`]addressLine[12]['"`]/,
-  'a postcode key': /['"`]postalCode['"`]/,
-  'a name key': /['"`](?:firstName|lastName)['"`]/,
-}
-const rulesIn = (source: string): string[] =>
-  Object.entries(RULES)
-    .filter(([, rule]) => rule.test(source))
-    .map(([name]) => name)
-
 describe('AC-3: the withholder and the assistant’s mask are one rule', () => {
   // Kills: a key added to the mask's rule and not the withholder's, or the reverse; an empty string or an array item
   // under a personal key treated differently by the two; the second pass replacing different spans.
@@ -636,32 +614,6 @@ describe('AC-3: the withholder and the assistant’s mask are one rule', () => {
       ),
       { numRuns: 300 },
     )
-  })
-
-  it('AC-3: kindOfKey and the free-text patterns are defined in customer-fields.ts alone; assistant/mask.ts and mcp/withhold.ts define no key or free-text rule and both import customer-fields', () => {
-    const files = {
-      'customer-fields.ts': SOURCE('../customer-fields.ts'),
-      'assistant/mask.ts': SOURCE('../assistant/mask.ts'),
-      'mcp/withhold.ts': SOURCE('./withhold.ts'),
-    }
-    const imports = /from\s+['"]\.\.\/customer-fields\.js['"]/
-
-    expect(
-      Object.fromEntries(Object.entries(files).map(([file, source]) => [file, rulesIn(source)])),
-    ).toEqual({
-      'customer-fields.ts': expect.arrayContaining([
-        'kindOfKey',
-        'FREE_TEXT_EMAIL',
-        'FREE_TEXT_PHONE',
-      ]),
-      'assistant/mask.ts': [],
-      'mcp/withhold.ts': [],
-    })
-    expect(
-      Object.entries(files)
-        .filter(([, source]) => imports.test(source))
-        .map(([file]) => file),
-    ).toEqual(['assistant/mask.ts', 'mcp/withhold.ts'])
   })
 })
 

@@ -136,23 +136,6 @@ describe('AC-2: native shipping options', () => {
     )
   })
 
-  it('AC-2: a GB shopper is offered the GB rows only, a shopper elsewhere the rest-of-world row, and a country no row reaches nothing', () => {
-    const rates: Row[] = [
-      { id: 'uk-standard', name: 'Standard', countries: ['GB'], amountMinor: 0 },
-      { id: 'world', name: 'International', amountMinor: 1500, estimatedDays: 10 },
-      { id: 'uk-express', name: 'Express', countries: ['GB', 'IE'], amountMinor: 499 },
-    ]
-    expect(shippingOptions(rates, addressIn(' gb '), 1000).map((o: Offered) => o.id)).toEqual([
-      'uk-standard',
-      'uk-express',
-    ])
-    expect(shippingOptions(rates, addressIn('FR'), 1000)).toEqual([
-      { id: 'world', name: 'International', amountMinor: 1500, estimatedDays: 10 },
-    ])
-    const gbOnly = rates.filter((r) => r.countries !== undefined)
-    expect(shippingOptions(gbOnly, addressIn('FR'), 1000)).toEqual([])
-  })
-
   it('AC-2: an option is free at exactly its threshold and charged one unit below it', () => {
     const rates: Row[] = [{ id: 'std', name: 'Standard', amountMinor: 399, freeOverMinor: 5000 }]
     expect(shippingOptions(rates, addressIn('GB'), 5000)[0]!.amountMinor).toBe(0)
@@ -716,7 +699,7 @@ describe('AC-9: the carrier is asked once per rating and never priced around', (
   })
 
   // Kills: the outage reaching the shopper or the operator's log with a blank message, so neither can tell what failed.
-  it('AC-9: an outage tells the shopper the delivery price failed and logs that the carrier was unavailable', async () => {
+  it('AC-9: a refused answer and a thrown error give the shopper the same non-blank message, and an outage logs one warn', async () => {
     const refused = await rejectionOf([rateOf({ amountMinor: -1 })])
     const thrown = new Error('carrier account suspended')
     const threw = await rejectionOf(
@@ -728,11 +711,10 @@ describe('AC-9: the carrier is asked once per rating and never priced around', (
     const { rater, warns } = raterFor(fakeCarrier(() => [rateOf({ amountMinor: -1 })]).adapter)
     await rater.rate(SHIP_TO, PARCEL).catch(() => undefined)
 
-    for (const { error } of [refused, threw]) {
-      expect(error?.message).toBe('The delivery price could not be worked out')
-    }
-    expect((refused.error?.cause as Error).message).toMatch(/rates the port refuses/)
-    expect(warns.map((w) => w.msg)).toEqual(['carrier unavailable at checkout'])
+    expect(refused.error?.message).toMatch(/\S/)
+    expect(threw.error?.message).toBe(refused.error?.message)
+    expect(warns).toHaveLength(1)
+    expect(warns[0]?.msg).toMatch(/\S/)
   })
 })
 

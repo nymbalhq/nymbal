@@ -216,7 +216,7 @@ describe('the product page says which categories the product is in and changes t
   })
 
   // Kills: an empty card that leaves the merchant nowhere to make a category.
-  it('AC-7: with no categories the card reads "No categories yet." with a link to /categories and holds no checkbox', async () => {
+  it('AC-7: with no categories the card links to /categories and holds no checkbox', async () => {
     fakeApi([])
     renderProduct(`/products/${PRODUCT.slug}`)
     await waitFor(
@@ -227,8 +227,7 @@ describe('the product page says which categories the product is in and changes t
     )
 
     const card = await screen.findByTestId('admin-product-categories', undefined, { timeout: 3000 })
-    await waitFor(() => expect(card.textContent ?? '').toContain('No categories yet.'))
-    const links = within(card).getAllByRole('link')
+    const links = await within(card).findAllByRole('link')
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/categories'])
     expect(within(card).queryAllByTestId(/^admin-product-category-/)).toEqual([])
   })

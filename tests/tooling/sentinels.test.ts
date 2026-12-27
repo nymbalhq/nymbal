@@ -377,6 +377,34 @@ describe('AC-18: --only and --json', () => {
     expect(statuses(report)).toEqual({ I002: 'missed' })
     expect(report.summary.injected).toEqual({ caught: 0, total: 1 })
   })
+
+  it('AC-18: the CLI with --only <id> --json prints the Report for that one sentinel', () => {
+    const repo = twoSentinels()
+    const res = spawnSync(
+      'pnpm',
+      [
+        'exec',
+        'tsx',
+        'scripts/sentinels.ts',
+        '--root',
+        repo.root,
+        '--dir',
+        repo.dir,
+        '--suite',
+        SUITE,
+        '--only',
+        'I001',
+        '--json',
+      ],
+      { cwd: REPO, encoding: 'utf8' },
+    )
+    expect(res.stdout, res.stderr).not.toBe('')
+    const report = JSON.parse(res.stdout) as Report
+
+    expect(report.control).toBe('green')
+    expect(statuses(report)).toEqual({ I001: 'caught' })
+    expect(report.summary.injected).toEqual({ caught: 1, total: 1 })
+  })
 })
 
 describe('AC-19: the real sentinel set', () => {

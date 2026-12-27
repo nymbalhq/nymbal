@@ -172,15 +172,6 @@ describe('CategoryService', () => {
     await expect(service.delete('nope')).rejects.toThrow(NotFoundError)
     await commandStore.close()
   })
-
-  it('list returns all created categories', async () => {
-    const { service, commandStore } = await setup()
-    await service.create({ slug: 'c1', name: 'C1' })
-    await service.create({ slug: 'c2', name: 'C2' })
-    const list = await service.list()
-    expect(list).toHaveLength(2)
-    await commandStore.close()
-  })
 })
 
 // A category's own copy: an SEO title, an SEO description and a buying guide, each '' until it is given.

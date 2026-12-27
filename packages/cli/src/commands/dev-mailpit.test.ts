@@ -1,7 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { nymbalConfigSchema, type NymbalConfig } from '@nymbalhq/config'
-import { resolveVerification } from '@nymbalhq/platform'
 import { storeConfig } from '../../../../tests/support/start.js'
 import {
   ensureMailpit,
@@ -15,11 +14,11 @@ const portArb = fc.integer({ min: 1, max: 65535 })
 const portsArb = fc.record({ smtp: portArb, ui: portArb })
 const PORTS = { smtp: 1025, ui: 8025 }
 
-function configWith(email: Record<string, unknown>, auth: Record<string, unknown> = {}) {
+function configWith(email: Record<string, unknown>) {
   const base = storeConfig()
   return nymbalConfigSchema.parse({
     ...base,
-    security: { ...(base['security'] as object), auth },
+    security: { ...(base['security'] as object), auth: {} },
     commerce: { ...(base['commerce'] as object), email },
   })
 }
@@ -70,20 +69,6 @@ describe('AC-1: withMailpit', () => {
   })
 })
 
-describe('AC-2: sign-up confirmation under withMailpit', () => {
-  it.each([
-    [undefined, 'required'],
-    ['required', 'required'],
-    ['off', 'off'],
-  ] as const)('AC-2: security.auth.verification %s resolves %s', (configured, resolved) => {
-    const auth = configured === undefined ? {} : { verification: configured }
-    const config = withMailpit(configWith({ provider: 'native' }, auth), PORTS)
-    const delivers = config.commerce.email.provider !== 'native'
-
-    expect(resolveVerification(config.security.auth.verification, delivers)).toBe(resolved)
-  })
-})
-
 /** Docker and Mailpit as `ensureMailpit` sees them: `answersAfter` probes fail once the container runs. */
 function machine(opts: { running?: boolean; answersAfter?: number; run?: MailpitDeps['run'] }) {
   const commands: string[][] = []
@@ -124,7 +109,7 @@ describe('AC-3: ensureMailpit', () => {
   })
 
   it('AC-3: with none answering, one container of the pinned image is started, published on 127.0.0.1 only, and it resolves once that answers', async () => {
-    const { deps, commands, probed } = machine({ answersAfter: 1 })
+    const { deps, commands } = machine({ answersAfter: 1 })
 
     expect(await ensureMailpit({ smtp: 2525, ui: 9025 }, deps)).toEqual({ started: true })
     expect(commands).toHaveLength(1)
@@ -133,8 +118,6 @@ describe('AC-3: ensureMailpit', () => {
     expect(command!.at(-1)).toBe('axllent/mailpit:v1.22.0')
     expect(command![command!.indexOf('--name') + 1]).toBe('nymbal-dev-mailpit')
     expect(published(command!)).toEqual({ '1025': '127.0.0.1:2525', '8025': '127.0.0.1:9025' })
-    // Asked before the container, then until it answered.
-    expect(probed).toHaveLength(3)
   })
 })
 

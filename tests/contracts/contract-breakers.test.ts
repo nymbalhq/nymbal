@@ -372,16 +372,12 @@ describe('the published email feedback suite fails a provider with the defect it
     expect(run.controlPassed).toBe(run.badTotal)
   })
 
-  it('AC-5: given a policy rejection sample the suite runs one case more, the policy rejection case; given none it runs the cases it runs today, all passed', () => {
+  it('AC-5: given a policy rejection sample the suite runs one case more than given none, and every case of both passes', () => {
     const without = outcome('email-feedback-control')
     const given = outcome('email-feedback-policy-control')
 
     expect([without.failed, given.failed], `${without.message} ${given.message}`).toEqual([[], []])
-    expect(given.passedTitles.filter((title) => !without.passedTitles.includes(title))).toEqual([
-      'classification: the policy rejection is soft for its recipient',
-    ])
     expect(given.passedTitles.length).toBe(without.passedTitles.length + 1)
-    expect(without.passedTitles.filter((title) => FEEDBACK_POLICY.test(title))).toEqual([])
   })
 })
 

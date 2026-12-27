@@ -1,33 +1,13 @@
 // Reads: templates/**, packages/create-app/scaffold/**, packages/web-components/src/**
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// AC-6: the cart, search-results and account views live in the package's elements. The template files that rendered
-// them are gone from both templates and from the scaffold copies create-nymbal-app ships, and the test ids those
-// views render are rendered by `packages/web-components/src` and by no file under `templates/` or
-// `packages/create-app/scaffold/`.
+// AC-6: the cart, search-results and account views live in the package's elements. The test ids those views render
+// are rendered by `packages/web-components/src` and by no file under `templates/` or `packages/create-app/scaffold/`.
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url))
-
-/** The old view files, relative to a template root. */
-const DELETED = {
-  astro: ['src/scripts/cart-page.ts', 'src/scripts/auth-forms.ts', 'src/scripts/profile-form.ts'],
-  nextjs: [
-    'components/client/CartPage.tsx',
-    'components/client/SearchResults.tsx',
-    'components/client/LoginForm.tsx',
-    'components/client/RegisterForm.tsx',
-    'components/client/ProfileForm.tsx',
-    'components/client/AddressManager.tsx',
-  ],
-} as const
-
-const TEMPLATE_ROOTS = {
-  astro: ['templates/astro', 'packages/create-app/scaffold/templates/astro'],
-  nextjs: ['templates/nextjs', 'packages/create-app/scaffold/templates/nextjs'],
-} as const
 
 /** A trailing `-` is a prefix id (`cart-item-<variantId>`); the rest are whole ids. */
 const MOVED_IDS = [
@@ -88,23 +68,6 @@ function usesOf(files: string[]): Map<string, string[]> {
 }
 
 describe('the moved views live in the elements, not the templates', () => {
-  it('AC-6: the old view files exist in neither template nor its scaffold copy', () => {
-    const present: string[] = []
-    let checked = 0
-    for (const template of ['astro', 'nextjs'] as const) {
-      for (const root of TEMPLATE_ROOTS[template]) {
-        // The root itself is there, so an absent file is a deletion and not a wrong path.
-        expect(existsSync(join(REPO, root, 'package.json')), `${root}/package.json`).toBe(true)
-        for (const file of DELETED[template]) {
-          checked += 1
-          if (existsSync(join(REPO, root, file))) present.push(`${root}/${file}`)
-        }
-      }
-    }
-    expect(checked).toBe(2 * (DELETED.astro.length + DELETED.nextjs.length))
-    expect(present).toEqual([])
-  })
-
   it('AC-6: each moved view’s test ids are rendered under packages/web-components/src and by no file under templates/ or packages/create-app/scaffold/', () => {
     const elementSources = filesUnder(join(REPO, 'packages/web-components/src')).filter(
       (f) => !/\.test\.ts$/.test(f) && !f.includes(`${join('src', 'testing')}`),

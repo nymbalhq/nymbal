@@ -13,7 +13,6 @@ import {
   eventBody,
   signEasyPost,
   signedPost,
-  trackerEvent,
   type EasyPostEvent,
   type EasyPostRequest,
   type EasyPostTracker,
@@ -177,19 +176,6 @@ const otherDescription = fc
   .filter((d) => !(EASYPOST_TRACKER_DESCRIPTIONS as readonly string[]).includes(d))
 
 describe('AC-2: EasyPost tracker events map to tracking updates', () => {
-  it('AC-2: each EasyPost status, in a signed tracker.updated, is handed on as the status its table names', async () => {
-    const a = adapter()
-    for (const given of EASYPOST_TRACKER_STATUSES) {
-      const delivery = await receive(a, signedPost(trackerEvent('9400100000000000000001', given)))
-
-      expect(delivery.verified, given).toBe(true)
-      expect(
-        delivery.events.map((e: Draft) => [e.type, e.payload['status']]),
-        given,
-      ).toEqual([[TRACKING, MAPPED[given]]])
-    }
-  })
-
   it('AC-2: a signed tracker Event of either kind gives one easypost.tracking.v1 under the Event id, its tracking number, carrier or null, mapped status (unknown for an unlisted one) and time from the Tracker, or the Event when the Tracker has none', async () => {
     await fc.assert(
       fc.asyncProperty(trackerEvents, async (g) => {

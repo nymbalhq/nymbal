@@ -191,15 +191,18 @@ describe('AC-3: a gate:full plan in slot 3 uses slot 3 services', () => {
     expect(compose?.env.NYMBAL_MINIO_PORT).toBe('59999')
   })
 
-  it('AC-3 (c): every step given the Mailpit API is given its SMTP address at slot 3, localhost:11325', async () => {
-    const block = expectedBlock(SLOT)
-    const calls = await rehearse(fullPlan({ stack: block }))
-    const mail = calls.filter((call) => call.env.NYMBAL_TEST_MAILPIT_URL !== undefined)
-    expect(mail.length).toBeGreaterThan(0)
-    expect(mail.map((call) => `${call.step}: ${call.env.NYMBAL_TEST_MAILPIT_SMTP}`)).toEqual(
-      mail.map((call) => `${call.step}: localhost:${block.mailpitSmtp}`),
-    )
-  })
+  it.each([3, 0])(
+    "AC-3 (c): in slot %s, every step given the Mailpit API is given that slot's SMTP address",
+    async (slot) => {
+      const block = expectedBlock(slot)
+      const calls = await rehearse(fullPlan({ stack: block }))
+      const mail = calls.filter((call) => call.env.NYMBAL_TEST_MAILPIT_URL !== undefined)
+      expect(mail.length).toBeGreaterThan(0)
+      expect(mail.map((call) => `${call.step}: ${call.env.NYMBAL_TEST_MAILPIT_SMTP}`)).toEqual(
+        mail.map((call) => `${call.step}: localhost:${block.mailpitSmtp}`),
+      )
+    },
+  )
 
   it('AC-3 (d): every E2E step starts Playwright with NYMBAL_STACK_SLOT=3', async () => {
     const block = expectedBlock(SLOT)
@@ -226,18 +229,10 @@ describe('AC-3: slot 0 is today', () => {
     const block = expectedBlock(0)
     const calls = await rehearse(fullPlan({ stack: block, stores: 'postgres-redis' }))
     const compose = calls.filter((call) => call.tool === 'docker')
-    expect(compose.map((call) => call.args)).toEqual(['compose up -d --wait'])
+    expect(compose.map((call) => call.args.split(/\s+/))).toEqual([
+      expect.arrayContaining(['compose', 'up', '-d', '--wait']),
+    ])
     expect(composeProject(compose[0]!)).toBe('nymbal')
     expect(strayUrls(calls, block)).toEqual([])
-  })
-
-  it('AC-3 (f): a slot 0 plan gives every step that has the Mailpit API its SMTP address, localhost:11025', async () => {
-    const block = expectedBlock(0)
-    const calls = await rehearse(fullPlan({ stack: block }))
-    const mail = calls.filter((call) => call.env.NYMBAL_TEST_MAILPIT_URL !== undefined)
-    expect(mail.length).toBeGreaterThan(0)
-    expect(mail.map((call) => `${call.step}: ${call.env.NYMBAL_TEST_MAILPIT_SMTP}`)).toEqual(
-      mail.map((call) => `${call.step}: localhost:${block.mailpitSmtp}`),
-    )
   })
 })

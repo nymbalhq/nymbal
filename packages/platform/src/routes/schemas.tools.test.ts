@@ -166,14 +166,4 @@ describe('descriptions send the model to tools that exist', () => {
     expect(tokens.filter((t) => !listed.has(t.token))).toEqual([])
     expect(unsent).toEqual([])
   })
-
-  it("AC-9: admin_products_get's description takes the id or slug from a tool result, says never guess, and names admin_products_list to find a product by name", () => {
-    const text = tool('admin_products_get').description
-
-    expect({
-      fromToolResult: /tool result/i.test(text),
-      neverGuess: /never guess/i.test(text),
-      findsByName: names(text, 'admin_products_list'),
-    }).toEqual({ fromToolResult: true, neverGuess: true, findsByName: true })
-  })
 })

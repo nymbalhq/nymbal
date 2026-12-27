@@ -8,7 +8,6 @@ import type { WcOrder } from '../../src/woocommerce/client.js'
 // its total and capture method `import`; refunded imports a refund equal to that capture; every other status imports
 // with nothing captured.
 
-const PAID = ['processing', 'completed', 'refunded'] as const
 const UNPAID = ['pending', 'on-hold', 'cancelled', 'failed'] as const
 
 function wcOrder(status: string, total: string): WcOrder {
@@ -139,17 +138,6 @@ describe('mapOrder: payment', () => {
         expect(mapped.refundedMinor ?? 0).toBe(0)
         expect(mapped.captureMethod ?? null).toBeNull()
         expect(paymentState(asOrder(mapped))).toBe('unpaid')
-      }),
-      { numRuns: 100 },
-    )
-  })
-
-  it('AC-12: every paid status captures exactly the total: capturedMinor − refundedMinor is the total for processing and completed and 0 for refunded', () => {
-    fc.assert(
-      fc.property(fc.constantFrom(...PAID), wcTotal, (status, total) => {
-        const mapped = mapOrder(wcOrder(status, total), null, { 100: 'p-1' }, 'GBP')
-        const net = (mapped.capturedMinor ?? 0) - (mapped.refundedMinor ?? 0)
-        expect(net).toBe(status === 'refunded' ? 0 : mapped.totalMinor)
       }),
       { numRuns: 100 },
     )

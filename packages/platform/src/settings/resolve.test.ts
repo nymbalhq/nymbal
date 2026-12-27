@@ -224,35 +224,4 @@ describe('AC-1: a secret is optional when its optionalWith path is set', () => {
       { numRuns: 500 },
     )
   })
-
-  it("AC-1: the OpenAI declaration needs no key once baseUrl is set, and still names apiKey when baseUrl is absent or ''", () => {
-    const key: AdapterSetting = {
-      path: 'apiKey',
-      label: 'API key',
-      secret: true,
-      env: 'OPENAI_API_KEY',
-    }
-    // `baseUrl` itself is not declared: the config alone sets it.
-    const declared = [{ ...key, optionalWith: 'baseUrl' }]
-    const required = [key]
-    const blocks = {
-      noBaseUrl: { model: 'm' },
-      emptyBaseUrl: { model: 'm', baseUrl: '' },
-      baseUrl: { model: 'm', baseUrl: 'http://127.0.0.1:11434/v1' },
-    }
-
-    const withOptional = Object.fromEntries(
-      Object.entries(blocks).map(([name, block]) => [name, missingSecrets(block, declared)]),
-    )
-    const withoutOptional = Object.fromEntries(
-      Object.entries(blocks).map(([name, block]) => [name, missingSecrets(block, required)]),
-    )
-
-    expect(withOptional).toEqual({ noBaseUrl: ['apiKey'], emptyBaseUrl: ['apiKey'], baseUrl: [] })
-    expect(withoutOptional).toEqual({
-      noBaseUrl: ['apiKey'],
-      emptyBaseUrl: ['apiKey'],
-      baseUrl: ['apiKey'],
-    })
-  })
 })

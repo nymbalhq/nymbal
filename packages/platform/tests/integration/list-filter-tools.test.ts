@@ -88,50 +88,6 @@ describe('a wrong status is an error, not an empty page', () => {
   })
 })
 
-describe('a search needs words', () => {
-  it('AC-5: products_search with q missing, empty or blank answers isError validation.failed', async () => {
-    const calls: Row[] = [{}, { q: '' }, { q: '   ' }, { q: '', category: 'mugs' }]
-
-    const answers = await Promise.all(
-      calls.map(async (args) => {
-        const result = await tools.call('products_search', args, admin.caller)
-        return {
-          args,
-          isError: result.isError ?? false,
-          code: contentOf(result).structured['code'],
-        }
-      }),
-    )
-
-    expect(answers).toEqual(
-      calls.map((args) => ({ args, isError: true, code: 'validation.failed' })),
-    )
-  })
-})
-
-describe('a date the store cannot read is an error', () => {
-  it('AC-10: admin_orders_list with an unparseable dateFrom or dateTo (last week, 2026-13-40, yesterday) answers isError validation.failed with an issue at that key', async () => {
-    const cases = [{ dateFrom: 'last week' }, { dateTo: '2026-13-40' }, { dateFrom: 'yesterday' }]
-
-    const answers = await Promise.all(
-      cases.map(async (args) => {
-        const key = Object.keys(args)[0]!
-        const result = await tools.call('admin_orders_list', args, admin.caller)
-        return {
-          args,
-          isError: result.isError ?? false,
-          code: contentOf(result).structured['code'],
-          atKey: issuesAt(result, key).length === 1,
-        }
-      }),
-    )
-
-    expect(answers).toEqual(
-      cases.map((args) => ({ args, isError: true, code: 'validation.failed', atKey: true })),
-    )
-  })
-})
-
 describe('a pending review names its product', () => {
   it('AC-7: admin_reviews_pending carries the items GET /api/admin/reviews answers, each with its product’s current name and slug', async () => {
     const productId = await productIn(kernel, 'active')

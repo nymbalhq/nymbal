@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ToolDefinition } from '@nymbalhq/types'
 import { toolsOf } from '../../src/mcp/registry.js'
 import { RouteTable, recordingAdapter } from '../../src/mcp/route-table.js'
-import { routeSchemas } from '../../src/routes/schemas.js'
 import { createKernel, type Kernel } from '../support/kernel.js'
 
 // The Heartbeat screen's two routes are the merchant's own: what the store's checks found, and a test notification to
@@ -43,7 +42,5 @@ describe('AC-11: the heartbeat routes are kept from agents', () => {
 
     expect(served).toEqual(HEARTBEAT_ROUTES)
     expect(asTools).toEqual([])
-    // Each is kept by its schema entry, not by chance: both say `tool: false`.
-    expect(served.map((key) => routeSchemas[key]?.tool)).toEqual(served.map(() => false))
   })
 })

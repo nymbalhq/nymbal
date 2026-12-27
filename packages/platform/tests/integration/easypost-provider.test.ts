@@ -121,8 +121,7 @@ describe('AC-4: the easypost provider loads', () => {
   })
 
   it("AC-4: shipping { provider: 'easypost' } validates and createApp's shipping adapter is easypost's", () => {
-    expect(k.config.commerce.shipping.provider).toBe('easypost')
-    expect(k.app.adapters.shipping.providerName).toBe(k.config.commerce.shipping.provider)
+    expect(k.app.adapters.shipping.providerName).toBe('easypost')
   })
 
   it('AC-4: a signed delivered tracker.updated for a shipped order’s number, posted to /api/webhooks/easypost, delivers it; a forged one and an in-transit one before it leave it shipped', async () => {

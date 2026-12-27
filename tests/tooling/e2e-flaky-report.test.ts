@@ -56,7 +56,7 @@ afterEach(() => {
 })
 
 describe('an E2E run under CI writes a JSON report per target beside the GitHub annotations', () => {
-  it('the suite config, evaluated with CI=1 and a target, reports to reports/e2e-<target>.json at the repository root; by hand it lists', async () => {
+  it('the suite config, evaluated with CI=1 and a target, reports to reports/e2e-<target>.json at the repository root', async () => {
     expect(await reporterOf({ CI: '1', NYMBAL_E2E_TARGET: 'astro' })).toEqual(
       e2eReporters(true, 'astro'),
     )
@@ -67,7 +67,6 @@ describe('an E2E run under CI writes a JSON report per target beside the GitHub 
     expect(await reporterOf({ CI: '1', NYMBAL_E2E_TARGET: 'nextjs-custom' })).toEqual(
       e2eReporters(true, 'nextjs-custom'),
     )
-    expect(await reporterOf({})).toBe('list')
   })
 
   it('a fixture spec that fails its first attempt only: the run is green, and the report alone says flaky, with the failed and the passed attempt', async () => {

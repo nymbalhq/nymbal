@@ -163,9 +163,7 @@ describe('the dashboard’s today tiles', () => {
             })),
           )
 
-          expect(screen.getByText(`Today in ${today.timezone}`).textContent).toBe(
-            `Today in ${today.timezone}`,
-          )
+          screen.getByText(`Today in ${today.timezone}`)
           expect(screen.queryByText(`Today in ${BROWSER_ZONE}`)).toBeNull()
         } finally {
           view.unmount()

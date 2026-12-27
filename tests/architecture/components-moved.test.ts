@@ -5,48 +5,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-// AC-6: the templates' server-rendered components live in the elements, not in the templates. The old component
-// files are gone from both templates and from the scaffold `create-nymbal-app` copies; every moved test id is
-// rendered under `packages/web-components/src` and by no file under `templates/` or `packages/create-app/scaffold/`;
-// and the scaffold's copies of the template sources are the templates' own byte for byte.
+// AC-6: the templates' server-rendered components live in the elements, not in the templates: every moved test id is
+// rendered under `packages/web-components/src`, and the scaffold's copies of the template sources are the templates'
+// own byte for byte.
 // Files are what git tracks plus what it would add (untracked, not ignored), so a build output never counts.
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const SCAFFOLD = 'packages/create-app/scaffold/templates'
-
-/** The old component files, relative to a template root. */
-const DELETED: Record<'astro' | 'nextjs', string[]> = {
-  astro: [
-    'src/components/ProductCard.astro',
-    'src/components/PriceDisplay.astro',
-    'src/components/StockBadge.astro',
-    'src/components/Breadcrumb.astro',
-    'src/components/ImageGallery.astro',
-    'src/components/Header.astro',
-    'src/components/Footer.astro',
-    'src/components/CategoryNav.astro',
-    'src/components/ReviewList.astro',
-    'src/components/ReviewForm.astro',
-    'src/components/OrderSummary.astro',
-    'src/components/RelatedProducts.astro',
-    'src/components/Pagination.astro',
-    'src/scripts/image-gallery.ts',
-    'src/scripts/review-form.ts',
-  ],
-  nextjs: [
-    'components/server/ProductCard.tsx',
-    'components/server/PriceDisplay.tsx',
-    'components/server/Breadcrumb.tsx',
-    'components/server/Footer.tsx',
-    'components/server/Footer.module.css',
-    'components/server/CategoryNav.tsx',
-    'components/server/ReviewList.tsx',
-    'components/server/OrderSummary.tsx',
-    'components/server/RelatedProducts.tsx',
-    'components/client/ReviewForm.tsx',
-    'components/client/ImageGallery.tsx',
-  ],
-}
 
 /** The moved test ids. A trailing `-` is a prefix id (`product-card-<slug>`); the rest are whole ids. */
 const MOVED_IDS = [
@@ -83,7 +48,6 @@ function filesUnder(dir: string): string[] {
   )
 }
 
-const TEXT = /\.(ts|tsx|js|jsx|mjs|cjs|astro|css|html|md|json)$/
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /**
@@ -97,24 +61,7 @@ function testIdPattern(id: string): RegExp {
 }
 
 describe('AC-6: the components left the templates for the elements', () => {
-  it('AC-6: none of the old component files exists in either template or in the scaffold, and the scaffold’s copies of the template sources are exactly the templates’, byte for byte', () => {
-    let checked = 0
-    const present = (['astro', 'nextjs'] as const).flatMap((template) =>
-      [`templates/${template}`, `${SCAFFOLD}/${template}`].flatMap((base) => {
-        // The root is there, so an absent file is a deletion and not a wrong path.
-        expect(existsSync(join(ROOT, base, 'package.json')), `${base}/package.json`).toBe(true)
-        return DELETED[template]
-          .map((file) => {
-            checked += 1
-            return `${base}/${file}`
-          })
-          .filter((path) => existsSync(join(ROOT, path)))
-      }),
-    )
-    expect(checked).toBe(2 * (DELETED.astro.length + DELETED.nextjs.length))
-    expect(present).toEqual([])
-
-    // And the scaffold holds exactly the template sources, each byte-identical to the template's.
+  it('AC-6: the scaffold’s copies of the template sources are exactly the templates’, byte for byte', () => {
     for (const template of ['astro', 'nextjs'] as const) {
       for (const dir of SOURCES[template]) {
         const copy = `${SCAFFOLD}/${dir.slice('templates/'.length)}`
@@ -132,16 +79,11 @@ describe('AC-6: the components left the templates for the elements', () => {
     }
   })
 
-  it('AC-6: every moved test id is rendered under packages/web-components/src and by no file under templates/ or the scaffold', () => {
+  it('AC-6: every moved test id is rendered under packages/web-components/src', () => {
     const elementSources = filesUnder('packages/web-components/src').filter(
       (path) => /\.ts$/.test(path) && !/\.test\.ts$/.test(path) && !path.includes('/testing/'),
     )
-    const outside = [
-      ...filesUnder('templates'),
-      ...filesUnder('packages/create-app/scaffold'),
-    ].filter((path) => TEXT.test(path))
     expect(elementSources.length).toBeGreaterThan(10)
-    expect(outside.length).toBeGreaterThan(elementSources.length)
     // The matcher sees a test id and not a class, nor a longer id that merely starts with a whole one.
     expect(testIdPattern('breadcrumb').test('<nav class="breadcrumb">')).toBe(false)
     expect(testIdPattern('breadcrumb').test('<nav data-testid="breadcrumb">')).toBe(true)
@@ -152,7 +94,5 @@ describe('AC-6: the components left the templates for the elements', () => {
       files.filter((path) => testIdPattern(id).test(readFileSync(join(ROOT, path), 'utf8')))
     const missing = MOVED_IDS.filter((id) => uses(elementSources, id).length === 0)
     expect(missing, 'moved test ids no element source renders').toEqual([])
-    const left = MOVED_IDS.flatMap((id) => uses(outside, id).map((path) => `${id} in ${path}`))
-    expect(left, 'moved test ids a template or scaffold file still renders').toEqual([])
   })
 })

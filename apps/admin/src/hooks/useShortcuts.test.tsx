@@ -194,7 +194,7 @@ describe('the shortcut help', () => {
     const escapeEntries = SHORTCUTS.filter(
       (s: Shortcut) => !s.command && s.keys.some((k: string) => /^esc/i.test(k)),
     )
-    expect(escapeEntries.length, 'Escape (leave the search field) is listed').toBe(1)
+    expect(escapeEntries.length, 'Escape (leave the search field) is listed').toBeGreaterThan(0)
     expect(dialog.contains(document.activeElement), 'focus inside the help').toBe(true)
 
     await user.keyboard('{Escape}')

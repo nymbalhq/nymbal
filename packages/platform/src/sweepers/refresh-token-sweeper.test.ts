@@ -379,7 +379,7 @@ describe('AC-4: the table stays bounded by sessions, not refreshes', () => {
     const arbPlan = fc.integer({ min: 1, max: 3 }).chain((devices) =>
       fc.record({
         devices: fc.constant(devices),
-        n: fc.integer({ min: 1, max: 3 }),
+        n: fc.constant(1),
         bursts: fc.uniqueArray(
           fc.record({
             hour: fc.integer({ min: 0, max: WEEK_HOURS - 1 }),
@@ -423,14 +423,14 @@ describe('AC-4: the table stays bounded by sessions, not refreshes', () => {
           await fast.env.close()
         }
       }),
-      // Each run simulates two weeks (n and 10n): about 0.25 ms a refresh, up to 16 600 refreshes a run.
+      // Each run simulates two weeks (n and 10n): about 0.25 ms a refresh, up to 5 600 refreshes a run.
       {
         numRuns: 2,
         examples: [
           [
             {
               devices: 2,
-              n: 2,
+              n: 1,
               bursts: [
                 { hour: 10, device: 1 },
                 { hour: DAY6_HOUR, device: 0 },

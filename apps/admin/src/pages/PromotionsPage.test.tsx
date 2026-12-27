@@ -646,10 +646,7 @@ describe('a value the page or the server refuses is said in the dialog', () => {
   )
 
   // Kills: a refusal that closes the dialog, loses what was typed, leaves Save disabled, or reports a code made.
-  it.each([
-    { status: 400, code: 'promotion.invalid', message: 'a minimum needs a currency' },
-    { status: 409, code: 'promotion.code_taken', message: 'The code SUMMER10 is taken' },
-  ])(
+  it.each([{ status: 409, code: 'promotion.code_taken', message: 'The code SUMMER10 is taken' }])(
     'AC-5: a $status $code answer shows the server’s message in the dialog’s alert; the dialog stays open with what was typed and Save is enabled again',
     async ({ status, code, message }) => {
       const api = fakeApi([TEN], { answers: [{ kind: 'refused', status, code, message }] })

@@ -173,25 +173,6 @@ describe('AC-2: an order mapped under gdpr keeps nothing personal', () => {
     )
   })
 
-  it('AC-2: two guest orders under gdpr get two different addresses, each the hash of its own order id', () => {
-    fc.assert(
-      fc.property(drawn, fc.integer({ min: 1, max: 10_000_000 }), (d, otherId) => {
-        fc.pre(otherId !== d.id)
-        const guest = { ...d, customerId: 0 }
-        const a = mapOrder(personalOrder(guest).wc, null, {}, 'GBP', { gdpr: true })
-        const b = mapOrder(personalOrder({ ...guest, id: otherId }).wc, null, {}, 'GBP', {
-          gdpr: true,
-        })
-
-        expect([a.email, b.email]).toEqual([
-          `order-${hash12(String(d.id))}@imported.nymbal.local`,
-          `order-${hash12(String(otherId))}@imported.nymbal.local`,
-        ])
-        expect(a.email).not.toBe(b.email)
-      }),
-    )
-  })
-
   it('AC-2: anonymisedCustomerEmail(id) is the email mapCustomer gives that customer under gdpr', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 1_000_000_000 }), (id) => {

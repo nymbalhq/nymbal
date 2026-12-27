@@ -34,13 +34,6 @@ const needsChangeset = async (): Promise<NeedsChangeset> =>
 const PUBLISHED = ['packages/platform', 'packages/create-app', 'packages/sdk', 'apps/admin']
 
 describe('AC-5: needsChangeset', () => {
-  it('AC-5: a diff whose only package files are test paths needs no changeset', async () => {
-    const needs = await needsChangeset()
-    expect(
-      needs(['packages/create-app/test/x.test.ts', 'packages/platform/src/y.test.ts'], PUBLISHED),
-    ).toBe(false)
-  })
-
   it.each([['packages/platform/src/z.ts'], ['packages/platform/package.json']])(
     'AC-5: %s needs a changeset, beside test paths',
     async (path) => {

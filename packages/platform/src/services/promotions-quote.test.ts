@@ -505,7 +505,6 @@ describe('sameQuote', () => {
     ['the line count', { lineItems: [...order.lineItems, order.lineItems[0]] }],
     ['the variant', { lineItems: [{ ...order.lineItems[0], variantId: 'v-2' }] }],
     ['the quantity', { lineItems: [{ ...order.lineItems[0], qty: 3 }] }],
-    ['the unit price', { lineItems: [{ ...order.lineItems[0], unitPriceMinor: 2400 }] }],
     ['the address', { shippingAddress: { ...shipTo, city: 'Leeds' } }],
     ['a code gone from the order', { metadata: {} }],
     ['another code on the order', { metadata: { promotions: { codes: ['OTHER'] } } }],

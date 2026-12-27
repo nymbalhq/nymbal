@@ -111,7 +111,7 @@ describe('the guard and the parser over every registered route', () => {
     expect(await raw.count('events')).toBe(eventsBefore)
   })
 
-  it('AC-8: the inbound webhook is one schema entry, POST /api/webhooks/:adapter (webhooks.receive), with no Stripe route beside it, and the guard properties leave out exactly it and the alert and newsletter links', () => {
+  it('AC-8: the inbound webhook is one schema entry, POST /api/webhooks/:adapter, with no Stripe route beside it, and the guard properties leave out exactly it and the alert and newsletter links', () => {
     const unsafe = Object.keys(routeSchemas).filter((key) => UNSAFE.has(split(key).method))
     const withBody = Object.entries(routeSchemas)
       .filter(([, schema]) => schema.body !== undefined)
@@ -121,7 +121,6 @@ describe('the guard and the parser over every registered route', () => {
     )
 
     expect(webhookKeys).toEqual([WEBHOOK])
-    expect(routeSchemas[WEBHOOK]?.name).toBe('webhooks.receive')
     expect(unsafe.filter((key) => !unsafeKeys.includes(key)).sort()).toEqual(
       [WEBHOOK, ...MAILED_LINKS].sort(),
     )
@@ -129,15 +128,6 @@ describe('the guard and the parser over every registered route', () => {
   })
 
   it('AC-12: the alert confirm and unsubscribe routes accept a POST with no CSRF cookie or header, answering an unknown token 404 alerts.link_invalid; subscribe refuses one with 403 csrf.invalid and writes nothing', async () => {
-    expect(
-      Object.fromEntries(
-        [ALERT_SUBSCRIBE, ...ALERT_LINKS].map((key) => [key, routeSchemas[key]?.command]),
-      ),
-    ).toEqual({
-      [ALERT_SUBSCRIBE]: 'alert.subscribe',
-      'POST /api/alerts/confirm': 'alert.confirm',
-      'POST /api/alerts/unsubscribe': 'alert.unsubscribe',
-    })
     const eventsBefore = await raw.count('events')
 
     const bare = async (key: string, body: unknown) => {

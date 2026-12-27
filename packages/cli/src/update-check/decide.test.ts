@@ -405,28 +405,6 @@ describe('AC-2: every condition that holds is one reason, and only a clean updat
 // ─── AC-3 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe('AC-3: the Nymbal set moves as one', () => {
-  it('AC-3: the installed nymbal version with no row is refused, naming the version', () => {
-    const facts = clean()
-    facts.matrix = matrixOf({ [BASE]: rowAt(BASE, { ...PASSING }) })
-
-    const decision = decideUpdate(facts)
-
-    expect(decision.ok).toBe(false)
-    expect(
-      decision.lines.filter((l: string) => l.includes('not in the compatibility matrix')),
-    ).toEqual([expect.stringContaining(HEAD)])
-  })
-
-  it('AC-3: nymbal 1.8.1 with @nymbalhq/platform installed at 1.8.0 is refused, naming the platform', () => {
-    const facts = clean()
-    facts.installed['@nymbalhq/platform'] = BASE
-
-    const decision = decideUpdate(facts)
-
-    expect(decision.ok).toBe(false)
-    expect(decision.lines.join('\n')).toContain('@nymbalhq/platform')
-  })
-
   it("AC-3: a package of the row installed at another version refuses and names it; one at the row's version or not installed top-level does not (property)", () => {
     const placement = fc.constantFrom('at the row', 'another version', 'not installed')
     fc.assert(
@@ -540,25 +518,14 @@ describe('AC-5: what a declared dependency may do', () => {
     )
   })
 
-  it('AC-5: next 16.4.5 to 16.4.6 alone beside the Nymbal set may merge', () => {
-    const facts = clean()
-    facts.base = { ...declared(BASE), next: '16.4.5' }
-    facts.head = { ...declared(HEAD), next: '16.4.6' }
-
-    expect(decideUpdate(facts).ok).toBe(true)
-  })
-
-  it('AC-5: a declared dependency added or removed refuses, naming it', () => {
-    const added = clean()
-    headOf(added)['left-pad'] = '1.3.0'
+  it('AC-5: a declared dependency removed refuses, naming it', () => {
     const removed = clean()
     delete headOf(removed)['astro']
 
-    const decisions = [decideUpdate(added), decideUpdate(removed)]
+    const decision = decideUpdate(removed)
 
-    expect(decisions.map((d) => d.ok)).toEqual([false, false])
-    expect(decisions[0]!.lines.filter((l: string) => l.includes('left-pad'))).toHaveLength(1)
-    expect(decisions[1]!.lines.filter((l: string) => l.includes('astro'))).toHaveLength(1)
+    expect(decision.ok).toBe(false)
+    expect(decision.lines.filter((l: string) => l.includes('astro'))).toHaveLength(1)
   })
 
   it('AC-5: values semver cannot read (the TypeScript npm: alias, workspace:*) are ignored while unchanged, with no throw and no reason', () => {

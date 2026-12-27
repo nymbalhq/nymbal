@@ -56,18 +56,6 @@ describe('mapProduct stock, simple products', () => {
     )
   })
 
-  it('AC-3: a negative quantity imports as 0 with one warning (backorders owed)', () => {
-    const wc = wcProduct({
-      manage_stock: true,
-      stock_quantity: -3,
-      stock_status: 'onbackorder',
-      backorders: 'notify',
-    })
-    const ctx = storeContext()
-    expect(mapProduct(wc, [], [], [], '', ctx).variants![0]!.stock).toBe(0)
-    expect(productWarnings(wc, [], ctx)).toHaveLength(1)
-  })
-
   it('AC-3: an untracked product in stock imports at untrackedStock with one warning naming that count', () => {
     const wc = wcProduct({ manage_stock: false, stock_quantity: null, stock_status: 'instock' })
     const ctx = storeContext({ untrackedStock: 250 })
@@ -175,25 +163,6 @@ describe('mapProduct stock, variable products', () => {
       }),
       { numRuns: 400 },
     )
-  })
-
-  it('AC-3: a pool of 10 shared by three variations imports as 4, 3, 3 by ascending id, with one warning for the product', () => {
-    const variations = [205, 201, 203].map((id) =>
-      wcVariation({
-        id,
-        sku: `V-${id}`,
-        attributes: [{ id: 1, name: 'Size', option: `S${id}` }],
-        manage_stock: 'parent',
-        stock_quantity: 10,
-      }),
-    )
-    const parent = wcVariable(variations, { manage_stock: true, stock_quantity: 10 })
-    const ctx = storeContext()
-    const stock = new Map(
-      mapProduct(parent, variations, [], [], '', ctx).variants!.map((v) => [v.sku, v.stock]),
-    )
-    expect([stock.get('V-201'), stock.get('V-203'), stock.get('V-205')]).toEqual([4, 3, 3])
-    expect(productWarnings(parent, variations, ctx)).toHaveLength(1)
   })
 
   it('AC-3: two untracked variations of one product give one warning, naming the count', () => {

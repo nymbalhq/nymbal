@@ -56,8 +56,7 @@ describe('AC-4: the resend provider loads and its webhook suppresses', () => {
     served = await serveKernel(kernel)
     raw = openRaw(kernel.dialect, kernel.target)
 
-    expect(kernel.config.commerce.email.provider).toBe('resend')
-    expect(kernel.app.adapters.email.providerName).toBe(kernel.config.commerce.email.provider)
+    expect(kernel.app.adapters.email.providerName).toBe('resend')
 
     const real = `bounced-${randomUUID()}@resend.test`
     const forgedTo = `forged-${randomUUID()}@resend.test`

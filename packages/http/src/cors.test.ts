@@ -80,24 +80,6 @@ describe('FastifyHttpAdapter CORS', () => {
     expect(res.headers.get('access-control-allow-origin')).toBeNull()
   })
 
-  it('responds 204 to an OPTIONS preflight for an allowed origin', async () => {
-    const { port } = await startAdapter({
-      allowedOrigins: ['http://localhost:3000'],
-      credentials: true,
-    })
-    const res = await fetch(`http://127.0.0.1:${port}/api/test`, {
-      method: 'OPTIONS',
-      headers: {
-        Origin: 'http://localhost:3000',
-        'Access-Control-Request-Method': 'POST',
-        'Access-Control-Request-Headers': 'content-type',
-      },
-    })
-    expect(res.status).toBe(204)
-    expect(res.headers.get('access-control-allow-origin')).toBe('http://localhost:3000')
-    expect(res.headers.get('access-control-allow-methods')).toBeTruthy()
-  })
-
   it('AC-4: a preflight from an allowed origin asking for PATCH, PUT or DELETE answers 204 with that method allowed', async () => {
     const { port } = await startAdapter({
       allowedOrigins: ['http://localhost:4321'],

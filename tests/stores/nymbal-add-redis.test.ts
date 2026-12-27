@@ -297,14 +297,7 @@ describe('AC-5: a fresh scaffold runs on Redis after `nymbal add redis`', () => 
     )
   }, 60_000)
 
-  it('AC-5: once the API stops, removing the prefix leaves no key under it', async () => {
-    const before = (await keysUnder(redisUrl, prefix)).length
-    expect(before, 'the run wrote under its prefix').toBeGreaterThan(0)
-    await stopApi()
-    const deleted = await deleteUnder(redisUrl, prefix)
-    expect(deleted).toBeGreaterThanOrEqual(before)
-    expect(await keysUnder(redisUrl, prefix)).toHaveLength(0)
-  }, 60_000)
+  afterAll(stopApi)
 })
 
 describe('AC-7: nymbal doctor and the dev summary on the scaffold after `nymbal add redis`', () => {

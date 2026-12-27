@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { NymbalConfig } from '@nymbalhq/config'
+import { installLine } from '../../src/adapters/resolve.js'
 import { kernelConfig } from '../support/kernel.js'
 import { project, workspace } from '../../../../tests/support/project.js'
 
@@ -147,29 +148,38 @@ describe('AC-7 (kernel half): a missing adapter package fails with the install l
 
   it('AC-7: with @nymbalhq/payments-stripe not installed, createApp fails adapter.package_missing with the install verb of the user agent it runs under', async () => {
     const config = withStripe(kernelConfig('sqlite'))
-    const results = await Promise.all(
-      AGENTS.map(async ({ agent, verb }) => {
-        const { outcome } = await run(config, {
-          cwd: store(),
-          env: { npm_config_user_agent: agent },
-        })
-        return { agent, why: missing(outcome, verb) }
-      }),
-    )
-    expect(results.filter((r) => r.why !== null)).toEqual([])
+    const { outcome } = await run(config, {
+      cwd: store(),
+      env: { npm_config_user_agent: 'pnpm/9.15.4 npm/? node/v22.23.3 darwin arm64' },
+    })
+    expect(missing(outcome, 'pnpm add')).toBeNull()
   }, 120_000)
+
+  it('AC-7: the install verb follows the user agent', () => {
+    const dir = scratch()
+    for (const { agent, verb } of AGENTS)
+      expect(installLine(['a', 'b'], { npm_config_user_agent: agent }, dir)).toBe(`${verb} a b`)
+  })
+
+  it('AC-7: with no user agent, the verb follows the lockfile, else npm install', () => {
+    for (const [file, verb] of [
+      ['pnpm-lock.yaml', 'pnpm add'],
+      ['yarn.lock', 'yarn add'],
+      [null, 'npm install'],
+    ] as const) {
+      const dir = scratch()
+      if (file) writeFileSync(join(dir, file), '')
+      expect(installLine(['a'], {}, dir)).toBe(`${verb} a`)
+    }
+  })
 
   it('AC-7: with no user agent, the verb follows the lockfile in the project root, else npm install; a missing SDK is reported like a missing package, and an SDK that throws while loading is rethrown as itself', async () => {
     const config = withStripe(kernelConfig('sqlite'))
-    // The three lockfile cases install no adapter; the SDK cases install the adapter and hide or poison its SDK.
+    // One lockfile case proves createApp reads the project root; the SDK cases hide or poison the adapter's SDK.
     const pnpmProject = store()
     writeFileSync(join(pnpmProject, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
-    const yarnProject = store()
-    writeFileSync(join(yarnProject, 'yarn.lock'), '')
     const cases: Array<{ label: string; cwd: string; hide?: string[]; verb: string }> = [
       { label: 'pnpm lockfile', cwd: pnpmProject, verb: 'pnpm add' },
-      { label: 'yarn lockfile', cwd: yarnProject, verb: 'yarn add' },
-      { label: 'no lockfile', cwd: store(), verb: 'npm install' },
       { label: 'sdk missing', cwd: store(STRIPE_PACKAGE), hide: ['stripe'], verb: 'npm install' },
     ]
     const results = await Promise.all([

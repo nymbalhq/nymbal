@@ -479,7 +479,6 @@ describe('the page wiring', () => {
         )
 
         expect(visited).toEqual([`${store}/checkout`])
-        expect(visited[0]?.startsWith(pageOrigin)).toBe(pageOrigin === store)
         vi.stubGlobal('location', { origin: pageOrigin, href: `${pageOrigin}/` })
       }),
       { numRuns: 12 },

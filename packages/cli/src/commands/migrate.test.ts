@@ -31,16 +31,6 @@ describe('resolveMigrations', () => {
     expect(resolveMigrations(root)).toBe(pkgMigrations)
   })
 
-  it('walks up to a hoisted node_modules to find the installed package', () => {
-    // Deeply nested project root; @nymbalhq/platform is hoisted at the workspace root.
-    const nested = '/workspace/apps/store'
-    const pkgDir = resolve('/workspace', 'node_modules', '@nymbalhq/platform')
-    const pkgJson = resolve(pkgDir, 'package.json')
-    const pkgMigrations = resolve(pkgDir, 'migrations')
-    mockExistsSync.mockImplementation((p) => p === pkgJson || p === pkgMigrations)
-    expect(resolveMigrations(nested)).toBe(pkgMigrations)
-  })
-
   it('falls back to local path when nothing resolves', () => {
     mockExistsSync.mockReturnValue(false)
     expect(resolveMigrations(root)).toBe(resolve(root, 'migrations'))

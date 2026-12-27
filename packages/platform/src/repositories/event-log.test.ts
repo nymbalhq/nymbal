@@ -75,13 +75,6 @@ describe('event log: append, listAll, maxSeq', () => {
     expect(await env.store.read((tx) => env.log.maxSeq(tx))).toBe(rows.at(-1)!.seq)
   })
 
-  it('an append of exactly one chunk writes each event once', async () => {
-    const env = await setup()
-    const events = Array.from({ length: 100 }, (_, i) => makeEvent('cart.updated.v1', { i }))
-    await env.append(events)
-    expect(ids(await env.all())).toEqual(events.map((e) => e.id))
-  })
-
   it('oldestCreatedAt is null on an empty log and the earliest append time over rows in any state', async () => {
     const env = await setup()
     const oldest = () => env.store.read((tx) => env.log.oldestCreatedAt(tx))

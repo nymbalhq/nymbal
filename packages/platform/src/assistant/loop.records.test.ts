@@ -327,28 +327,4 @@ describe('AC-10: record frames come from the store’s results, at most five a t
       { numRuns: 300 },
     )
   }, 120_000)
-
-  it('AC-10: a turn reading six different orders one at a time emits records for the first five only, each the number the result answered and not the one the call named', async () => {
-    const plan: Planned[][] = [
-      ['NYM-1001', 'NYM-1002', 'NYM-1003'].map((number) => ({
-        kind: 'orderGet' as const,
-        arg: 'NYM-9001',
-        number,
-        fail: false,
-      })),
-      ['NYM-1004', 'NYM-1005', 'NYM-1006'].map((number) => ({
-        kind: 'orderGet' as const,
-        arg: 'NYM-9001',
-        number,
-        fail: false,
-      })),
-    ]
-
-    const frames = await runPlan(plan)
-
-    expect(frames.filter((f) => f.event === 'record').map((f) => f.data)).toEqual(
-      expectedGroups(plan.flat()).flat(),
-    )
-    expect(expectedGroups(plan.flat()).flat().length).toBe(MAX)
-  })
 })

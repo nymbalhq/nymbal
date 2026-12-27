@@ -135,6 +135,5 @@ describe('AC-7: each E2E run gets a database and a prefix of its own, gone after
     }
     expect(second.database).not.toBe(first.database)
     expect(second.prefix).not.toBe(first.prefix)
-    expect(new Set([first.database, second.database]).size).toBeGreaterThan(1)
   }, 120_000)
 })

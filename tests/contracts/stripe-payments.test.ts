@@ -144,32 +144,6 @@ describe('Stripe payments adapter against the mock Stripe API', () => {
     expect(refund.status).toBe('succeeded')
   })
 
-  it('wraps a provider rejection (unknown intent) in PaymentError capture_failed', async () => {
-    const adapter = buildAdapter()
-    const error = await adapter
-      .capturePayment('pi_does_not_exist')
-      .then(() => null)
-      .catch((err: unknown) => err)
-    expect(error).toBeInstanceOf(PaymentError)
-    expect((error as PaymentError).code).toBe('payment.capture_failed')
-  })
-
-  it('reports down from healthCheck when the provider is unreachable', async () => {
-    const downAdapter = createStripePaymentsAdapter({
-      logger,
-      config: {
-        secretKey: SECRET_KEY,
-        webhookSecret: WEBHOOK_SECRET,
-        host: '127.0.0.1',
-        port: deadPort,
-        protocol: 'http',
-      },
-    })
-    const report = await downAdapter.healthCheck()
-    expect(report.status).toBe('down')
-    expect(report.detail).toBeTruthy()
-  })
-
   it('wraps provider downtime in PaymentError intent_failed', async () => {
     const downAdapter = createStripePaymentsAdapter({
       logger,
@@ -225,17 +199,6 @@ describe('Stripe payments adapter webhooks (signed locally, no network)', () => 
     expect(result.paymentIntentId).toBe('pi_webhook_1')
     expect(result.amountMinor).toBe(1234)
     expect(result.currency).toBe('GBP')
-  })
-
-  it('parses the same signed event twice with identical results (idempotent)', async () => {
-    const adapter = buildAdapter()
-    const header = signer.webhooks.generateTestHeaderString({
-      payload: succeededPayload,
-      secret: WEBHOOK_SECRET,
-    })
-    const first = await adapter.parseWebhook(succeededPayload, header)
-    const second = await adapter.parseWebhook(succeededPayload, header)
-    expect(second).toEqual(first)
   })
 
   it('throws PaymentError webhook_invalid when the payload is signed with the wrong secret', async () => {

@@ -12,27 +12,12 @@ import { InMemoryDocumentStore } from '../../../src/document-store/in-memory.js'
 import { buildRepositories, type Repositories } from '../../../src/repositories/index.js'
 import { kernelConfig, MIGRATIONS_ROOT, type Kernel } from '../kernel.js'
 
-// The order tax document record on one dialect: the table the migration makes, and the repository's answers, which
-// must be the same on SQLite and Postgres: an insert that leaves an existing record alone, a commit only from pending,
-// a refund added once, a failure that keeps when the record became due, a clear, and the two reads the sweep and the
-// doctor make. Every write is the repository's, in a transaction of its own; every time is the one the test passes.
+// The order tax document record on one dialect: the repository's answers, which must be the same on SQLite and
+// Postgres: an insert that leaves an existing record alone, a commit only from pending, a refund added once, a failure
+// that keeps when the record became due, a clear, and the two reads the sweep and the doctor make. Every write is the
+// repository's, in a transaction of its own; every time is the one the test passes.
 
 type Fresh = () => Promise<{ target: string; drop(): Promise<void> }>
-
-const COLUMNS = [
-  'attempts',
-  'committed_at',
-  'created_at',
-  'document_id',
-  'due_since',
-  'filed_refund_ids',
-  'last_error',
-  'order_id',
-  'provider',
-  'refunded_minor',
-  'status',
-  'updated_at',
-]
 
 const T0 = Date.parse('2026-11-20T09:00:00.000Z')
 const MINUTE = 60_000
@@ -42,20 +27,6 @@ const POLL_MS = 10
 /** A timestamp as epoch ms, null when unset, however the dialect hands it back. */
 const ms = (value: unknown): number | null =>
   value == null ? null : new Date(value as string | number | Date).getTime()
-
-async function columnsOf(store: CommandStore): Promise<string[]> {
-  const clients = rawClients(store)
-  if (clients.kind === 'sqlite') {
-    const rows = clients.raw.prepare('PRAGMA table_info(order_tax_documents)').all() as Array<{
-      name: string
-    }>
-    return rows.map((r) => r.name).sort()
-  }
-  const result = await clients.pool.query<{ column_name: string }>(
-    "SELECT column_name FROM information_schema.columns WHERE table_name = 'order_tax_documents'",
-  )
-  return result.rows.map((r) => r.column_name).sort()
-}
 
 export function orderTaxDocumentsSuite(dialect: Kernel['dialect'], fresh: Fresh): void {
   describe(`AC-11: the order tax document record (${dialect})`, () => {
@@ -88,11 +59,6 @@ export function orderTaxDocumentsSuite(dialect: Kernel['dialect'], fresh: Fresh)
       await write((tx) => repo.insertPending(tx, { orderId, provider, at: new Date(at) }))
       return orderId
     }
-
-    // Kills: the table missing, or shaped differently, on one dialect.
-    it(`AC-11: migration 0031 creates order_tax_documents with the record's columns (${dialect})`, async () => {
-      expect(await columnsOf(store)).toEqual(COLUMNS)
-    })
 
     // Kills: a second insert that resets a record (its document or its refunds), or a JSON column that reads back as text.
     it(`AC-11: insertPending makes a pending record with nothing filed and nothing owed, and leaves an existing one alone (${dialect})`, async () => {

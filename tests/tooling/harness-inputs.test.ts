@@ -22,6 +22,9 @@ import { removeCopies, selectedFiles } from './work-tree-copy'
 // finds the files whose globs match a change and hands them to the tests step beside the changed paths, in one Vitest
 // run that also carries the base CI exports as GATE_BASE.
 
+// The cases that collect with real Vitest are slow: the nightly runs them.
+const slow = Boolean(process.env['NYMBAL_SLOW_CASES'])
+
 const created: string[] = []
 afterAll(() => {
   for (const d of created.splice(0)) rmSync(d, { recursive: true, force: true })
@@ -369,16 +372,14 @@ describe('a CLI command change selects the CLI tests its name names', () => {
   const commandFor = (path: string): string =>
     testsCommand({ changed: [path], namedTests: namedTests(REPO, [path]) })
 
-  it('through Vitest, the kernel’s doctor checks select the doctor command’s tests', async () => {
-    const files = await selectedFiles(REPO, commandFor(DIAGNOSE))
-    expect(DOCTOR_TESTS.filter((f) => !files.includes(f))).toEqual([])
-  }, 240_000)
-
-  it('through Vitest, the doctor command selects its tests and not another command’s', async () => {
-    const files = await selectedFiles(REPO, commandFor(DOCTOR))
-    expect(DOCTOR_TESTS.filter((f) => !files.includes(f))).toEqual([])
-    expect(files).not.toContain('packages/cli/src/commands/preview.test.ts')
-  }, 240_000)
+  it.runIf(slow)(
+    'through Vitest, the kernel’s doctor checks select the doctor command’s tests',
+    async () => {
+      const files = await selectedFiles(REPO, commandFor(DIAGNOSE))
+      expect(DOCTOR_TESTS.filter((f) => !files.includes(f))).toEqual([])
+    },
+    240_000,
+  )
 
   it('the stem ends at the first hyphen, and a test, another CLI file or a kernel file names none', () => {
     const doctor = namedTests(REPO, [DOCTOR])
@@ -398,6 +399,7 @@ describe('a CLI command change selects the CLI tests its name names', () => {
       expect(relatedArgs(commandFor(path))).toEqual([path])
     }
     expect(relatedArgs(commandFor(DOCTOR))).toEqual([DOCTOR, ...doctor].sort())
+    expect(relatedArgs(commandFor(DIAGNOSE))).toEqual([DIAGNOSE, ...doctor].sort())
   })
 })
 
@@ -510,30 +512,34 @@ describe('AC-5: gate:full runs the tooling tests a change reaches or a reader de
     }
   }
 
-  it('AC-5: through Vitest, a change to registry/adapters.json and one to scripts/sentinels.ts each run every project a kernel change runs, and of the tooling projects their readers and the tests importing the change, fewer than all; the kernel change, which no tooling test reads, runs none', async () => {
-    const registry = await fullRun(['registry/adapters.json'])
-    const sentinels = await fullRun(['scripts/sentinels.ts'])
-    const kernel = await fullRun([KERNEL])
-    const all = git(REPO, 'ls-files', ':(glob)tests/tooling/**/*.test.ts')
-      .split('\n')
-      .filter((f) => f !== '' && !f.includes('/fixtures/'))
+  it.runIf(slow)(
+    'AC-5: through Vitest, a change to registry/adapters.json and one to scripts/sentinels.ts each run every project a kernel change runs, and of the tooling projects their readers and the tests importing the change, fewer than all; the kernel change, which no tooling test reads, runs none',
+    async () => {
+      const registry = await fullRun(['registry/adapters.json'])
+      const sentinels = await fullRun(['scripts/sentinels.ts'])
+      const kernel = await fullRun([KERNEL])
+      const all = git(REPO, 'ls-files', ':(glob)tests/tooling/**/*.test.ts')
+        .split('\n')
+        .filter((f) => f !== '' && !f.includes('/fixtures/'))
 
-    expect(kernel.listed).toContain('architecture')
-    expect(kernel.listed).not.toContain('tooling')
-    expect(kernel.tooling).toEqual([])
-    for (const [label, run] of Object.entries({ registry, sentinels })) {
-      expect(run.listed, label).toEqual(kernel.listed)
-      expect(
-        run.readers.filter((f) => f.startsWith('tests/tooling/') && !run.tooling.includes(f)),
-        label,
-      ).toEqual([])
-      expect(
-        run.tooling.filter((f) => !all.includes(f)),
-        label,
-      ).toEqual([])
-      expect(run.tooling.length, label).toBeLessThan(all.length)
-    }
-    expect(registry.tooling).toContain('tests/tooling/adapter-list.test.ts')
-    expect(sentinels.tooling).toContain('tests/tooling/sentinel-select.test.ts')
-  }, 240_000)
+      expect(kernel.listed).toContain('architecture')
+      expect(kernel.listed).not.toContain('tooling')
+      expect(kernel.tooling).toEqual([])
+      for (const [label, run] of Object.entries({ registry, sentinels })) {
+        expect(run.listed, label).toEqual(kernel.listed)
+        expect(
+          run.readers.filter((f) => f.startsWith('tests/tooling/') && !run.tooling.includes(f)),
+          label,
+        ).toEqual([])
+        expect(
+          run.tooling.filter((f) => !all.includes(f)),
+          label,
+        ).toEqual([])
+        expect(run.tooling.length, label).toBeLessThan(all.length)
+      }
+      expect(registry.tooling).toContain('tests/tooling/adapter-list.test.ts')
+      expect(sentinels.tooling).toContain('tests/tooling/sentinel-select.test.ts')
+    },
+    240_000,
+  )
 })

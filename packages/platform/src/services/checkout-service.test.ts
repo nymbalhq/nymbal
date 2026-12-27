@@ -424,7 +424,7 @@ describe('CheckoutService', () => {
     await env.commandStore.close()
   })
 
-  it('beginCheckout throws CheckoutError for missing variant', async () => {
+  it('beginCheckout refuses a missing variant with checkout.variant_missing', async () => {
     const env = await setup()
     const cart = await env.cart.getOrCreate()
     await env.cart.addItem(cart.token, {
@@ -443,11 +443,11 @@ describe('CheckoutService', () => {
         billingAddress: makeAddr(),
         shippingAddress: makeAddr(),
       }),
-    ).rejects.toThrow(CheckoutError)
+    ).rejects.toMatchObject({ code: 'checkout.variant_missing' })
     await env.commandStore.close()
   })
 
-  it('beginCheckout throws CheckoutError when variant is out of stock', async () => {
+  it('beginCheckout refuses a variant short of stock with checkout.out_of_stock, taking none', async () => {
     const env = await setup()
     const productSnap = await env.product.create({
       slug: 'oos-widget',
@@ -482,7 +482,9 @@ describe('CheckoutService', () => {
         billingAddress: makeAddr(),
         shippingAddress: makeAddr(),
       }),
-    ).rejects.toThrow(CheckoutError)
+    ).rejects.toMatchObject({ code: 'checkout.out_of_stock' })
+    const after = await env.commandStore.read((tx) => env.repos.variant.findById(tx, variant.id))
+    expect(after?.stock).toBe(variant.stock)
     await env.commandStore.close()
   })
 
@@ -1638,26 +1640,6 @@ describe('CheckoutService.beginCheckout: payment outcomes, resubmits, changed ca
     expect(order.status).toBe('pending')
     expect(await stockOf(env, variants[0]!.id)).toBe(line.stock - line.qty)
     expect(await events(env, EVT_PAYMENT_FAILED, order.id)).toEqual([])
-    await env.commandStore.close()
-  })
-
-  // Defect: an ordinary checkout whose intent waits on the shopper (who is on the page to act on it) is cancelled as
-  // though it were delegated.
-  it('an ordinary checkout whose intent requires action cancels nothing and leaves its order pending', async () => {
-    const env = await setup()
-    const { payments, calls } = provider()
-    const checkout = checkoutWith(env, payments)
-    const line = { priceMinor: 900, stock: 5, qty: 2 }
-    const { token, variants } = await cartWith(env, [line])
-
-    const started = await begin(checkout, token)
-
-    expect(calls.cancelled).toEqual([])
-    expect(started.orderStatus).toBe('pending')
-    expect(started.payment).toEqual({ status: 'requires_action' })
-    expect((await orderOf(env, started.orderId)).status).toBe('pending')
-    expect(await stockOf(env, variants[0]!.id)).toBe(line.stock - line.qty)
-    expect(await events(env, EVT_PAYMENT_FAILED, started.orderId)).toEqual([])
     await env.commandStore.close()
   })
 

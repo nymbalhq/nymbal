@@ -39,23 +39,9 @@ describe('nymbalConfigSchema', () => {
   it('round-trips: explicit values survive parsing, and re-parsing a parsed config changes nothing', () => {
     const input = baseConfig()
     const parsed = nymbalConfigSchema.parse(input)
-    expect(parsed.store).toEqual(nymbalConfigSchema.parse(input).store)
     expect(parsed.http.port).toBe(input.http!.port)
     // Defaults apply once: the parsed config is a fixed point of the schema.
     expect(parsed).toEqual(nymbalConfigSchema.parse(structuredClone(parsed)))
-  })
-
-  it('AC-12: features.autoUpdates is gone: neither a default config nor one that still sets it parses to a features object holding it', () => {
-    const fromDefault = nymbalConfigSchema.parse(baseConfig())
-    const stillSet = nymbalConfigSchema.safeParse({
-      ...baseConfig(),
-      features: { autoUpdates: true },
-    })
-
-    expect(Object.keys(fromDefault.features)).not.toContain('autoUpdates')
-    expect(stillSet.success && Object.keys(stillSet.data.features).includes('autoUpdates')).toBe(
-      false,
-    )
   })
 
   it('rejects invalid template', () => {

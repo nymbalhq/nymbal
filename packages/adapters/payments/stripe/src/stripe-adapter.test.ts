@@ -249,10 +249,6 @@ describe('createStripePaymentsAdapter — payment intents', () => {
 // Stripe's preview API version on that call alone; a checkout without one sends exactly what it sent before.
 
 describe('AC-13: createPaymentIntent with a delegated token', () => {
-  it("AC-13: the package exports STRIPE_SPT_API_VERSION, the preview version the token's call needs", () => {
-    expect(STRIPE_SPT_API_VERSION).toBe('2026-10-28.preview')
-  })
-
   // Kills: the token sent at the top level or under the GA version; the delegated call not confirmed, or offered
   // redirect methods with no return_url; a normal checkout confirmed server-side or sent under the preview version.
   it('AC-13: property: over amounts, currencies, receipt emails and tokens, the delegated call is the undelegated call plus confirm: true, payment_method_data.shared_payment_granted_token and allow_redirects never, with request options { apiVersion: STRIPE_SPT_API_VERSION }; the undelegated call is one argument, unconfirmed; both answer the intent Stripe returned', async () => {

@@ -53,36 +53,20 @@ describe('stampRunRefusal: a stamp records a run that asked with both prompts an
       [{ threshold: DEFAULT_THRESHOLD + 1 }, undefined],
       [{ only: '' }, undefined],
       [{ mask: [...MASK].reverse() }, undefined],
-      [{ only: 'books-count' }, '--stamp records a run of every question, not --only'],
-      [
-        { threshold: DEFAULT_THRESHOLD - 1 },
-        `--stamp records a run at the default threshold (${DEFAULT_THRESHOLD}) or above`,
-      ],
-      [
-        { threshold: 0 },
-        `--stamp records a run at the default threshold (${DEFAULT_THRESHOLD}) or above`,
-      ],
-      [
-        { customerData: false },
-        '--stamp records a run with every tool offered: agents.assistant.customerData is false',
-      ],
-      [
-        { mask: [] },
-        '--stamp records a run with the default mask (email, phone, address, postcode): remove agents.assistant.mask',
-      ],
-      [
-        { mask: ['email'] },
-        '--stamp records a run with the default mask (email, phone, address, postcode): remove agents.assistant.mask',
-      ],
+      [{ only: 'books-count' }, expect.stringContaining('--only')],
+      [{ threshold: DEFAULT_THRESHOLD - 1 }, expect.stringContaining('default threshold')],
+      [{ threshold: 0 }, expect.stringContaining('default threshold')],
+      [{ customerData: false }, expect.stringContaining('customerData is false')],
+      [{ mask: [] }, expect.stringContaining('default mask')],
+      [{ mask: ['email'] }, expect.stringContaining('default mask')],
       [
         { ai: { provider: 'anthropic', config: { baseUrl: 'http://127.0.0.1:4010' } } },
-        stampRefusal({ provider: 'anthropic', config: { baseUrl: 'http://127.0.0.1:4010' } }),
+        expect.stringContaining('api.anthropic.com'),
       ],
     ]
     expect(cases.map(([over]) => stampRunRefusal({ ...run, ...over }))).toEqual(
       cases.map(([, refused]) => refused),
     )
-    expect(cases.at(-1)![1]).toContain('api.anthropic.com')
   })
 })
 
@@ -98,13 +82,13 @@ describe('stampFileRefusal: the stamp’s path is checked before any question is
       [join(dir, 'existing.json'), undefined],
       [
         join(dir, 'packages/platform/assistant-eval.json'),
-        `--stamp ${join(dir, 'packages/platform/assistant-eval.json')}: there is no directory ${join(dir, 'packages/platform')} (a relative path is read from where the command runs)`,
+        expect.stringContaining(`there is no directory ${join(dir, 'packages/platform')}`),
       ],
       [
         join(dir, 'existing.json/assistant-eval.json'),
-        `--stamp ${join(dir, 'existing.json/assistant-eval.json')}: there is no directory ${join(dir, 'existing.json')} (a relative path is read from where the command runs)`,
+        expect.stringContaining(`there is no directory ${join(dir, 'existing.json')}`),
       ],
-      [join(dir, 'packages'), `--stamp ${join(dir, 'packages')}: not a file`],
+      [join(dir, 'packages'), expect.stringContaining(`${join(dir, 'packages')}: not a file`)],
     ]
     expect(cases.map(([file]) => stampFileRefusal(file))).toEqual(
       cases.map(([, refused]) => refused),

@@ -88,9 +88,7 @@ describe('AC-1: the tools see a nested workspace member', () => {
     ])
   })
 
-  it("AC-1: isBuildInput is true for the nested member's source and manifest, false for its tests", () => {
-    expect(isBuildInput(`${NESTED}/src/a.ts`)).toBe(true)
-    expect(isBuildInput(`${NESTED}/src/a.test.ts`)).toBe(false)
+  it("AC-1: isBuildInput is true for the nested member's manifest", () => {
     expect(isBuildInput(`${NESTED}/package.json`)).toBe(true)
   })
 

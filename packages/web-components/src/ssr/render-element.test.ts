@@ -39,7 +39,7 @@ import { renderElement } from './index.js'
 //
 // The catalogue and page elements (the product grid, recently viewed, price, stock badge, breadcrumb, image gallery,
 // site header and footer, category nav, review list and form, order summary, order timeline, notify-me) meet the same
-// three cases, 36 elements in all. Each renders from its attributes alone: the data it is given is in its server
+// three cases. Each renders from its attributes alone: the data it is given is in its server
 // render. Recently viewed is given none: its list is the browser's own shopper's, so its server render holds no card.
 
 const PAYMENT = 'nymbal-payment-element'
@@ -338,12 +338,10 @@ const CATALOGUE_ELEMENTS = [
 ]
 
 describe('AC-1: renderElement renders every element', () => {
-  it('AC-1: the package has 37 server-rendered elements, every one but the payment element, the catalogue and page elements among them', () => {
-    expect(SERVER_RENDERED.length).toBe(SCHEMAS.length - 1)
+  it('AC-1: every catalogue and page element is among the server-rendered elements', () => {
     expect(CATALOGUE_ELEMENTS.filter((tag) => !SERVER_RENDERED.some((s) => s.tag === tag))).toEqual(
       [],
     )
-    expect(SERVER_RENDERED.length).toBe(23 + CATALOGUE_ELEMENTS.length)
   })
 
   for (const schema of SERVER_RENDERED) {
