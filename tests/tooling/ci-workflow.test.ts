@@ -2058,7 +2058,7 @@ function scoredReport(): unknown {
 /** Runs a check step's script as the runner's bash would, in a scratch where the job's ratchet holds SCORED at `entry`. */
 async function runCheck(
   run: Executed,
-  spec: MutationJob,
+  spec: Omit<MutationJob, 'part' | 'label'>,
   entry: number,
 ): Promise<{ status: number; output: string }> {
   const ratchet = (score: number): string =>
@@ -2110,23 +2110,28 @@ describe('AC-6: each nightly mutation job fails on a file below its own ratchet'
       const executed = execute(loadWorkflow(NIGHTLY), github)
       const below = SCORE + 0.01
       const outcomes = await Promise.all(
-        MUTATION_JOBS.flatMap((spec) => {
-          const checks = executed.filter((r) => runOf(r, spec) && RATCHET_CHECK.test(r.script))
-          if (checks.length !== 1) {
-            return [Promise.resolve(`${spec.label}: ${checks.length} ratchet check steps run`)]
+        MUTATION_RUNS.flatMap((spec) => {
+          const checks = executed.filter((r) => r.job === spec.job && RATCHET_CHECK.test(r.script))
+          // Every part runs the one check in the one environment, so a run of it stands for them all.
+          const distinct = new Set(checks.map((r) => JSON.stringify([r.script, r.env])))
+          const parts = MUTATION_JOBS.filter((part) => part.job === spec.job).length
+          if (checks.length !== parts || distinct.size !== 1) {
+            return [
+              Promise.resolve(`${spec.job}: ${checks.length} checks, ${distinct.size} distinct`),
+            ]
           }
           return [below, SCORE].map(async (entry) => {
             const { status, output } = await runCheck(checks[0]!, spec, entry)
             const names =
               entry > SCORE ? (output.includes(SCORED) ? ', names it' : ', unnamed') : ''
-            return `${spec.label} at ${entry.toFixed(2)}: exit ${status}${names}`
+            return `${spec.job} at ${entry.toFixed(2)}: exit ${status}${names}`
           })
         }),
       )
       expect(outcomes).toEqual(
-        MUTATION_JOBS.flatMap((spec) => [
-          `${spec.label} at ${below.toFixed(2)}: exit 1, names it`,
-          `${spec.label} at ${SCORE.toFixed(2)}: exit 0`,
+        MUTATION_RUNS.flatMap((spec) => [
+          `${spec.job} at ${below.toFixed(2)}: exit 1, names it`,
+          `${spec.job} at ${SCORE.toFixed(2)}: exit 0`,
         ]),
       )
     },
