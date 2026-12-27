@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 //   present:  a defect that is live at HEAD. It has no patch and counts as missed until the task that fixes it
 //             writes the patch that would re-introduce it.
 // Every suite a sentinel will run under is run once unpatched (its control) and must be green, otherwise every
-// sentinel would look caught. SIGINT or SIGTERM stops the running suite and restores the tree before exiting.
+// sentinel would look caught. Controls that only name Vitest projects and files share one Vitest run. SIGINT or SIGTERM stops the running suite and restores the tree before exiting.
 
 /** The default suite: every Vitest project except `tooling`, whose sentinel checks would themselves go red. */
 export const DEFAULT_SUITE = 'pnpm vitest run --project !tooling'
@@ -301,6 +301,29 @@ async function runOne(
   }
 }
 
+const FILES_SUITE = /^pnpm vitest run --project (\S+)((?: [\w./-]+\.test\.tsx?)+)$/
+
+/** The unpatched runs that prove `suites` green: suites of plain project and file names in one run, any other alone. */
+export function controlCommands(suites: string[]): string[] {
+  const alone: string[] = []
+  const projects = new Set<string>()
+  const files = new Set<string>()
+  const joined: string[] = []
+  for (const suite of new Set(suites)) {
+    const match = FILES_SUITE.exec(suite)
+    if (match?.[1] === undefined || match[2] === undefined) {
+      alone.push(suite)
+      continue
+    }
+    joined.push(suite)
+    projects.add(match[1])
+    for (const file of match[2].trim().split(' ')) files.add(file)
+  }
+  if (joined.length < 2) return [...joined, ...alone]
+  const selected = [...projects].map((name) => `--project ${name}`).join(' ')
+  return [`pnpm vitest run ${selected} ${[...files].join(' ')}`, ...alone]
+}
+
 function summarise(results: SentinelResult[]): Report['summary'] {
   const count = (kind: string): { caught: number; total: number } => {
     const counted = results.filter((r) => r.kind === kind && r.status !== 'error')
@@ -349,8 +372,7 @@ export async function run(opts: {
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
   try {
-    const suites = new Set(selected.map((s) => s.suite ?? opts.suite))
-    for (const suite of suites) {
+    for (const suite of controlCommands(selected.map((s) => s.suite ?? opts.suite))) {
       const control = await runSuite(root, suite, session)
       if (control.status !== 0) {
         throw new Error(

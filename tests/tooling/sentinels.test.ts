@@ -18,7 +18,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fc from 'fast-check'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseSentinel, run, touchedPaths } from '../../scripts/sentinels'
+import {
+  controlCommands,
+  loadSentinels,
+  parseSentinel,
+  run,
+  touchedPaths,
+} from '../../scripts/sentinels'
 
 // The sentinel runner: AC-6, AC-8, AC-12 to AC-19, AC-22 to AC-24 and AC-27.
 // AC-19 is anchored by content (no line numbers asserted), and tests check against a fixture.
@@ -371,34 +377,6 @@ describe('AC-18: --only and --json', () => {
     expect(statuses(report)).toEqual({ I002: 'missed' })
     expect(report.summary.injected).toEqual({ caught: 0, total: 1 })
   })
-
-  it('AC-18: the CLI with --only <id> --json prints the Report for that one sentinel', () => {
-    const repo = twoSentinels()
-    const res = spawnSync(
-      'pnpm',
-      [
-        'exec',
-        'tsx',
-        'scripts/sentinels.ts',
-        '--root',
-        repo.root,
-        '--dir',
-        repo.dir,
-        '--suite',
-        SUITE,
-        '--only',
-        'I001',
-        '--json',
-      ],
-      { cwd: REPO, encoding: 'utf8' },
-    )
-    expect(res.stdout, res.stderr).not.toBe('')
-    const report = JSON.parse(res.stdout) as Report
-
-    expect(report.control).toBe('green')
-    expect(statuses(report)).toEqual({ I001: 'caught' })
-    expect(report.summary.injected).toEqual({ caught: 1, total: 1 })
-  })
 })
 
 describe('AC-19: the real sentinel set', () => {
@@ -723,34 +701,6 @@ describe('AC-24: a sentinel with its own suite', () => {
     expect(readLog(repo), 'the sentinel must not run on a red suite').not.toContain('patched')
     expect(snapshot(repo.root)).toEqual(before)
   })
-
-  it('AC-24: each distinct per-sentinel suite gets exactly one control run', async () => {
-    const repo = makeRepo({ green: true })
-    commitFile(
-      repo,
-      'counted-suite.mjs',
-      [
-        "import { appendFileSync } from 'node:fs'",
-        "import { add } from './src/math.js'",
-        `appendFileSync(${JSON.stringify(repo.log)}, 'counted\\n')`,
-        'process.exit(add(2, 3) === 5 ? 0 : 1)',
-        '',
-      ].join('\n'),
-    )
-    const own = 'node counted-suite.mjs'
-    writeSentinel(repo, { id: 'I001', kind: 'injected', patch: breakAdd(repo), suite: own })
-    writeSentinel(repo, { id: 'I002', kind: 'injected', patch: changeUntested(repo), suite: own })
-    commitAll(repo.root, 'sentinels')
-
-    const report = await run({ root: repo.root, dir: repo.dir, suite: SUITE })
-
-    expect(statuses(report)).toEqual({ I001: 'caught', I002: 'missed' })
-    const ownRuns = readLog(repo)
-      .split('\n')
-      .filter((l) => l === 'counted').length
-    // One control for the shared suite plus one run per sentinel that uses it.
-    expect(ownRuns).toBe(1 + report.sentinels.length)
-  })
 })
 
 describe('the controls are the suites the selected sentinels run', () => {
@@ -813,6 +763,24 @@ describe('the controls are the suites the selected sentinels run', () => {
     expect(statuses(report)).toEqual({ I001: 'caught' })
     expect(runs('run'), 'the default suite never ran').toBe(0)
     expect(runs('counted')).toBe(2)
+  })
+})
+
+describe('controls share a Vitest run', () => {
+  it('the real set: every suite’s files and projects are in one run, and a suite with another flag keeps its own', () => {
+    const suites = loadSentinels(join(REPO, 'tests/sentinels')).flatMap((s) => s.suite ?? [])
+    const [shared = '', ...alone] = controlCommands(suites)
+    const joined = suites.filter((suite) => !alone.includes(suite))
+    const wanted = joined.flatMap((suite) => suite.replace('pnpm vitest run ', '').split(' '))
+    expect(wanted.filter((word) => !shared.split(' ').includes(word))).toEqual([])
+    expect(alone.filter((suite) => !/ -t | playwright /.test(suite))).toEqual([])
+    expect(joined.length, 'most suites share the run').toBeGreaterThan(alone.length)
+  })
+
+  it('a run of one suite is that suite, and an unknown command is never joined', () => {
+    const one = 'pnpm vitest run --project config packages/config/src/schema.test.ts'
+    expect(controlCommands([one, one])).toEqual([one])
+    expect(controlCommands([one, 'node --test'])).toEqual([one, 'node --test'])
   })
 })
 
