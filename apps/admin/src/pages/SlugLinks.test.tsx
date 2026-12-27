@@ -54,6 +54,8 @@ async function opened(shell: Shell) {
   }
 }
 
+const addressOf = (slug: string): string => `/products/${encodeURIComponent(slug)}`
+
 // Each page load is a case of its own, so none waits for the others inside one time limit.
 
 // Kills: a detail request that puts the slug in as it is: `%` is malformed, `/` another route.
@@ -61,7 +63,7 @@ it.each(products)(
   'a direct load of the URL of $slug opens that product',
   async ({ name, slug }) => {
     fakeShellApi({ products })
-    const shell = renderAdminShell(`/products/${encodeURIComponent(slug)}`, { productPage: true })
+    const shell = renderAdminShell(addressOf(slug), { productPage: true })
     expect(await opened(shell)).toEqual({ name, slug })
   },
 )
@@ -106,6 +108,7 @@ describe.each([
     const shell = renderAdminShell('/products', { productPage: true })
     await open(userEvent.setup(), name)
     expect(await opened(shell)).toEqual({ name, slug })
+    expect(shell.path(), 'the address a direct load of it takes').toBe(addressOf(slug))
   })
 })
 

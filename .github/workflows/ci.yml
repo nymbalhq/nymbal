@@ -407,13 +407,14 @@ jobs:
           pnpm -r --no-bail typecheck
       # MinIO for the S3 media suites. A service container cannot pass it `server /data`, so it is started here.
       - name: MinIO
+        if: ${{ !cancelled() }}
         run: |
           docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372 server /data
           timeout 60 sh -c 'until curl -fsS http://localhost:9000/minio/health/live; do sleep 1; done' \
             || { docker logs minio; exit 1; }
       - name: tests-fail-on-base
-        # A red static step still leaves this one's verdict.
+        # A red static step still leaves this one's verdict, on the MinIO above.
         if: ${{ !cancelled() }}
         run: pnpm exec tsx scripts/gate.ts --full --only tests-fail-on-base --no-build --services external --base "$GATE_BASE"
 
