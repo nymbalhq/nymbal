@@ -1,8 +1,8 @@
 // Reads: .github/workflows/ci.yml, .github/workflows/nightly.yml, .github/workflows/release.yml, package.json
 // Reads: stryker.config.mjs, stryker.integration.config.mjs, scripts/mutation-ratchet.ts, pnpm-workspace.yaml
-// Reads: tests/perf/perf-budgets.test.ts, tests/sentinels/*.patch
+// Reads: scripts/mutate-part.ts, tests/perf/perf-budgets.test.ts, tests/sentinels/*.patch
 import { spawnSync } from 'node:child_process'
-import { cpSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, globSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, matchesGlob } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
   emptyTree,
   FULL_GATE_HARNESS_PROJECTS,
   HARNESS_PROJECTS,
+  mutateSet,
   type PlanInput,
   plan,
   resolveBase,
@@ -1997,30 +1998,26 @@ describe('every job that drives a browser installs Chromium first, on a cache hi
 // runs in a scratch holding the job's Stryker config, its ratchet, and a fixture report where that config writes its
 // report. The other ratchet holds the file at 0, so a check aimed at it never fails.
 
-// The integration run is a job in two parts (a matrix), each part a run of its own.
-const INTEGRATION_JOB = {
-  job: 'mutation-integration',
-  config: 'stryker.integration.config.mjs',
-  ratchet: 'mutation-ratchet.integration.json',
-  other: 'mutation-ratchet.json',
-  stryker: /\bpnpm mutation:integration\b/,
-}
-const MUTATION_JOBS = [
+// Each run is a job in four parts (a matrix), each part a run of its own.
+const MUTATION_RUNS = [
   {
     job: 'mutation-full',
-    part: '',
-    label: 'mutation-full',
     config: 'stryker.config.mjs',
     ratchet: 'mutation-ratchet.json',
     other: 'mutation-ratchet.integration.json',
     stryker: /\bpnpm mutation --force\b/,
   },
-  ...['1', '2'].map((part) => ({
-    ...INTEGRATION_JOB,
-    part,
-    label: `mutation-integration part ${part}`,
-  })),
+  {
+    job: 'mutation-integration',
+    config: 'stryker.integration.config.mjs',
+    ratchet: 'mutation-ratchet.integration.json',
+    other: 'mutation-ratchet.json',
+    stryker: /\bpnpm mutation:integration\b/,
+  },
 ]
+const MUTATION_JOBS = MUTATION_RUNS.flatMap((spec) =>
+  ['1', '2', '3', '4'].map((part) => ({ ...spec, part, label: `${spec.job} part ${part}` })),
+)
 type MutationJob = (typeof MUTATION_JOBS)[number]
 const runOf = (r: Executed, spec: MutationJob): boolean =>
   r.job === spec.job && (r.matrix['part'] ?? '') === spec.part
@@ -2061,7 +2058,7 @@ function scoredReport(): unknown {
 /** Runs a check step's script as the runner's bash would, in a scratch where the job's ratchet holds SCORED at `entry`. */
 async function runCheck(
   run: Executed,
-  spec: MutationJob,
+  spec: Omit<MutationJob, 'part' | 'label'>,
   entry: number,
 ): Promise<{ status: number; output: string }> {
   const ratchet = (score: number): string =>
@@ -2113,23 +2110,28 @@ describe('AC-6: each nightly mutation job fails on a file below its own ratchet'
       const executed = execute(loadWorkflow(NIGHTLY), github)
       const below = SCORE + 0.01
       const outcomes = await Promise.all(
-        MUTATION_JOBS.flatMap((spec) => {
-          const checks = executed.filter((r) => runOf(r, spec) && RATCHET_CHECK.test(r.script))
-          if (checks.length !== 1) {
-            return [Promise.resolve(`${spec.label}: ${checks.length} ratchet check steps run`)]
+        MUTATION_RUNS.flatMap((spec) => {
+          const checks = executed.filter((r) => r.job === spec.job && RATCHET_CHECK.test(r.script))
+          // Every part runs the one check in the one environment, so a run of it stands for them all.
+          const distinct = new Set(checks.map((r) => JSON.stringify([r.script, r.env])))
+          const parts = MUTATION_JOBS.filter((part) => part.job === spec.job).length
+          if (checks.length !== parts || distinct.size !== 1) {
+            return [
+              Promise.resolve(`${spec.job}: ${checks.length} checks, ${distinct.size} distinct`),
+            ]
           }
           return [below, SCORE].map(async (entry) => {
             const { status, output } = await runCheck(checks[0]!, spec, entry)
             const names =
               entry > SCORE ? (output.includes(SCORED) ? ', names it' : ', unnamed') : ''
-            return `${spec.label} at ${entry.toFixed(2)}: exit ${status}${names}`
+            return `${spec.job} at ${entry.toFixed(2)}: exit ${status}${names}`
           })
         }),
       )
       expect(outcomes).toEqual(
-        MUTATION_JOBS.flatMap((spec) => [
-          `${spec.label} at ${below.toFixed(2)}: exit 1, names it`,
-          `${spec.label} at ${SCORE.toFixed(2)}: exit 0`,
+        MUTATION_RUNS.flatMap((spec) => [
+          `${spec.job} at ${below.toFixed(2)}: exit 1, names it`,
+          `${spec.job} at ${SCORE.toFixed(2)}: exit 0`,
         ]),
       )
     },
@@ -2193,30 +2195,38 @@ describe('AC-6: each nightly mutation job fails on a file below its own ratchet'
     expect(problems).toEqual([])
   })
 
-  it("the integration job's parts together mutate each file of its config's set exactly once", () => {
-    /** The config's mutate set as Node loads it with the env a run of the job sees. */
-    const mutateOf = (env: Record<string, string>): string[] => {
-      const url = pathToFileURL(join(REPO, INTEGRATION_JOB.config)).href
-      const r = spawnSync(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `console.log(JSON.stringify((await import('${url}')).default.mutate))`,
-        ],
-        { cwd: REPO, encoding: 'utf8', env: { ...process.env, ...env } },
+  it.each(MUTATION_RUNS)(
+    '$job: its parts together mutate each file of its config’s set exactly once, none much longer than the rest',
+    async ({ job, config, stryker }) => {
+      const url = pathToFileURL(join(REPO, config)).href
+      /** The config's mutate list as Node loads it with the env a run of the job sees. */
+      const mutateOf = (part: string): string[] => {
+        const r = spawnSync(
+          process.execPath,
+          [
+            '--input-type=module',
+            '-e',
+            `console.log(JSON.stringify((await import('${url}')).default.mutate))`,
+          ],
+          { cwd: REPO, encoding: 'utf8', env: { ...process.env, NYMBAL_MUTATE_PART: part } },
+        )
+        if (r.status !== 0) throw new Error(r.stderr)
+        return JSON.parse(r.stdout) as string[]
+      }
+      const parts = execute(loadWorkflow(NIGHTLY), NIGHTLY_EVENTS[0]!.github)
+        .filter((r) => r.job === job && stryker.test(r.script))
+        .map((r) => mutateOf(r.env['NYMBAL_MUTATE_PART'] ?? ''))
+      // The set as the ratchet reads it, by the gate's own matcher and not the splitter's.
+      const tracked = git(REPO, 'ls-files', '-z').split('\0').filter(Boolean)
+      const whole = await mutateSet(REPO, tracked, config)
+      expect(parts.length).toBeGreaterThan(1)
+      expect(parts.flat().sort()).toEqual([...whole].sort())
+      const sizes = parts.map((files) =>
+        files.reduce((sum, file) => sum + statSync(join(REPO, file)).size, 0),
       )
-      if (r.status !== 0) throw new Error(r.stderr)
-      return JSON.parse(r.stdout) as string[]
-    }
-    const parts = execute(loadWorkflow(NIGHTLY), NIGHTLY_EVENTS[0]!.github)
-      .filter((r) => r.job === INTEGRATION_JOB.job && INTEGRATION_JOB.stryker.test(r.script))
-      .map((r) => mutateOf({ NYMBAL_MUTATE_PART: r.env['NYMBAL_MUTATE_PART'] ?? '' }))
-    const whole = mutateOf({ NYMBAL_MUTATE_PART: '' })
-    expect(parts.length).toBeGreaterThan(1)
-    expect(parts.every((files) => files.length > 0 && files.length < whole.length)).toBe(true)
-    expect(parts.flat().sort()).toEqual([...whole].sort())
-  })
+      expect(Math.max(...sizes)).toBeLessThan(1.25 * Math.min(...sizes))
+    },
+  )
 })
 
 // Mutation testing runs in the nightly alone: it measures the tree a push would, and a red nightly holds the next merge
