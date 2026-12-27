@@ -44,6 +44,8 @@ export function childEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv 
   delete env.CI
   // The scratch gate is handed its base; CI's own, which resolves nowhere here, must not reach what it runs.
   delete env.GATE_BASE
+  // Nor may the list of tests a sharded push takes, which names files of this checkout.
+  delete env.NYMBAL_VITEST_TOOLING_FILES
   for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key]
   return { ...env, ...extra }
 }

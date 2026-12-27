@@ -1584,7 +1584,8 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
   // import and those whose `// Reads:` matches them, in a `vitest related` run of their own after every other test
   // (architecture runs whole in every gate:full). The projects run whole for a configuration change (the plain gate
   // runs the whole suite then), with no base, under `--harness all` (dev CI's dispatch and nightly), and in a sharded
-  // run (dev CI's push), which a related run cannot split.
+  // run (dev CI's push) of a harness change, which a related run cannot split. A sharded run of any other change takes
+  // the tests whose `// Reads:` matches it and no more.
   const toolingReaders = readers.filter((file) => readerProject(file) === 'tooling')
   const harnessRelated =
     full &&
@@ -1593,9 +1594,16 @@ export function plan(input: PlanInput): { steps: StepSpec[]; budgetMs: number } 
     shard === undefined &&
     selectTests(changed).mode !== 'all' &&
     (harnessKept || toolingReaders.length > 0)
-  const harnessApart = skipEnv(
-    plainApart(full ? (harnessRelated ? FULL_GATE_HARNESS_PROJECTS : readersKept) : harnessSkipped),
-  )
+  const readersOnly =
+    full && shard !== undefined && !harnessKept && toolingReaders.length > 0
+      ? `NYMBAL_VITEST_TOOLING_FILES=${shellWord(toolingReaders.join(','))} `
+      : ''
+  const harnessApart =
+    skipEnv(
+      plainApart(
+        full ? (harnessRelated ? FULL_GATE_HARNESS_PROJECTS : readersKept) : harnessSkipped,
+      ),
+    ) + readersOnly
   const changedApart = skipEnv(plainApart(readersKept))
   // CI exports the pushed branch's previous tip as GATE_BASE to every step; the plain gate hands its Vitest runs its
   // own base the same way, so a script that reads it fails here as it would there.
