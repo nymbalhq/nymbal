@@ -43,11 +43,18 @@ describe('nymbal-add-to-cart', () => {
     expect(seen).toEqual([true, false, true])
   })
 
-  it('button shows loading state when cart is loading', async () => {
-    // Set loading state on the current client BEFORE creating element
-    ;(client.cart as unknown as { setState(p: object): void }).setState({ loading: true })
-    const el = await createElement({ 'variant-id': 'var-1' })
-    const btn = shadow(el).querySelector('button') as HTMLButtonElement
-    expect(btn.disabled).toBe(true)
+  it('with a variant, the button is disabled exactly while the cart is loading', async () => {
+    const cart = client.cart as unknown as {
+      setState(p: object): void
+      getState(): { loading: boolean }
+    }
+    for (const loading of [true, false]) {
+      // Set before the element exists, so its first render reads it.
+      cart.setState({ loading })
+      const el = await createElement({ 'variant-id': 'var-1' })
+      const button = shadow(el).querySelector('button') as HTMLButtonElement
+      expect(button.disabled).toBe(cart.getState().loading)
+      el.remove()
+    }
   })
 })

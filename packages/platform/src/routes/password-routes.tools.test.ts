@@ -3,6 +3,7 @@ import type { ToolDefinition } from '@nymbalhq/types'
 import { createKernel, type Kernel } from '../../tests/support/kernel.js'
 import { toolsOf } from '../mcp/registry.js'
 import { RouteTable, recordingAdapter } from '../mcp/route-table.js'
+import { routeSchemas } from './schemas.js'
 
 // The password routes are the shopper's own: asking for a reset link, setting a password with one, and changing a
 // password while signed in. Each is served, and none is a tool an agent can call, over a route table filled the way
@@ -46,5 +47,7 @@ describe('AC-21: the password routes are kept from agents', () => {
 
     expect(served).toEqual(PASSWORD_ROUTES)
     expect(asTools).toEqual([])
+    // Each is kept by its schema entry, not by chance: every one says `tool: false`.
+    expect(served.map((key) => routeSchemas[key]?.tool)).toEqual(served.map(() => false))
   })
 })
