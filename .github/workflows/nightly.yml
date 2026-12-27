@@ -66,12 +66,16 @@ jobs:
           retention-days: 1
 
   mutation-full:
-    name: Mutation — full Stryker run
+    # Four parts (NYMBAL_MUTATE_PART, scripts/mutate-part.ts), each file in exactly one, each part's report checked
+    # against the whole ratchet. As one job, 12,671 mutants took 152 to 257 min, by which runner it drew.
+    name: Mutation — full Stryker run, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     needs: [build]
-    # 5,782 mutants: 151 min on one runner. A fork per test run outlasted 180 min.
-    # The admin's files add 1,246: 15 min at two runners on a Mac, not yet measured here.
-    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -84,6 +88,8 @@ jobs:
         with:
           name: build-output
       - name: Stryker over every mutate target, ignoring the incremental file
+        env:
+          NYMBAL_MUTATE_PART: ${{ matrix.part }}/4
         run: pnpm mutation --force
       - name: No file below its unit ratchet entry
         run: pnpm --silent mutation:ratchet check --report reports/mutation/mutation.json
@@ -91,26 +97,22 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stryker-report
+          name: stryker-report-${{ matrix.part }}
           path: reports/mutation
           if-no-files-found: warn
 
   mutation-integration:
     # The files only the platform integration tests reach, mutated under those tests (SQLite), held by their own ratchet.
-    # Two parts (NYMBAL_MUTATE_PART in stryker.integration.config.mjs), each file in exactly one, each part's report
-    # checked against the whole ratchet.
+    # In four parts, as the full run is.
     name: Mutation — integration-tested files, part ${{ matrix.part }}
     runs-on: ubuntu-24.04
     needs: [build]
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
-    # 5,927 mutants in all (2026-12-24): part 1 about 3,150, part 2 about 2,750. As one job, slow nights took 283 and
-    # 290 min before the last 510 were added. 350 as the full run's, under GitHub's 360.
-    timeout-minutes: 350
-    env:
-      NYMBAL_MUTATE_PART: ${{ matrix.part }}
+        part: [1, 2, 3, 4]
+    # 6,145 mutants in all: as two jobs, 65 to 133 min each.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -123,6 +125,8 @@ jobs:
         with:
           name: build-output
       - name: Stryker over the integration-tested files
+        env:
+          NYMBAL_MUTATE_PART: ${{ matrix.part }}/4
         run: pnpm mutation:integration
       - name: No file below its integration ratchet entry
         run: pnpm --silent mutation:ratchet check --config stryker.integration.config.mjs --ratchet mutation-ratchet.integration.json --report reports/mutation-integration/mutation.json

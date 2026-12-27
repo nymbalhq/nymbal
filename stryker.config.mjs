@@ -6,6 +6,7 @@
 // importer's mapper tests and the admin's tests need, and is deleted after the run together with the per-worker setup
 // files the Vitest runner writes into it.
 import { machineBudget } from './scripts/machine-budget.ts'
+import { mutatePart } from './scripts/mutate-part.ts'
 
 // The machine's budget (scripts/machine-budget.ts), not the cores less one, unless CI sizes its own.
 const concurrency = machineBudget().stryker
@@ -18,7 +19,8 @@ export default {
   // better-sqlite3's finalizers then jump into the unmapped library and crash the run (seen on macOS).
   vitest: { configFile: 'vitest.stryker.config.ts', pool: 'forks' },
   plugins: ['@stryker-mutator/vitest-runner'],
-  mutate: [
+  // The nightly measures the set in parts, each a job of its own (NYMBAL_MUTATE_PART, scripts/mutate-part.ts).
+  mutate: mutatePart([
     'packages/platform/src/services/**/*.ts',
     'packages/platform/src/repositories/**/*.ts',
     'packages/platform/src/adapters/promotions/**/*.ts',
@@ -100,7 +102,7 @@ export default {
     '!**/*.d.ts',
     // Type tests (`expectTypeOf`): tsc checks them, nothing runs them, so every mutant would survive.
     '!**/*.test-d.ts',
-  ],
+  ]),
   // An allowlist: every root entry is left out except the platform, importers, types and Stripe packages, the admin and
   // the root configs they build with. The importers' tests stay in: its mapper tests read the recorded stores under them.
   // Workspace dependencies resolve through the node_modules links Stryker adds to the sandbox.

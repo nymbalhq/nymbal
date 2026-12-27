@@ -1686,11 +1686,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000020102,
-        "name": "Mutation — full Stryker run",
+        "databaseId": 42000000201021,
+        "name": "Mutation — full Stryker run, part 1",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/4200000020102",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201021",
         "steps": [
           {
             "conclusion": "success",
@@ -1715,11 +1715,98 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000020103,
+        "databaseId": 42000000201022,
+        "name": "Mutation — full Stryker run, part 2",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201022",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000201023,
+        "name": "Mutation — full Stryker run, part 3",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201023",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000201024,
+        "name": "Mutation — full Stryker run, part 4",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201024",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000201031,
         "name": "Mutation — integration-tested files, part 1",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/4200000020103",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201031",
         "steps": [
           {
             "conclusion": "success",
@@ -1744,11 +1831,69 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000020153,
+        "databaseId": 42000000201032,
         "name": "Mutation — integration-tested files, part 2",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/4200000020153",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201032",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000201033,
+        "name": "Mutation — integration-tested files, part 3",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201033",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000201034,
+        "name": "Mutation — integration-tested files, part 4",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000201/job/42000000201034",
         "steps": [
           {
             "conclusion": "success",
@@ -2152,11 +2297,11 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000029902,
-        "name": "Mutation — full Stryker run",
+        "databaseId": 42000000299021,
+        "name": "Mutation — full Stryker run, part 1",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/4200000029902",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299021",
         "steps": [
           {
             "conclusion": "success",
@@ -2181,11 +2326,98 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000029903,
+        "databaseId": 42000000299022,
+        "name": "Mutation — full Stryker run, part 2",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299022",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000299023,
+        "name": "Mutation — full Stryker run, part 3",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299023",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000299024,
+        "name": "Mutation — full Stryker run, part 4",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299024",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000299031,
         "name": "Mutation — integration-tested files, part 1",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/4200000029903",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299031",
         "steps": [
           {
             "conclusion": "success",
@@ -2210,11 +2442,69 @@
       {
         "completedAt": "2026-11-05T01:00:00Z",
         "conclusion": "success",
-        "databaseId": 4200000029953,
+        "databaseId": 42000000299032,
         "name": "Mutation — integration-tested files, part 2",
         "startedAt": "2026-11-05T00:20:00Z",
         "status": "completed",
-        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/4200000029953",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299032",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000299033,
+        "name": "Mutation — integration-tested files, part 3",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299033",
+        "steps": [
+          {
+            "conclusion": "success",
+            "name": "Set up job",
+            "number": 1,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Run the job",
+            "number": 2,
+            "status": "completed"
+          },
+          {
+            "conclusion": "success",
+            "name": "Complete job",
+            "number": 3,
+            "status": "completed"
+          }
+        ]
+      },
+      {
+        "completedAt": "2026-11-05T01:00:00Z",
+        "conclusion": "success",
+        "databaseId": 42000000299034,
+        "name": "Mutation — integration-tested files, part 4",
+        "startedAt": "2026-11-05T00:20:00Z",
+        "status": "completed",
+        "url": "https://github.com/nymbalhq/nymbal/actions/runs/42000000299/job/42000000299034",
         "steps": [
           {
             "conclusion": "success",

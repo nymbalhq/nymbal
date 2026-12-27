@@ -6,25 +6,10 @@
 // the repository's shared test servers too (tests/support): without them order-email-retry fails to load there and
 // kills nothing. Every run is a full measurement, so there is no incremental file.
 import { machineBudget } from './scripts/machine-budget.ts'
+import { mutatePart } from './scripts/mutate-part.ts'
 
 // The machine's budget (scripts/machine-budget.ts), not the cores less one, unless CI sizes its own.
 const concurrency = machineBudget().stryker
-
-/**
- * The nightly measures this set in two jobs, each well under GitHub's six-hour cap: NYMBAL_MUTATE_PART=1 takes the
- * files before mcp/invoke.ts, 2 that file and the rest, about half the mutants each, so every file is measured once.
- * Unset, the whole set.
- * @param {string[]} files
- */
-function part(files) {
-  const value = process.env.NYMBAL_MUTATE_PART
-  const at = files.indexOf('packages/platform/src/mcp/invoke.ts')
-  if (value === undefined || value === '') return files
-  if (at === -1 || (value !== '1' && value !== '2')) {
-    throw new Error(`NYMBAL_MUTATE_PART is 1 or 2 and splits at mcp/invoke.ts; got ${value}`)
-  }
-  return value === '1' ? files.slice(0, at) : files.slice(at)
-}
 
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
@@ -34,7 +19,8 @@ export default {
   // better-sqlite3's finalizers then jump into the unmapped library and crash the run (seen on macOS).
   vitest: { configFile: 'vitest.stryker.integration.config.ts', pool: 'forks' },
   plugins: ['@stryker-mutator/vitest-runner'],
-  mutate: part([
+  // The nightly measures the set in parts, each a job of its own (NYMBAL_MUTATE_PART, scripts/mutate-part.ts).
+  mutate: mutatePart([
     'packages/platform/src/services/alert-service.ts',
     'packages/platform/src/repositories/alert-subscription.ts',
     'packages/platform/src/services/newsletter-service.ts',
